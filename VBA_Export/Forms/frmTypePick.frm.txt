@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} frmTypePick 
-   Caption         =   "Выбор типа элемента"
+   Caption         =   "Р’С‹Р±РѕСЂ С‚РёРїР° СЌР»РµРјРµРЅС‚Р°"
    ClientHeight    =   5220
    ClientLeft      =   120
    ClientTop       =   465
@@ -46,7 +46,7 @@ End Function
 Private Function GroupOfRow(ByVal r As Long) As String
 Dim g As String
 g = Trim$(CStr(SprVal("tTypes", r, 11)))
-If Len(g) = 0 Then g = "Прочее"
+If Len(g) = 0 Then g = "РџСЂРѕС‡РµРµ"
 GroupOfRow = g
 End Function
 
@@ -157,7 +157,7 @@ End Sub
 
 Private Sub Confirm()
 If LstI.ListIndex < 0 Then
-MsgBox "Выберите элемент.", vbExclamation
+MsgBox "Р’С‹Р±РµСЂРёС‚Рµ СЌР»РµРјРµРЅС‚.", vbExclamation
 Exit Sub
 End If
 Picked = CStr(LstI.List(LstI.ListIndex, 0))

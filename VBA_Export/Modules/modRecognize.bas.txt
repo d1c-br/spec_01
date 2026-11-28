@@ -1,3 +1,4 @@
+Attribute VB_Name = "modRecognize"
 Option Explicit
 
 Public Function RecognizeAndWrite(ByVal tgt As Range, ByVal txt As String) As Boolean
@@ -10,7 +11,7 @@ Dim isFixed As Boolean, isWelded As Boolean, isHole As Boolean, isWaste As Boole
 Dim isTurn As Boolean, iTyp As Long
 Dim vals As Collection
 Dim pipeCode As String, armCode As String
-Dim vLines() As String, line1 As String, posDN As Long, posPN As Long, i As Long
+Dim vLines() As String, line1 As String, PosDN As Long, posPN As Long, i As Long
 Dim dnStr As String, pnStr As String, ch As String
 Dim vKl As String, vTFrom As String, vTTo As String, vKorp As String
 Dim vKlim As String, vSred As String, vUpl As String
@@ -156,10 +157,10 @@ RecognizeAndWrite = True
 ElseIf InStr(1, sFull, "Кран шаровой муфтовый", vbTextCompare) > 0 Then
 vLines = Split(sFull, vbLf)
 line1 = vLines(0)
-posDN = InStr(line1, "DN")
-If posDN = 0 Then Exit Function
+PosDN = InStr(line1, "DN")
+If PosDN = 0 Then Exit Function
 dnStr = ""
-For i = posDN + 2 To Len(line1)
+For i = PosDN + 2 To Len(line1)
 If Mid$(line1, i, 1) >= "0" And Mid$(line1, i, 1) <= "9" Then
 dnStr = dnStr & Mid$(line1, i, 1)
 Else
@@ -239,10 +240,10 @@ Or InStr(1, sFull, "Задвижка клиновая фланцевая", vbTex
 If InStr(1, sFull, "Задвижка", vbTextCompare) > 0 Then armCode = "GATE_VALVE_FL" Else armCode = "VALVE"
 vLines = Split(sFull, vbLf)
 line1 = vLines(0)
-posDN = InStr(line1, "DN")
-If posDN = 0 Then Exit Function
+PosDN = InStr(line1, "DN")
+If PosDN = 0 Then Exit Function
 dnStr = ""
-For i = posDN + 2 To Len(line1)
+For i = PosDN + 2 To Len(line1)
 If Mid$(line1, i, 1) >= "0" And Mid$(line1, i, 1) <= "9" Then
 dnStr = dnStr & Mid$(line1, i, 1)
 Else

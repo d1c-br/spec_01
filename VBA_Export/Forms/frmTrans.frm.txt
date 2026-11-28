@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} frmTrans 
-   Caption         =   "Переход"
+   Caption         =   "РџРµСЂРµС…РѕРґ"
    ClientHeight    =   3420
    ClientLeft      =   120
    ClientTop       =   465
@@ -35,17 +35,17 @@ Public Sub ShowFor(ByVal targetCell As Range)
     SelIf Me.cboD1, NumTxt0(ws.Cells(r, col("D2")).Value)
     ShowT1
     RefillL True
-    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value)
-    If Len(Trim$(CStr(ws.Cells(r, col("Тип")).Value))) = 0 Then
+    SelIf Me.cboSteel, CStr(ws.Cells(r, col("РЎС‚Р°Р»СЊ")).Value)
+    If Len(Trim$(CStr(ws.Cells(r, col("РўРёРї")).Value))) = 0 Then
         Me.chkPodk.Value = True
     Else
-        Me.chkPodk.Value = (CStr(ws.Cells(r, col("Подк")).Value) = "П")
+        Me.chkPodk.Value = (CStr(ws.Cells(r, col("РџРѕРґРє")).Value) = "Рџ")
     End If
     Preview
     Me.show vbModal
     Exit Sub
 fail:
-    MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
+    MsgBox "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ С„РѕСЂРјСѓ: " & Err.Description, vbExclamation
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
@@ -98,7 +98,7 @@ End Sub
 
 Private Sub RefillL(Optional ByVal restoreSelection As Boolean = False)
     Dim sheetL As String, T1 As Double, c As Collection, cnt As Long
-    sheetL = NumTxt0(mTarget.Worksheet.Cells(mTarget.row, col("Длина")).Value)
+    sheetL = NumTxt0(mTarget.Worksheet.Cells(mTarget.row, col("Р”Р»РёРЅР°")).Value)
     mLoading = True
     If Me.cboD.ListIndex >= 0 And Me.cboT.ListIndex >= 0 And Me.cboD1.ListIndex >= 0 Then
         On Error Resume Next
@@ -177,19 +177,19 @@ Private Sub Preview()
     Dim T1 As Double, lVal As Variant
     If Me.cboD.ListIndex < 0 Or Me.cboT.ListIndex < 0 Or Me.cboD1.ListIndex < 0 _
        Or Me.cboSteel.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+        Me.lblPreview.Caption = "вЂ” РІС‹Р±РµСЂРёС‚Рµ РїР°СЂР°РјРµС‚СЂС‹ вЂ”"
         Exit Sub
     End If
     On Error Resume Next
     T1 = TransAutoT1(CDbl(Me.cboD.Value), CDbl(Me.cboT.Value), CDbl(Me.cboD1.Value))
     On Error GoTo 0
     If Err.Number <> 0 Then
-        Me.lblPreview.Caption = "— нет такого перехода в базе —"
+        Me.lblPreview.Caption = "вЂ” РЅРµС‚ С‚Р°РєРѕРіРѕ РїРµСЂРµС…РѕРґР° РІ Р±Р°Р·Рµ вЂ”"
         Exit Sub
     End If
     If mLMultiple Then
         If Me.cboL.ListIndex < 0 Then
-            Me.lblPreview.Caption = "— выберите длину —"
+            Me.lblPreview.Caption = "вЂ” РІС‹Р±РµСЂРёС‚Рµ РґР»РёРЅСѓ вЂ”"
             Exit Sub
         End If
         lVal = CDbl(Me.cboL.Value)
@@ -204,19 +204,19 @@ Private Sub btnOK_Click()
     Dim T1 As Double, lVal As Double
     If Me.cboD.ListIndex < 0 Or Me.cboT.ListIndex < 0 Or Me.cboD1.ListIndex < 0 _
        Or Me.cboSteel.ListIndex < 0 Then
-        MsgBox "Выберите D, T, D1 и марку стали.", vbExclamation
+        MsgBox "Р’С‹Р±РµСЂРёС‚Рµ D, T, D1 Рё РјР°СЂРєСѓ СЃС‚Р°Р»Рё.", vbExclamation
         Exit Sub
     End If
     On Error Resume Next
     T1 = TransAutoT1(CDbl(Me.cboD.Value), CDbl(Me.cboT.Value), CDbl(Me.cboD1.Value))
     On Error GoTo 0
     If Err.Number <> 0 Then
-        MsgBox "Нет такого перехода в базе tTransitions.", vbExclamation
+        MsgBox "РќРµС‚ С‚Р°РєРѕРіРѕ РїРµСЂРµС…РѕРґР° РІ Р±Р°Р·Рµ tTransitions.", vbExclamation
         Exit Sub
     End If
     If mLMultiple Then
         If Me.cboL.ListIndex < 0 Then
-            MsgBox "Выберите длину L.", vbExclamation
+            MsgBox "Р’С‹Р±РµСЂРёС‚Рµ РґР»РёРЅСѓ L.", vbExclamation
             Exit Sub
         End If
         lVal = CDbl(Me.cboL.Value)

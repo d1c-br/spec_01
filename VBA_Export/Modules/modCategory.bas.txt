@@ -1,3 +1,4 @@
+Attribute VB_Name = "modCategory"
 Option Explicit
 
 ' --- колонки новой разметки ---
@@ -7,6 +8,7 @@ Private Const C_STATE As Long = 9      ' I(s): состояние среды
 Private Const C_CATG As Long = 9       ' I(s+1): категория ГОСТ (видимый результат)
 Private Const C_CATT As Long = 9       ' I(s+2): категория ТР ТС (видимый результат)
 Private Const C_CLASS As Long = 28     ' AB: служебное хранение классов (строки s+1, s+2)
+Private mDnMap As Object
 
 Private Const FLAG_NOT_CALC As Long = 13434879   ' RGB(255,242,204) - "не рассчитано"
 
@@ -97,31 +99,12 @@ Public Sub ApplyVacuumMode(ByVal s As Long)
                 .ErrorMessage = "Давление не может быть отрицательным. Допустимо от 0 и выше."
             End If
             .IgnoreBlank = True
-            .ShowError = True
+            .showError = True
             .ErrorTitle = "Недопустимое значение"
         End With
         On Error GoTo 0
     Next r
 End Sub
-
-' Максимальный DN: сначала трубы (PIPE*), если труб нет - по остальным элементам
-Public Function MaxPipeDN(ByVal s As Long) As Double
-    Dim ws As Worksheet, r As Long, e As Long
-    Dim t As String, d As Double, pipeMax As Double, anyMax As Double
-    Set ws = modLayout.ShSv()
-    e = modLayout.BlockEnd(s)
-    For r = s + 1 To e
-        d = ToDbl(ws.Cells(r, modLayout.col("DN")).Value)
-        If d > 0 Then
-            If d > anyMax Then anyMax = d
-            t = UCase$(Trim$(CStr(ws.Cells(r, modLayout.col("Тип")).Value)))
-            If Left$(t, 4) = "PIPE" Then
-                If d > pipeMax Then pipeMax = d
-            End If
-        End If
-    Next r
-    If pipeMax > 0 Then MaxPipeDN = pipeMax Else MaxPipeDN = anyMax
-End Function
 
 ' Состояние среды (код списка) -> состояние для ТР ТС
 Public Function MediumStateToTRTS(ByVal stateCode As String) As String
@@ -269,6 +252,7 @@ Private Sub WriteResult(ws As Worksheet, ByVal r As Long, ByVal c As Long, _
         ws.Cells(r, c).Interior.Pattern = xlNone
         Exit Sub
     End If
+    ws.Cells(r, c).NumberFormat = "@"
     ws.Cells(r, c).Value = shown
     If ok Then
         ws.Cells(r, c).Interior.Pattern = xlNone
@@ -300,3 +284,81 @@ Private Function ToDbl(ByVal v As Variant) As Double
     If IsNumeric(v) Then ToDbl = CDbl(v) Else ToDbl = val(Replace(Trim$(CStr(v)), ",", "."))
 End Function
 
+' Соответствие D -> DN из справочной таблицы tD (кол.1 = D, кол.2 = DN)
+Private Sub LoadDnMap()
+    Dim r As Long, dv As Variant, nv As Variant
+    Set mDnMap = CreateObject("Scripting.Dictionary")
+    r = 1
+    Do While r <= 500
+        dv = Empty
+        On Error Resume Next
+        dv = SprVal("tD", r, 1)
+        If Err.Number <> 0 Then
+            Err.Clear
+            On Error GoTo 0
+            Exit Do
+        End If
+        On Error GoTo 0
+        If isEmpty(dv) Or Len(Trim$(CStr(dv))) = 0 Then Exit Do
+        nv = Empty
+        On Error Resume Next
+        nv = SprVal("tD", r, 2)
+        On Error GoTo 0
+        If IsNumeric(dv) And IsNumeric(nv) Then
+            If Not mDnMap.exists(CDbl(dv)) Then mDnMap.Add CDbl(dv), CDbl(nv)
+        End If
+        r = r + 1
+    Loop
+End Sub
+
+Public Function DnFromD(ByVal d As Double) As Double
+    Dim k As Variant, best As Double, bd As Double
+    If mDnMap Is Nothing Then LoadDnMap
+    If mDnMap.exists(d) Then
+        DnFromD = mDnMap(d)
+        Exit Function
+    End If
+    ' если точного D нет в tD — ближайший стандартный
+    best = 0: bd = 1E+99
+    For Each k In mDnMap.keys
+        If Abs(CDbl(k) - d) < bd Then bd = Abs(CDbl(k) - d): best = mDnMap(k)
+    Next k
+    DnFromD = best
+End Function
+
+' Сброс кэша соответствия (после правки tD)
+Public Sub СброситьКэшDn()
+    Set mDnMap = Nothing
+End Sub
+
+Public Function MaxPipeDN(ByVal s As Long) As Double
+    Dim ws As Worksheet, r As Long, e As Long
+    Dim t As String, dn As Double, pipeMax As Double, anyMax As Double
+    Set ws = ShSv()
+    e = BlockEnd(s)
+    For r = s + 1 To e
+        dn = RowDN(ws, r)
+        If dn > 0 Then
+            If dn > anyMax Then anyMax = dn
+            t = UCase$(Trim$(CStr(ws.Cells(r, modLayout.col("Тип")).Value)))
+            If Left$(t, 4) = "PIPE" Then
+                If dn > pipeMax Then pipeMax = dn
+            End If
+        End If
+    Next r
+    If pipeMax > 0 Then MaxPipeDN = pipeMax Else MaxPipeDN = anyMax
+End Function
+
+' Номинальный диаметр строки: сначала DN, иначе из наружного D
+Private Function RowDN(ws As Worksheet, ByVal r As Long) As Double
+    Dim v As Variant, d As Double
+    v = ws.Cells(r, modLayout.col("DN")).Value
+    If IsNumeric(v) And Not isEmpty(v) Then
+        If CDbl(v) > 0 Then RowDN = CDbl(v): Exit Function
+    End If
+    v = ws.Cells(r, modLayout.col("D")).Value
+    If IsNumeric(v) And Not isEmpty(v) Then
+        d = CDbl(v)
+        If d > 0 Then RowDN = DnFromD(d)
+    End If
+End Function

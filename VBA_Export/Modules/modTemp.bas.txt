@@ -1,3 +1,4 @@
+Attribute VB_Name = "modTemp"
 Option Explicit
 
 Private Const TEMP_SHEET As String = "Временная база"

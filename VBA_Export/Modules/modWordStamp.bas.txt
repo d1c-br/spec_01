@@ -1,3 +1,4 @@
+Attribute VB_Name = "modWordStamp"
 Option Explicit
 
 Private Const TEMPLATE_SUBFOLDER As String = "Шаблоны_конечных_файлов"

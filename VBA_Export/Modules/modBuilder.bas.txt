@@ -1,3 +1,4 @@
+Attribute VB_Name = "modBuilder"
 Option Explicit
 
 Public Sub СобратьВсеФормы()
@@ -174,9 +175,9 @@ Public Sub Собрать_frmSection()
     ClearControls comp
     comp.Properties("Caption").Value = "Участок"
     comp.Properties("Width").Value = 820
-    comp.Properties("Height").Value = 200
+    comp.Properties("Height").Value = 230
 
-    Set f = AddFrame(comp.Designer, "fraId", "", 8, 6, 210, 120)
+    Set f = AddFrame(comp.Designer, "fraId", "", 8, 6, 210, 144)
     AddLabelIn f, "lblMark", "Участок", 8, 20, 92, 16
     AddTextIn f, "txtMark", 104, 18, 98, 20
     AddLabelIn f, "lblProduct", "Поток", 8, 44, 92, 16
@@ -186,7 +187,7 @@ Public Sub Собрать_frmSection()
     AddLabelIn f, "lblEnd", "Конец участка", 8, 92, 92, 16
     AddTextIn f, "txtEnd", 104, 90, 98, 20
 
-    Set f = AddFrame(comp.Designer, "fraMode", "", 224, 6, 170, 120)
+    Set f = AddFrame(comp.Designer, "fraMode", "", 224, 6, 170, 144)
     AddLabelIn f, "lblTw", "T раб, °C", 8, 20, 76, 16
     AddTextIn f, "txtTw", 88, 18, 74, 20
     AddLabelIn f, "lblTd", "T расч, °C", 8, 44, 76, 16
@@ -196,7 +197,7 @@ Public Sub Собрать_frmSection()
     AddLabelIn f, "lblPd", "P расч, МПа", 8, 92, 76, 16
     AddTextIn f, "txtPd", 88, 90, 74, 20
 
-    Set f = AddFrame(comp.Designer, "fraTest", "", 400, 6, 200, 120)
+    Set f = AddFrame(comp.Designer, "fraTest", "", 400, 6, 200, 144)
     AddLabelIn f, "lblH1", "прочность", 8, 16, 60, 14
     AddLabelIn f, "lblH2", "плотность", 70, 16, 60, 14
     AddLabelIn f, "lblH3", "гермет.", 132, 16, 60, 14
@@ -206,18 +207,20 @@ Public Sub Собрать_frmSection()
     AddLabelIn f, "lblP2", "", 70, 60, 60, 20, 1
     AddLabelIn f, "lblP3", "", 132, 60, 60, 20, 1
 
-    Set f = AddFrame(comp.Designer, "fraEnv", "", 606, 6, 186, 120)
+    Set f = AddFrame(comp.Designer, "fraEnv", "", 606, 6, 200, 144)
     AddLabelIn f, "lblState", "Состояние", 8, 20, 64, 16
-    AddComboIn f, "cboState", 76, 18, 102, 20
+    AddComboIn f, "cboState", 76, 18, 116, 20
     AddLabelIn f, "lblCatG", "Кат. ГОСТ", 8, 44, 64, 16
-    AddTextIn f, "txtCatG", 76, 42, 102, 20
+    AddTextIn f, "txtCatG", 76, 42, 116, 20
     AddLabelIn f, "lblCatTR", "Кат. ТР ТС", 8, 68, 64, 16
-    AddTextIn f, "txtCatTR", 76, 66, 102, 20
+    AddTextIn f, "txtCatTR", 76, 66, 116, 20
     AddLabelIn f, "lblIns", "Изоляция", 8, 92, 64, 16
-    AddComboIn f, "cboIns", 76, 90, 102, 20
+    AddComboIn f, "cboIns", 76, 90, 116, 20
+    AddLabelIn f, "lblHeight", "Высота", 8, 116, 64, 16
+    AddComboIn f, "cboHeight", 76, 114, 116, 20
 
-    AddButton comp, "btnOK", "ОК", 620, 136, 85, 24
-    AddButton comp, "btnCancel", "Отмена", 715, 136, 85, 24
+    AddButton comp, "btnOK", "ОК", 620, 166, 85, 24
+    AddButton comp, "btnCancel", "Отмена", 715, 166, 85, 24
 End Sub
 
 Public Sub Собрать_frmTrans()

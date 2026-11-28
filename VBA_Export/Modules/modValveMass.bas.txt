@@ -1,3 +1,4 @@
+Attribute VB_Name = "modValveMass"
 Option Explicit
 
 Private Function Ctl(ByVal f As Object, ByVal nm As String) As Object

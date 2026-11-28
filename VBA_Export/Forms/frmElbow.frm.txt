@@ -32,18 +32,18 @@ Public Sub ShowFor(ByVal targetCell As Range)
     RefillS
     SelIf Me.cboS, NumTxt0(ws.Cells(r, col("S")).Value)
     RefillAngle
-    SelIf Me.cboAngle, NumTxt0(ws.Cells(r, col("Угол")).Value)
-    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value)
-    If Len(Trim$(CStr(ws.Cells(r, col("Тип")).Value))) = 0 Then
+    SelIf Me.cboAngle, NumTxt0(ws.Cells(r, col("РЈРіРѕР»")).Value)
+    SelIf Me.cboSteel, CStr(ws.Cells(r, col("РЎС‚Р°Р»СЊ")).Value)
+    If Len(Trim$(CStr(ws.Cells(r, col("РўРёРї")).Value))) = 0 Then
         Me.chkPodk.Value = True
     Else
-        Me.chkPodk.Value = (CStr(ws.Cells(r, col("Подк")).Value) = "П")
+        Me.chkPodk.Value = (CStr(ws.Cells(r, col("РџРѕРґРє")).Value) = "Рџ")
     End If
     Preview
     Me.show vbModal
     Exit Sub
 fail:
-    MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
+    MsgBox "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ С„РѕСЂРјСѓ: " & Err.Description, vbExclamation
 End Sub
 Private Function NumTxt0(ByVal v As Variant) As String
     If IsNumeric(v) And Not isEmpty(v) Then NumTxt0 = NumTxt(v)
@@ -118,7 +118,7 @@ End Sub
 Private Sub Preview()
     If Me.cboD.ListIndex < 0 Or Me.cboS.ListIndex < 0 _
        Or Me.cboAngle.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите все параметры —"
+        Me.lblPreview.Caption = "вЂ” РІС‹Р±РµСЂРёС‚Рµ РІСЃРµ РїР°СЂР°РјРµС‚СЂС‹ вЂ”"
     Else
         Me.lblPreview.Caption = ElbowDes(CDbl(Me.cboD.Value), CDbl(Me.cboS.Value), _
                                          CDbl(Me.cboAngle.Value), Me.cboSteel.Value, _
@@ -129,7 +129,7 @@ End Sub
 Private Sub btnOK_Click()
     If Me.cboD.ListIndex < 0 Or Me.cboS.ListIndex < 0 _
        Or Me.cboAngle.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        MsgBox "Выберите D, S, угол и марку стали.", vbExclamation
+        MsgBox "Р’С‹Р±РµСЂРёС‚Рµ D, S, СѓРіРѕР» Рё РјР°СЂРєСѓ СЃС‚Р°Р»Рё.", vbExclamation
         Exit Sub
     End If
     WriteElbow mTarget, CDbl(Me.cboD.Value), CDbl(Me.cboS.Value), _

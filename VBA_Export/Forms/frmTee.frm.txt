@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} frmTee 
-   Caption         =   "Тройник"
+   Caption         =   "РўСЂРѕР№РЅРёРє"
    ClientHeight    =   3420
    ClientLeft      =   120
    ClientTop       =   465
@@ -38,9 +38,9 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Else
         SelIf Me.cboD1, NumTxt0(dv)
     End If
-    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value)
-    pv = ws.Cells(r, col("Подк")).Value
-    If isEmpty(pv) Then Me.chkPodk.Value = True Else Me.chkPodk.Value = (CStr(pv) = "П")
+    SelIf Me.cboSteel, CStr(ws.Cells(r, col("РЎС‚Р°Р»СЊ")).Value)
+    pv = ws.Cells(r, col("РџРѕРґРє")).Value
+    If isEmpty(pv) Then Me.chkPodk.Value = True Else Me.chkPodk.Value = (CStr(pv) = "Рџ")
     mLoading = True
     If isEmpty(dv) Then
         Me.optEqual.Value = True
@@ -55,7 +55,7 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Me.show vbModal
     Exit Sub
 fail:
-    MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
+    MsgBox "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ С„РѕСЂРјСѓ: " & Err.Description, vbExclamation
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
@@ -190,7 +190,7 @@ Private Sub Preview()
     okSel = (Me.cboD.ListIndex >= 0) And (Me.cboT.ListIndex >= 0) And (Me.cboSteel.ListIndex >= 0)
     If Not Me.optEqual.Value Then okSel = okSel And (Me.cboD1.ListIndex >= 0)
     If Not okSel Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+        Me.lblPreview.Caption = "вЂ” РІС‹Р±РµСЂРёС‚Рµ РїР°СЂР°РјРµС‚СЂС‹ вЂ”"
     Else
         Me.lblPreview.Caption = TeeDes(CDbl(Me.cboD.Value), CDbl(Me.cboT.Value), CurrentD1(), _
                                          TeeVal(CDbl(Me.cboD.Value), CDbl(Me.cboT.Value), CurrentD1(), 4), _
@@ -200,11 +200,11 @@ End Sub
 
 Private Sub btnOK_Click()
     If Me.cboD.ListIndex < 0 Or Me.cboT.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        MsgBox "Выберите D, T и марку стали.", vbExclamation
+        MsgBox "Р’С‹Р±РµСЂРёС‚Рµ D, T Рё РјР°СЂРєСѓ СЃС‚Р°Р»Рё.", vbExclamation
         Exit Sub
     End If
     If Not Me.optEqual.Value And Me.cboD1.ListIndex < 0 Then
-        MsgBox "Выберите диаметр ответвления D1.", vbExclamation
+        MsgBox "Р’С‹Р±РµСЂРёС‚Рµ РґРёР°РјРµС‚СЂ РѕС‚РІРµС‚РІР»РµРЅРёСЏ D1.", vbExclamation
         Exit Sub
     End If
     WriteTee mTarget, CDbl(Me.cboD.Value), CDbl(Me.cboT.Value), _

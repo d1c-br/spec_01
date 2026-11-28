@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} frmSupportHB 
-   Caption         =   "Опора типа ХБ"
+   Caption         =   "РћРїРѕСЂР° С‚РёРїР° РҐР‘"
    ClientHeight    =   4020
    ClientLeft      =   120
    ClientTop       =   465
@@ -23,25 +23,25 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Set ws = targetCell.Worksheet
     r = targetCell.row
     mLoading = True
-    Me.Caption = "Опора типа ХБ"
+    Me.Caption = "РћРїРѕСЂР° С‚РёРїР° РҐР‘"
     Me.cboSteel.Clear
     Me.cboSteel.AddItem "20"
-    Me.cboSteel.AddItem "09Г2С"
-    Me.cboSteel.AddItem "ВСт3пс"
+    Me.cboSteel.AddItem "09Р“2РЎ"
+    Me.cboSteel.AddItem "Р’РЎС‚3РїСЃ"
     FillList Me.cboD, BaseValues("SUP_HB", 1, 0, Empty, 0, Empty)
     SelIf Me.cboD, NumTxt0(ws.Cells(r, col("D")).Value)
-    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value)
+    SelIf Me.cboSteel, CStr(ws.Cells(r, col("РЎС‚Р°Р»СЊ")).Value)
     mLoading = False
     RefillExec
     mLoading = True
-    SelIf Me.cboExec, CStr(ws.Cells(r, col("Исполн")).Value)
+    SelIf Me.cboExec, CStr(ws.Cells(r, col("РСЃРїРѕР»РЅ")).Value)
     If Me.cboExec.ListIndex < 0 And Me.cboExec.ListCount > 0 Then Me.cboExec.ListIndex = 0
     mLoading = False
     Preview
     Me.show vbModal
     Exit Sub
 fail:
-    MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
+    MsgBox "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ С„РѕСЂРјСѓ: " & Err.Description, vbExclamation
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
@@ -64,7 +64,7 @@ Private Sub RefillExec()
     If Me.cboD.ListIndex >= 0 Then
         dVal = CDbl(Me.cboD.Value)
         Dim execs As Variant, i As Long
-        execs = Array("А", "Б", "В", "Г")
+        execs = Array("Рђ", "Р‘", "Р’", "Р“")
         For i = 0 To UBound(execs)
             If BaseValues("SUP_HB", 3, 1, dVal, 3, execs(i)).Count > 0 Then Me.cboExec.AddItem execs(i)
         Next i
@@ -88,7 +88,7 @@ End Sub
 
 Private Sub Preview()
     If Me.cboD.ListIndex < 0 Or Me.cboExec.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+        Me.lblPreview.Caption = "вЂ” РІС‹Р±РµСЂРёС‚Рµ РїР°СЂР°РјРµС‚СЂС‹ вЂ”"
         Exit Sub
     End If
     Me.lblPreview.Caption = SupportDes("SUP_HB", CDbl(Me.cboD.Value), Me.cboExec.Value, Me.cboSteel.Value, False)
@@ -96,7 +96,7 @@ End Sub
 
 Private Sub btnOK_Click()
     If Me.cboD.ListIndex < 0 Or Me.cboExec.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        MsgBox "Выберите D, исполнение и сталь.", vbExclamation
+        MsgBox "Р’С‹Р±РµСЂРёС‚Рµ D, РёСЃРїРѕР»РЅРµРЅРёРµ Рё СЃС‚Р°Р»СЊ.", vbExclamation
         Exit Sub
     End If
     WriteSupport mTarget, "SUP_HB", CDbl(Me.cboD.Value), Me.cboExec.Value, Me.cboSteel.Value, _

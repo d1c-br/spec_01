@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} frmSupportTO 
-   Caption         =   "Опора типа ТО"
+   Caption         =   "РћРїРѕСЂР° С‚РёРїР° РўРћ"
    ClientHeight    =   4410
    ClientLeft      =   120
    ClientTop       =   465
@@ -23,21 +23,21 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Set ws = targetCell.Worksheet
     r = targetCell.row
     mLoading = True
-    Me.Caption = "Опора типа ТО"
+    Me.Caption = "РћРїРѕСЂР° С‚РёРїР° РўРћ"
     Me.cboSteel.Clear
     Me.cboSteel.AddItem "20"
-    Me.cboSteel.AddItem "09Г2С"
-    Me.cboSteel.AddItem "ВСт3пс"
+    Me.cboSteel.AddItem "09Р“2РЎ"
+    Me.cboSteel.AddItem "Р’РЎС‚3РїСЃ"
     FillList Me.cboD, BaseValues("SUP_TO", 1, 0, Empty, 0, Empty)
     Me.cboExec.Clear
-    Me.cboExec.AddItem "А1"
-    Me.cboExec.AddItem "А2"
+    Me.cboExec.AddItem "Рђ1"
+    Me.cboExec.AddItem "Рђ2"
     SelIf Me.cboD, NumTxt0(ws.Cells(r, col("D")).Value)
-    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value)
+    SelIf Me.cboSteel, CStr(ws.Cells(r, col("РЎС‚Р°Р»СЊ")).Value)
     Dim execStr As String
-    execStr = CStr(ws.Cells(r, col("Исполн")).Value)
+    execStr = CStr(ws.Cells(r, col("РСЃРїРѕР»РЅ")).Value)
     If Len(execStr) > 0 Then
-        If Right$(execStr, 1) = "О" Then
+        If Right$(execStr, 1) = "Рћ" Then
             Me.chkHole.Value = True
             SelIf Me.cboExec, Left$(execStr, Len(execStr) - 1)
         Else
@@ -53,7 +53,7 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Me.show vbModal
     Exit Sub
 fail:
-    MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
+    MsgBox "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ С„РѕСЂРјСѓ: " & Err.Description, vbExclamation
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
@@ -86,7 +86,7 @@ End Sub
 
 Private Sub Preview()
     If Me.cboD.ListIndex < 0 Or Me.cboExec.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+        Me.lblPreview.Caption = "вЂ” РІС‹Р±РµСЂРёС‚Рµ РїР°СЂР°РјРµС‚СЂС‹ вЂ”"
         Exit Sub
     End If
     Dim exec As String
@@ -96,7 +96,7 @@ End Sub
 
 Private Sub btnOK_Click()
     If Me.cboD.ListIndex < 0 Or Me.cboExec.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        MsgBox "Выберите D, исполнение и сталь.", vbExclamation
+        MsgBox "Р’С‹Р±РµСЂРёС‚Рµ D, РёСЃРїРѕР»РЅРµРЅРёРµ Рё СЃС‚Р°Р»СЊ.", vbExclamation
         Exit Sub
     End If
     WriteSupport mTarget, "SUP_TO", CDbl(Me.cboD.Value), Me.cboExec.Value, Me.cboSteel.Value, _

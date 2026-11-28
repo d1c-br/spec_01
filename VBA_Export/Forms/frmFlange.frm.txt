@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} frmFlange 
-   Caption         =   "Фланец"
+   Caption         =   "Р¤Р»Р°РЅРµС†"
    ClientHeight    =   2820
    ClientLeft      =   120
    ClientTop       =   465
@@ -42,17 +42,17 @@ Public Sub ShowFor(ByVal targetCell As Range)
     RefillPN
     SelIf Me.cboPN, NumTxt0(ws.Cells(r, col("PN")).Value)
     Dim savedTyp As String
-    savedTyp = CStr(ws.Cells(r, col("ТипФ")).Value)
+    savedTyp = CStr(ws.Cells(r, col("РўРёРїР¤")).Value)
     If savedTyp = "01" Then Me.opt01.Value = True Else Me.opt11.Value = True
     RefillPN
-    SelIf Me.cboUpl, CStr(ws.Cells(r, col("УплПов")).Value)
-    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value)
-    SelIf Me.cboGrK, CStr(ws.Cells(r, col("ГрК")).Value)
+    SelIf Me.cboUpl, CStr(ws.Cells(r, col("РЈРїР»РџРѕРІ")).Value)
+    SelIf Me.cboSteel, CStr(ws.Cells(r, col("РЎС‚Р°Р»СЊ")).Value)
+    SelIf Me.cboGrK, CStr(ws.Cells(r, col("Р“СЂРљ")).Value)
     Preview
     Me.show vbModal
     Exit Sub
 fail:
-    MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
+    MsgBox "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ С„РѕСЂРјСѓ: " & Err.Description, vbExclamation
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
@@ -126,7 +126,7 @@ Private Sub Preview()
     If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 _
        Or Me.cboUpl.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 _
        Or Me.cboGrK.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+        Me.lblPreview.Caption = "вЂ” РІС‹Р±РµСЂРёС‚Рµ РїР°СЂР°РјРµС‚СЂС‹ вЂ”"
     Else
         Me.lblTyp.Caption = CurTyp
         Me.lblPreview.Caption = FlangeDes(CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), _
@@ -138,7 +138,7 @@ Private Sub btnOK_Click()
     If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 _
        Or Me.cboUpl.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 _
        Or Me.cboGrK.ListIndex < 0 Then
-        MsgBox "Выберите DN, PN, уплотн. пов., сталь и группу контроля.", vbExclamation
+        MsgBox "Р’С‹Р±РµСЂРёС‚Рµ DN, PN, СѓРїР»РѕС‚РЅ. РїРѕРІ., СЃС‚Р°Р»СЊ Рё РіСЂСѓРїРїСѓ РєРѕРЅС‚СЂРѕР»СЏ.", vbExclamation
         Exit Sub
     End If
     WriteFlange mTarget, CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), _

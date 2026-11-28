@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} frmBlindInt 
-   Caption         =   "Заглушка межфланцевая"
+   Caption         =   "Р—Р°РіР»СѓС€РєР° РјРµР¶С„Р»Р°РЅС†РµРІР°СЏ"
    ClientHeight    =   3210
    ClientLeft      =   120
    ClientTop       =   465
@@ -29,11 +29,11 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Me.cboTyp.Clear
     Me.cboTyp.AddItem "1"
     Me.cboTyp.AddItem "2"
-    SelIf Me.cboTyp, CStr(ws.Cells(r, col("ТипФ")).Value)
+    SelIf Me.cboTyp, CStr(ws.Cells(r, col("РўРёРїР¤")).Value)
     If Me.cboTyp.ListIndex < 0 Then Me.cboTyp.ListIndex = 0
-    execStr = CStr(ws.Cells(r, col("Исполн")).Value)
-    If InStr(execStr, "хвостовик") > 0 Then Me.optTail.Value = True Else Me.optTurn.Value = True
-    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value)
+    execStr = CStr(ws.Cells(r, col("РСЃРїРѕР»РЅ")).Value)
+    If InStr(execStr, "С…РІРѕСЃС‚РѕРІРёРє") > 0 Then Me.optTail.Value = True Else Me.optTurn.Value = True
+    SelIf Me.cboSteel, CStr(ws.Cells(r, col("РЎС‚Р°Р»СЊ")).Value)
     mLoading = False
     RefillDN
     SelIf Me.cboDN, NumTxt0(ws.Cells(r, col("DN")).Value)
@@ -43,7 +43,7 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Me.show vbModal
     Exit Sub
 fail:
-    MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
+    MsgBox "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ С„РѕСЂРјСѓ: " & Err.Description, vbExclamation
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
@@ -111,7 +111,7 @@ End Sub
 Private Sub Preview()
     If Me.cboTyp.ListIndex < 0 Or Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 _
        Or Me.cboSteel.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+        Me.lblPreview.Caption = "вЂ” РІС‹Р±РµСЂРёС‚Рµ РїР°СЂР°РјРµС‚СЂС‹ вЂ”"
     Else
         Me.lblPreview.Caption = BlindIntDes(CLng(Me.cboTyp.Value), CDbl(Me.cboDN.Value), _
             CDbl(Me.cboPN.Value), Me.cboSteel.Value, CurTurn)
@@ -121,7 +121,7 @@ End Sub
 Private Sub btnOK_Click()
     If Me.cboTyp.ListIndex < 0 Or Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 _
        Or Me.cboSteel.ListIndex < 0 Then
-        MsgBox "Выберите тип, DN, PN и сталь.", vbExclamation
+        MsgBox "Р’С‹Р±РµСЂРёС‚Рµ С‚РёРї, DN, PN Рё СЃС‚Р°Р»СЊ.", vbExclamation
         Exit Sub
     End If
     WriteBlindInt mTarget, CLng(Me.cboTyp.Value), CDbl(Me.cboDN.Value), _

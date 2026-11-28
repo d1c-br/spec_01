@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} frmBlindFl 
-   Caption         =   "Заглушка фланцевая"
+   Caption         =   "Р—Р°РіР»СѓС€РєР° С„Р»Р°РЅС†РµРІР°СЏ"
    ClientHeight    =   3120
    ClientLeft      =   120
    ClientTop       =   465
@@ -36,14 +36,14 @@ Public Sub ShowFor(ByVal targetCell As Range)
     mLoading = False
     RefillPN
     SelIf Me.cboPN, NumTxt0(ws.Cells(r, col("PN")).Value)
-    SelIf Me.cboUpl, CStr(ws.Cells(r, col("УплПов")).Value)
-    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value)
-    SelIf Me.cboGrK, CStr(ws.Cells(r, col("ГрК")).Value)
+    SelIf Me.cboUpl, CStr(ws.Cells(r, col("РЈРїР»РџРѕРІ")).Value)
+    SelIf Me.cboSteel, CStr(ws.Cells(r, col("РЎС‚Р°Р»СЊ")).Value)
+    SelIf Me.cboGrK, CStr(ws.Cells(r, col("Р“СЂРљ")).Value)
     Preview
     Me.show vbModal
     Exit Sub
 fail:
-    MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
+    MsgBox "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ С„РѕСЂРјСѓ: " & Err.Description, vbExclamation
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
@@ -94,7 +94,7 @@ End Sub
 Private Sub Preview()
     If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 Or Me.cboUpl.ListIndex < 0 _
        Or Me.cboSteel.ListIndex < 0 Or Me.cboGrK.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+        Me.lblPreview.Caption = "вЂ” РІС‹Р±РµСЂРёС‚Рµ РїР°СЂР°РјРµС‚СЂС‹ вЂ”"
     Else
         Me.lblPreview.Caption = BlindFlDes(CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), _
             Me.cboUpl.Value, 1, Me.cboSteel.Value, Me.cboGrK.Value)
@@ -104,7 +104,7 @@ End Sub
 Private Sub btnOK_Click()
     If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 Or Me.cboUpl.ListIndex < 0 _
        Or Me.cboSteel.ListIndex < 0 Or Me.cboGrK.ListIndex < 0 Then
-        MsgBox "Выберите DN, PN, уплотн. пов., сталь и группу контроля.", vbExclamation
+        MsgBox "Р’С‹Р±РµСЂРёС‚Рµ DN, PN, СѓРїР»РѕС‚РЅ. РїРѕРІ., СЃС‚Р°Р»СЊ Рё РіСЂСѓРїРїСѓ РєРѕРЅС‚СЂРѕР»СЏ.", vbExclamation
         Exit Sub
     End If
     WriteBlindFl mTarget, CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), _

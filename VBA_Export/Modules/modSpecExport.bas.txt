@@ -1,3 +1,4 @@
+Attribute VB_Name = "modSpecExport"
 Option Explicit
 
 Private Const SRC_FIRST As String = "л01.С"

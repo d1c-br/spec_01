@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} frmSupportKH 
-   Caption         =   "Îïîðà òèïà ÊÕ"
+   Caption         =   "ÐžÐ¿Ð¾Ñ€Ð° Ñ‚Ð¸Ð¿Ð° ÐšÐ¥"
    ClientHeight    =   5610
    ClientLeft      =   120
    ClientTop       =   465
@@ -23,32 +23,32 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Set ws = targetCell.Worksheet
     r = targetCell.row
     mLoading = True
-    Me.Caption = "Îïîðà òèïà ÊÕ"
+    Me.Caption = "ÐžÐ¿Ð¾Ñ€Ð° Ñ‚Ð¸Ð¿Ð° ÐšÐ¥"
     Me.cboSteel.Clear
     Me.cboSteel.AddItem "20"
-    Me.cboSteel.AddItem "09Ã2Ñ"
-    Me.cboSteel.AddItem "ÂÑò3ïñ"
+    Me.cboSteel.AddItem "09Ð“2Ð¡"
+    Me.cboSteel.AddItem "Ð’Ð¡Ñ‚3Ð¿Ñ"
     FillList Me.cboD, BaseValues("SUP_KH", 1, 0, Empty, 0, Empty)
     SelIf Me.cboD, NumTxt0(ws.Cells(r, col("D")).Value)
-    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Ñòàëü")).Value)
+    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Ð¡Ñ‚Ð°Ð»ÑŒ")).Value)
     mLoading = False
     RefillExec
     Dim execStr As String, dbKeyStr As String
-    dbKeyStr = CStr(ws.Cells(r, col("Êëþ÷Áàçû")).Value)
-    execStr = CStr(ws.Cells(r, col("Èñïîëí")).Value)
+    dbKeyStr = CStr(ws.Cells(r, col("ÐšÐ»ÑŽÑ‡Ð‘Ð°Ð·Ñ‹")).Value)
+    execStr = CStr(ws.Cells(r, col("Ð˜ÑÐ¿Ð¾Ð»Ð½")).Value)
     mLoading = True
-    Me.chkFixed.Value = (InStr(dbKeyStr, "|Ó") > 0)
-    Me.chkWaste.Value = (Right$(execStr, 1) = "â")
+    Me.chkFixed.Value = (InStr(dbKeyStr, "|Ð£") > 0)
+    Me.chkWaste.Value = (Right$(execStr, 1) = "Ð²")
     If Me.chkWaste.Value Then execStr = Left$(execStr, Len(execStr) - 1)
-    Me.chkWelded.Value = (InStr(execStr, "Ñ") > 0)
-    SelIf Me.cboExec, Replace(execStr, "Ñ", "")
+    Me.chkWelded.Value = (InStr(execStr, "Ð¡") > 0)
+    SelIf Me.cboExec, Replace(execStr, "Ð¡", "")
     If Me.cboExec.ListIndex < 0 And Me.cboExec.ListCount > 0 Then Me.cboExec.ListIndex = 0
     mLoading = False
     Preview
     Me.show vbModal
     Exit Sub
 fail:
-    MsgBox "Íå óäàëîñü îòêðûòü ôîðìó: " & Err.Description, vbExclamation
+    MsgBox "ÐÐµ ÑƒÐ´Ð°Ð»Ð¾ÑÑŒ Ð¾Ñ‚ÐºÑ€Ñ‹Ñ‚ÑŒ Ñ„Ð¾Ñ€Ð¼Ñƒ: " & Err.Description, vbExclamation
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
@@ -71,7 +71,7 @@ Private Sub RefillExec()
     If Me.cboD.ListIndex >= 0 Then
         dVal = CDbl(Me.cboD.Value)
         Dim execs As Variant, i As Long
-        execs = Array("À11", "À12", "À13", "À21", "À22", "À23")
+        execs = Array("Ð11", "Ð12", "Ð13", "Ð21", "Ð22", "Ð23")
         For i = 0 To UBound(execs)
             If BaseValues("SUP_KH", 3, 1, dVal, 3, execs(i)).Count > 0 Then Me.cboExec.AddItem execs(i)
         Next i
@@ -107,7 +107,7 @@ End Sub
 
 Private Sub Preview()
     If Me.cboD.ListIndex < 0 Or Me.cboExec.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— âûáåðèòå ïàðàìåòðû —"
+        Me.lblPreview.Caption = "â€” Ð²Ñ‹Ð±ÐµÑ€Ð¸Ñ‚Ðµ Ð¿Ð°Ñ€Ð°Ð¼ÐµÑ‚Ñ€Ñ‹ â€”"
         Exit Sub
     End If
     Dim exec As String
@@ -117,7 +117,7 @@ End Sub
 
 Private Sub btnOK_Click()
     If Me.cboD.ListIndex < 0 Or Me.cboExec.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        MsgBox "Âûáåðèòå D, èñïîëíåíèå è ñòàëü.", vbExclamation
+        MsgBox "Ð’Ñ‹Ð±ÐµÑ€Ð¸Ñ‚Ðµ D, Ð¸ÑÐ¿Ð¾Ð»Ð½ÐµÐ½Ð¸Ðµ Ð¸ ÑÑ‚Ð°Ð»ÑŒ.", vbExclamation
         Exit Sub
     End If
     WriteSupport mTarget, "SUP_KH", CDbl(Me.cboD.Value), Me.cboExec.Value, Me.cboSteel.Value, _
