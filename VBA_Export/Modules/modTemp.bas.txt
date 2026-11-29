@@ -18,14 +18,14 @@ TempAuthor = s
 End Function
 
 Public Function TempFileTag() As String
-Dim s As String, i As Long, ch As String, res As String
+Dim s As String, i As Long, cH As String, res As String
 s = Trim$(Environ$("Username"))
 If Len(s) = 0 Then s = Trim$(Application.UserName)
 If Len(s) = 0 Then s = "user"
 For i = 1 To Len(s)
-ch = Mid$(s, i, 1)
-If InStr("\/:*?""<>| .,", ch) > 0 Then ch = "_"
-res = res & ch
+cH = Mid$(s, i, 1)
+If InStr("\/:*?""<>| .,", cH) > 0 Then cH = "_"
+res = res & cH
 Next i
 If Len(res) = 0 Then res = "user"
 TempFileTag = res

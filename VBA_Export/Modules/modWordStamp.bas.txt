@@ -37,23 +37,45 @@ Private mFldDoc As Long, mFldHF As Long, mFldShp As Long
 ' ==================== ТОЧКИ ВХОДА ====================
 Public Sub ExportSpecToWord()
     Dim n() As String, t() As String, c As Long
+    Dim percentInput As String, pct As Double, coeff As Double
+    
+    ' Запрос запаса в процентах для трубопроводов
+    percentInput = InputBox("Введите запас на трубопроводы в процентах:" & vbCrLf & vbCrLf & _
+                            "Обычно используется 2 (%) или 10 (%)." & vbCrLf & _
+                            "Введите 0, если запас не нужен.", _
+                            "Запас для труб, %", "2")
+    
+    If StrPtr(percentInput) = 0 Then Exit Sub  ' Пользователь нажал Отмена
+    
+    If Len(Trim$(percentInput)) = 0 Then
+        pct = 0
+    Else
+        pct = val(Replace(Trim$(percentInput), ",", "."))
+        If pct < 0 Then
+            MsgBox "Процент не может быть отрицательным.", vbExclamation
+            Exit Sub
+        End If
+    End If
+    
+    coeff = 1 + pct / 100
+    
     BuildStampPairs n, t, c
-    RunExport n, t, c, True
+    RunExport n, t, c, True, coeff
 End Sub
 
 Public Sub ExportStampOnlyToWord()
     Dim n() As String, t() As String, c As Long
     BuildStampPairs n, t, c
-    RunExport n, t, c, False
+    RunExport n, t, c, False, 1#  ' без таблицы — коэффициент не нужен
 End Sub
 
 Public Sub ExportStampAndSpecToWord()
-    ExportSpecToWord
+    ExportSpecToWord  ' уже содержит диалог коэффициента
 End Sub
 
 ' ==================== ДВИЖОК ====================
 Private Sub RunExport(ByRef namesArr() As String, ByRef tagsArr() As String, _
-                      ByVal cnt As Long, ByVal withTable As Boolean)
+ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Double = 1#)
     Dim tplPath As String, outPath As String, cipher As String
     Dim wdApp As Object, wdDoc As Object, tbl As Object
     Dim items() As SpecItem, itemCnt As Long
@@ -76,7 +98,7 @@ Private Sub RunExport(ByRef namesArr() As String, ByRef tagsArr() As String, _
 
     If withTable Then
         mStep = "сбор позиций"
-        CollectAndAggregateSpec items, itemCnt
+        CollectAndAggregateSpec items, itemCnt, pipeCoeff
         Tick "сбор + суммирование"
         If itemCnt > 1 Then
             mStep = "сортировка"
@@ -115,6 +137,9 @@ Private Sub RunExport(ByRef namesArr() As String, ByRef tagsArr() As String, _
         FillWordSpecTable tbl, items, itemCnt
         Tick "таблица: строки + ячейки"
 
+        mStep = "окрасочные поверхности"
+        AppendPaintRows tbl
+        Tick "окраска: строки"
         mStep = "оформление таблицы"
         FormatSpecTable tbl, wdApp
         Tick "таблица: оформление"
@@ -507,11 +532,12 @@ Private Sub FormatSpecTable(ByVal tbl As Object, ByVal wdApp As Object, _
 End Sub
 
 ' ==================== СБОР ПОЗИЦИЙ ====================
-Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As Long)
+Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As Long, _
+                                    Optional ByVal pipeCoeff As Double = 1#)
     Dim ws As Worksheet
     Dim r As Long, lastR As Long, h As Long, mk As String
-    Dim cName As Long, cQuiz As Long, cUnit As Long, cQty As Long, cMass1 As Long, cNote As Long
-    Dim nm As String, qz As String, un As String, m1 As String, nt As String
+    Dim cName As Long, cQuiz As Long, cUnit As Long, cQty As Long, cMass1 As Long, cNote As Long, cType As Long
+    Dim nm As String, qz As String, un As String, m1 As String, nt As String, typ As String
     Dim qtyVal As Double, hasQ As Boolean
     Dim idx As Long, foundIdx As Long
     Dim f As Range
@@ -525,11 +551,13 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
     If lastR < 1 Then Exit Sub
 
     For r = 1 To lastR
-        mk = UCase$(Trim$(CStr(ws.Cells(r, 9).Value)))
+        mk = UCase$(Trim$(CStr(ws.Cells(r, modLayout.MARKCOL).Value)))
         If mk = "HDR" Then
             h = r
-            FindSpecColumns ws, h, cName, cQuiz, cUnit, cQty, cMass1, cNote
-        ElseIf mk <> "SEC" And mk <> "GAP" And h > 0 And r > h Then
+            FindSpecColumns ws, h, cName, cQuiz, cUnit, cQty, cMass1, cNote, cType
+        ElseIf mk = "SEC" Then
+            h = 0          ' начался новый участок: позиции предыдущего закончились
+        ElseIf mk <> "GAP" And h > 0 And r > h Then
             If cName > 0 Then
                 nm = CStr(ws.Cells(r, cName).Value)
                 If Len(nm) > 0 Then
@@ -537,7 +565,13 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
                     un = ReadColStr(ws, r, cUnit)
                     m1 = ReadColStr(ws, r, cMass1)
                     nt = ReadColStr(ws, r, cNote)
+                    typ = UCase$(Trim$(ReadColStr(ws, r, cType)))
                     ReadColQty ws, r, cQty, qtyVal, hasQ
+
+                    ' Применяем коэффициент к трубам
+                    If hasQ And Left$(typ, 4) = "PIPE" And pipeCoeff <> 1# Then
+                        qtyVal = qtyVal * pipeCoeff
+                    End If
 
                     foundIdx = FindMatchingSpecItem(items, itemCnt, nm, qz, un, m1, nt)
                     If foundIdx > 0 Then
@@ -552,7 +586,6 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
                         ElseIf itemCnt > UBound(items) Then
                             ReDim Preserve items(1 To UBound(items) * 2)
                         End If
-
                         idx = itemCnt
                         items(idx).NameText = nm
                         items(idx).QuizSheet = qz
@@ -574,13 +607,12 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
 End Sub
 
 Private Sub FindSpecColumns(ByVal ws As Worksheet, ByVal hdrRow As Long, _
-                            ByRef cName As Long, ByRef cQuiz As Long, ByRef cUnit As Long, _
-                            ByRef cQty As Long, ByRef cMass1 As Long, ByRef cNote As Long)
+ByRef cName As Long, ByRef cQuiz As Long, ByRef cUnit As Long, _
+ByRef cQty As Long, ByRef cMass1 As Long, ByRef cNote As Long, ByRef cType As Long)
     Dim c As Long, hTxt As String
-    cName = 0: cQuiz = 0: cUnit = 0: cQty = 0: cMass1 = 0: cNote = 0
-
-    For c = 1 To 40
-        If c <> 9 Then
+    cName = 0: cQuiz = 0: cUnit = 0: cQty = 0: cMass1 = 0: cNote = 0: cType = 0
+    For c = 1 To 60
+        If c <> modLayout.MARKCOL Then
             hTxt = Trim$(CStr(ws.Cells(hdrRow, c).Value))
             Select Case hTxt
                 Case "Наименование": If cName = 0 Then cName = c
@@ -589,16 +621,17 @@ Private Sub FindSpecColumns(ByVal ws As Worksheet, ByVal hdrRow As Long, _
                 Case "Кол-во": If cQty = 0 Then cQty = c
                 Case "Масса 1 ед": If cMass1 = 0 Then cMass1 = c
                 Case "Примечание": If cNote = 0 Then cNote = c
+                Case "Тип": If cType = 0 Then cType = c
             End Select
         End If
     Next c
-
     If cName = 0 Then cName = 2
     If cQuiz = 0 Then cQuiz = 3
     If cUnit = 0 Then cUnit = 4
     If cQty = 0 Then cQty = 5
     If cMass1 = 0 Then cMass1 = 6
-    If cNote = 0 Then cNote = 8
+    If cNote = 0 Then cNote = 7
+    If cType = 0 Then cType = 0  ' Тип может отсутствовать — не критично
 End Sub
 
 Private Function ReadColStr(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long) As String
@@ -787,3 +820,17 @@ Private Function SafeFileName(ByVal s As String) As String
     SafeFileName = s
 End Function
 
+Private Sub AppendPaintRows(ByVal tbl As Object)
+    Dim a As Variant, miss As Long, i As Long, nm As String
+    a = modPaint.TotalPaintAreas(miss)
+    For i = 1 To 3
+        If Round(a(i), 2) > 0 Then
+            nm = Choose(i, modPaint.PAINT_NAME_1, modPaint.PAINT_NAME_2, modPaint.PAINT_NAME_3)
+            tbl.Rows.Add
+            SetCell tbl, tbl.Rows.Count, 2, nm
+            SetCell tbl, tbl.Rows.Count, 6, "м2"
+            SetCell tbl, tbl.Rows.Count, 7, Format$(Round(a(i), 2), "0.00")
+        End If
+    Next i
+    If miss > 0 Then Tick "ВНИМАНИЕ: строк с недостающими данными окраски: " & miss
+End Sub

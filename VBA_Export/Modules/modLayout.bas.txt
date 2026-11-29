@@ -115,13 +115,6 @@ Private Function RowIsBlank(ByVal r As Long) As Boolean
     RowIsBlank = True
 End Function
 
-' ==================== Позиции ====================
-
-Public Sub SetPosFormula(ByVal r As Long)
-    ' Устарело: колонка «Масса всего» удалена из разметки.
-    ' Пустая заглушка сохранена ради совместимости с вызовами из других модулей.
-End Sub
-
 Public Sub ПеренумероватьБлок(ByVal h As Long)
 Dim r As Long, n As Long, cB As Long, cA As Long
 cB = col("Наименование"): cA = col("№")
@@ -617,7 +610,7 @@ Public Sub ДиагностикаКолонок()
     h = FirstHdr()
     If h = 0 Then MsgBox "Нет блоков.", vbExclamation: Exit Sub
     Set d = CreateObject("Scripting.Dictionary")
-    For i = 1 To 40
+    For i = 1 To 60
         s = Trim$(CStr(ShSv().Cells(h, i).Value))
         If Len(s) > 0 Then
             If d.exists(s) Then
@@ -992,15 +985,16 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
     Dim aName As Variant, aQuiz As Variant, aUnit As Variant
     Dim aMass As Variant, aNote As Variant
     Dim aType As Variant, aStat As Variant
+    Dim aHeight As Variant
     Dim kArr() As String, outb() As Boolean, sent() As Boolean
     Dim cnt As Object
-    Dim k As String, nm As String, qz As String
+    Dim k As String, nm As String, qz As String, hVal As String
     Dim typ As String, stt As String, mk As String
     Dim v As Variant
     Dim nGrp As Long, nRows As Long, nOut As Long, anyOut As Boolean
     Dim wantRow As Long, wantA As Long
     Dim cB As Long, cQ As Long, cU As Long, cM As Long, cN As Long
-    Dim cT As Long, cS As Long
+    Dim cT As Long, cS As Long, cH As Long
     Dim msg As String
 
     If h = 0 Then Exit Sub
@@ -1026,6 +1020,7 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
     cN = col("Примечание")
     cT = col("Тип")
     cS = col("Статус")
+    cH = ColSafe("Высота монтажа")
 
     aName = ColArray(ws, cB, h + 1, e)
     aUnit = ColArray(ws, cU, h + 1, e)
@@ -1034,6 +1029,7 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
     aType = ColArray(ws, cT, h + 1, e)
     aStat = ColArray(ws, cS, h + 1, e)
     If cQ > 0 Then aQuiz = ColArray(ws, cQ, h + 1, e)
+    If cH > 0 Then aHeight = ColArray(ws, cH, h + 1, e)
 
     ReDim kArr(1 To n)
     ReDim outb(1 To n)
@@ -1045,8 +1041,13 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
         nm = CStr(aName(i, 1))
         If Len(nm) > 0 Then
             If cQ > 0 Then qz = CStr(aQuiz(i, 1)) Else qz = ""
+            If cH > 0 Then hVal = UCase$(Trim$(CStr(aHeight(i, 1)))) Else hVal = ""
+            ' Ключ подсветки включает отметку монтажа: одинаковые позиции
+            ' на разной высоте дублями в Сводной не считаются.
+            ' На экспорт это не влияет: там свой ключ без отметки.
             k = DupKeyExport(nm, qz, CStr(aUnit(i, 1)), _
-                             CStr(aMass(i, 1)), CStr(aNote(i, 1)))
+                             CStr(aMass(i, 1)), CStr(aNote(i, 1))) & _
+                Chr$(2) & hVal
             kArr(i) = k
             If cnt.exists(k) Then
                 cnt(k) = cnt(k) + 1
@@ -1056,7 +1057,7 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
 
             typ = Trim$(CStr(aType(i, 1)))
             stt = UCase$(Trim$(CStr(aStat(i, 1))))
-            If Len(typ) = 0 Or stt = "НЕТ В БАЗЕ" Then
+            If Len(typ) = 0 Or stt = "НЕТ В БАЗЕ" Or PaintDataMissing(h + i, typ) Then
                 outb(i) = True
                 anyOut = True
             End If
@@ -1119,7 +1120,7 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
 
     If Not silent Then
         msg = "Блок HDR=" & h & ", строки " & (h + 1) & "-" & e & vbCrLf
-        msg = msg & "Правило: все поля кроме количества (как в экспорте)" & vbCrLf & vbCrLf
+        msg = msg & "Правило: все поля кроме количества + отметка монтажа" & vbCrLf & vbCrLf
         msg = msg & "Групп дублей: " & nGrp & vbCrLf
         msg = msg & "Строк-дублей: " & nRows & vbCrLf
         msg = msg & "Позиций вне базы: " & nOut
@@ -1179,7 +1180,7 @@ ws.Cells(r, col("Примечание")).MergeArea.ClearContents
 ws.Cells(r, col("№ввода")).MergeArea.ClearContents
 ws.Cells(r, col("УплПов")).MergeArea.ClearContents
 ws.Cells(r, col("№")).MergeArea.ClearContents
-SetPosFormula r
+
 On Error Resume Next
 ws.Cells(r, col("Наименование")).MergeArea.WrapText = False
 ws.Rows(r).RowHeight = 15
@@ -1246,7 +1247,7 @@ Public Function SectionDiameters(ByVal s As Long) As Collection
         For r = h + 1 To e
             If Len(Trim$(CStr(ws.Cells(r, col("Наименование")).Value))) > 0 Then
                 t = UCase$(Trim$(CStr(ws.Cells(r, col("Тип")).Value)))
-                If Left$(t, 7) <> "SUPPORT" Then
+                If WeldedType(t, r) Then
                     AddDN d, PosDN(r, False)
                     AddDN d, PosDN(r, True)
                 End If
@@ -1271,6 +1272,33 @@ Public Function SectionDiameters(ByVal s As Long) As Collection
         Next i
     End If
     Set SectionDiameters = res
+End Function
+
+' Даёт ли тип сварные стыки (и попадает ли он в матрицу).
+' Резьбовая арматура, фланцевые заглушки и опоры стыков не создают.
+Private Function WeldedType(ByVal t As String, ByVal r As Long) As Boolean
+    Dim c As String
+    c = UCase$(Trim$(t))
+    If Left$(c, 4) = "PIPE" Then WeldedType = True: Exit Function
+    Select Case c
+        Case "ELBOW", "TEE", "TRANS", "CAP", "FLANGE"
+            WeldedType = True
+        Case "VALVE", "GATE_VALVE_FL"
+            WeldedType = HasCompanionFlanges(r)   ' сварка есть только если в комплекте ответные фланцы
+        Case Else
+            WeldedType = False                    ' VALVE_M, BLIND_FL, BLIND_INT, SUPPORT* и прочие
+    End Select
+End Function
+
+Private Function HasCompanionFlanges(ByVal r As Long) As Boolean
+    Dim p() As String
+    On Error Resume Next
+    p = Split(CStr(ShSv().Cells(r, col("ПарамАрм")).Value), "|")
+    If Err.Number = 0 Then
+        If UBound(p) >= 12 Then HasCompanionFlanges = (p(12) = "1")
+    End If
+    Err.Clear
+    On Error GoTo 0
 End Function
 
 Public Sub ОбновитьСтыкиУчастка(ByVal s As Long)
@@ -1413,3 +1441,17 @@ Public Sub ПроверитьСтыкиУчастка(ByVal s As Long, Optional 
     End If
 End Sub
 
+Private Function PaintDataMissing(ByVal r As Long, ByVal typ As String) As Boolean
+    Dim t As String, v As Variant
+    t = UCase$(Trim$(typ))
+    If t = "ELBOW" Then
+        v = ShSv().Cells(r, col("Угол")).Value
+        If Not (IsNumeric(v) And Not isEmpty(v)) Then PaintDataMissing = True: Exit Function
+    End If
+    ' Тройник не проверяем: длина магистрали берётся из базы (2*F), в листе не хранится.
+    ' Если тройника нет в базе, его и так подсветит статус "НЕТ В БАЗЕ" по массе.
+    If t = "TRANS" Or t = "CAP" Then
+        v = ShSv().Cells(r, col("Длина")).Value
+        If Not (IsNumeric(v) And Not isEmpty(v)) Then PaintDataMissing = True: Exit Function
+    End If
+End Function

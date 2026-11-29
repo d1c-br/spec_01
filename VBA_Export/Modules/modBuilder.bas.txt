@@ -230,6 +230,9 @@ Public Sub Собрать_frmTrans()
     comp.Properties("Caption").Value = "Переход"
     comp.Properties("Width").Value = 560
     comp.Properties("Height").Value = 200
+    'строка 0: исполнение К / Э
+    AddLabel comp, "lblExec", "Исполнение:", 10, 12, 62, 16
+    AddCombo comp, "cboExec", 76, 8, 46, 20
     'строка 1: параметры
     AddLabel comp, "lblPrefix", "Переход", 10, 42, 48, 16
     AddCombo comp, "cboD", 62, 38, 54, 20

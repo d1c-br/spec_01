@@ -24,15 +24,15 @@ End Function
 
 ' разбор ввода: только цифры и один разделитель; Val — независимо от локали
 Public Function ParseMass(ByVal s As String, ByRef ok As Boolean) As Double
-    Dim t As String, i As Long, ch As String, nSep As Long
+    Dim t As String, i As Long, cH As String, nSep As Long
     ok = False
     t = Replace(Trim$(s), Chr$(160), "")
     t = Replace(t, " ", "")
     If Len(t) = 0 Then Exit Function
     For i = 1 To Len(t)
-        ch = Mid$(t, i, 1)
-        If ch >= "0" And ch <= "9" Then
-        ElseIf ch = "," Or ch = "." Then
+        cH = Mid$(t, i, 1)
+        If cH >= "0" And cH <= "9" Then
+        ElseIf cH = "," Or cH = "." Then
             nSep = nSep + 1
             If nSep > 1 Then Exit Function
         Else

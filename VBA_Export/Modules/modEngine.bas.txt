@@ -310,7 +310,7 @@ ws.Cells(r, col("Масса 1 ед")).Value = "нет в базе"
 ws.Cells(r, col("Статус")).Value = "НЕТ В БАЗЕ"
 End If
 If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
-SetPosFormula r
+
 ПеренумероватьБлок h
 fin:
 Application.EnableEvents = ev
@@ -369,7 +369,7 @@ Public Sub WriteElbow(ByVal tgt As Range, ByVal d As Double, ByVal s As Double, 
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
-    SetPosFormula r
+    
     ПеренумероватьБлок h
 fin:
     Application.EnableEvents = ev
@@ -449,7 +449,7 @@ Public Sub WriteTee(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
-    SetPosFormula r
+    
     ПеренумероватьБлок h
 fin:
     Application.EnableEvents = ev
@@ -563,7 +563,7 @@ Public Sub WriteTrans(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, 
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
-    SetPosFormula r
+    
     ПеренумероватьБлок h
 fin:
     Application.EnableEvents = ev
@@ -653,7 +653,7 @@ Public Sub WriteFlange(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
-    SetPosFormula r
+    
     ПеренумероватьБлок h
 fin:
     Application.EnableEvents = ev
@@ -748,7 +748,7 @@ Public Sub WriteSupport(ByVal tgt As Range, ByVal sCode As String, ByVal d As Va
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
-    SetPosFormula r
+    
     ПеренумероватьБлок h
 fin:
     Application.EnableEvents = ev
@@ -843,7 +843,7 @@ Public Sub WriteCap(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
     ws.Cells(r, col("DNсорт")).Value = BVal(k, 1)
     ws.Cells(r, col("Статус")).Value = "ОК"
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
-    SetPosFormula r
+    
     ПеренумероватьБлок h
 fin:
     Application.EnableEvents = ev
@@ -906,7 +906,7 @@ Public Sub WriteBlindFl(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doub
     ws.Cells(r, col("DNсорт")).Value = dn
     ws.Cells(r, col("Статус")).Value = "ОК"
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
-    SetPosFormula r
+    
     ПеренумероватьБлок h
 fin:
     Application.EnableEvents = ev
@@ -972,7 +972,7 @@ Public Sub WriteBlindInt(ByVal tgt As Range, ByVal typ As Long, ByVal dn As Doub
     ws.Cells(r, col("DNсорт")).Value = dn
     ws.Cells(r, col("Статус")).Value = "ОК"
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
-    SetPosFormula r
+    
     ПеренумероватьБлок h
 fin:
     Application.EnableEvents = ev
@@ -1188,7 +1188,7 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
     End If
     
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
-    SetPosFormula r
+    
     On Error Resume Next
     ПеренумероватьБлок h
     On Error GoTo fin
@@ -1257,7 +1257,7 @@ Public Sub WriteValveM(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
     End If
 
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
-    SetPosFormula r
+    
     On Error Resume Next
     ПеренумероватьБлок h
     On Error GoTo fin
@@ -1438,5 +1438,34 @@ On Error Resume Next
 ws.Cells(r, col(CStr(nm(i)))).MergeArea.ClearContents
 On Error GoTo 0
 Next i
+End Sub
+
+' ==================== ПЕРЕХОДЫ: ИСПОЛНЕНИЕ К / Э ====================
+
+' Вставляет букву исполнения после префикса "Переход" / "Переход П"
+Public Function TransNameWithExec(ByVal nm As String, ByVal exec As String) As String
+    Dim letter As String
+    letter = IIf(UCase$(Trim$(exec)) = "Э", "Э", "К")
+    If Left$(nm, 10) = "Переход П " Then
+        TransNameWithExec = "Переход П " & letter & "-" & Mid$(nm, 11)
+    ElseIf Left$(nm, 8) = "Переход " Then
+        TransNameWithExec = "Переход " & letter & "-" & Mid$(nm, 9)
+    Else
+        TransNameWithExec = nm
+    End If
+End Function
+
+' Пишет переход через штатный WriteTrans, затем проставляет букву и исполнение
+Public Sub WriteTransExec(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
+                          ByVal d1 As Double, ByVal T1 As Double, ByVal L As Double, _
+                          ByVal st As String, ByVal podk As Boolean, ByVal exec As String)
+    Dim ws As Worksheet, r As Long, letter As String
+    WriteTrans tgt, d, t, d1, T1, L, st, podk
+    letter = IIf(UCase$(Trim$(exec)) = "Э", "Э", "К")
+    Set ws = ShSv()
+    r = tgt.row
+    ws.Cells(r, col("Наименование")).Value = _
+        TransNameWithExec(CStr(ws.Cells(r, col("Наименование")).Value), letter)
+    ws.Cells(r, col("Исполн")).Value = letter
 End Sub
 

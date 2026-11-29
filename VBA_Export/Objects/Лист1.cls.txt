@@ -134,11 +134,13 @@ Private Sub Worksheet_Change(ByVal target As Range)
             If s > 0 And cell.row <= s + 3 Then modCategory.RecalcCategories s
         End If
 
-        ' маска высоты: проставить всем позициям участка
+        ' маска высоты: проставить всем позициям участка и перекрасить дубли
         If cell.Column = 8 Then
             s = SecOfRow(cell.row)
             If s > 0 And cell.row = s + 3 Then
                 modLayout.ПрименитьМаскуВысоты s, Trim$(CStr(cell.Value))
+                h = s + 4
+                If Not dupBlk.exists(CStr(h)) Then dupBlk.Add CStr(h), h
             End If
         End If
                         
@@ -166,9 +168,10 @@ Private Sub Worksheet_Change(ByVal target As Range)
                 If Not blk.exists(CStr(h)) Then blk.Add CStr(h), h
             End If
 
-        ' остальные поля ключа дубля: только подсветка
+        ' остальные поля ключа + отметка монтажа: только подсветка
         ElseIf cell.Column = cQ Or cell.Column = cU Or _
-               cell.Column = cM Or cell.Column = cN Then
+               cell.Column = cM Or cell.Column = cN Or _
+               cell.Column = modLayout.COL_HEIGHT Then
             h = HdrFast(aMark, cell.row)
             If h > 0 Then
                 If Not dupBlk.exists(CStr(h)) Then dupBlk.Add CStr(h), h

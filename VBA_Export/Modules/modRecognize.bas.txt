@@ -12,7 +12,7 @@ Dim isTurn As Boolean, iTyp As Long
 Dim vals As Collection
 Dim pipeCode As String, armCode As String
 Dim vLines() As String, line1 As String, PosDN As Long, posPN As Long, i As Long
-Dim dnStr As String, pnStr As String, ch As String
+Dim dnStr As String, pnStr As String, cH As String
 Dim vKl As String, vTFrom As String, vTTo As String, vKorp As String
 Dim vKlim As String, vSred As String, vUpl As String
 Dim vJoin As String, vThread As String, vDir As String, sTmp As String
@@ -86,6 +86,12 @@ ElseIf Left$(sFull, 8) = "Переход " Then
 core = Mid$(sFull, 9)
 podk = (Left$(core, 2) = "П ")
 If podk Then core = Mid$(core, 3)
+exec = "К"
+If Left$(core, 2) = "К-" Then
+exec = "К": core = Mid$(core, 3)
+ElseIf Left$(core, 2) = "Э-" Then
+exec = "Э": core = Mid$(core, 3)
+End If
 lenMm = 0
 posA = InStr(core, ", L=")
 If posA > 0 Then
@@ -106,7 +112,7 @@ Set vals = TransValues(6, dMain, thk, dBr, TransAutoT1(dMain, thk, dBr))
 If vals.Count <> 1 Then Exit Function
 lenMm = CDbl(vals(1))
 End If
-WriteTrans tgt, dMain, thk, dBr, TransAutoT1(dMain, thk, dBr), lenMm, stl, podk
+WriteTransExec tgt, dMain, thk, dBr, TransAutoT1(dMain, thk, dBr), lenMm, stl, podk, exec
 RecognizeAndWrite = True
 ' === ФЛАНЕЦ ===
 ElseIf Left$(sFull, 7) = "Фланец " Then
@@ -173,9 +179,9 @@ posPN = InStr(line1, "PN")
 If posPN = 0 Then Exit Function
 pnStr = ""
 For i = posPN + 2 To Len(line1)
-ch = Mid$(line1, i, 1)
-If (ch >= "0" And ch <= "9") Or ch = "," Or ch = "." Then
-pnStr = pnStr & ch
+cH = Mid$(line1, i, 1)
+If (cH >= "0" And cH <= "9") Or cH = "," Or cH = "." Then
+pnStr = pnStr & cH
 Else
 Exit For
 End If
@@ -256,9 +262,9 @@ posPN = InStr(line1, "PN")
 If posPN = 0 Then Exit Function
 pnStr = ""
 For i = posPN + 2 To Len(line1)
-ch = Mid$(line1, i, 1)
-If (ch >= "0" And ch <= "9") Or ch = "," Or ch = "." Then
-pnStr = pnStr & ch
+cH = Mid$(line1, i, 1)
+If (cH >= "0" And cH <= "9") Or cH = "," Or cH = "." Then
+pnStr = pnStr & cH
 Else
 Exit For
 End If
