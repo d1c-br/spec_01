@@ -63,7 +63,7 @@ Private Sub Worksheet_Change(ByVal target As Range)
     Dim cell As Range, r As Long, h As Long, s As Long
     Dim cB As Long, cQ As Long, cU As Long, cm As Long, cN As Long
     Dim blk As Object, dupBlk As Object, k As Variant
-    Dim rng As Range, aMark As Variant, lastR As Long
+    Dim rng As Range, aMark As Variant, lastR As Long, oldHeight As Double
 
     If mChanging Then Exit Sub
     If FirstHdr() = 0 Then Exit Sub
@@ -160,6 +160,17 @@ Private Sub Worksheet_Change(ByVal target As Range)
                     End If
                 End If
                 If Not blk.exists(CStr(h)) Then blk.Add CStr(h), h
+            End If
+
+        ' графа срока службы: перенос текста, в том числе после вставки из буфера
+        ElseIf cell.Column = COL_SERVICE_LIFE Then
+            h = HdrFast(aMark, cell.row)
+            If h > 0 And VarType(Cells(cell.row, MARKCOL).Value2) = vbEmpty Then
+                cell.NumberFormat = "@"
+                cell.WrapText = True
+                oldHeight = cell.RowHeight
+                cell.EntireRow.AutoFit
+                If cell.RowHeight < oldHeight Then cell.RowHeight = oldHeight
             End If
 
         ' остальные поля ключа + отметка монтажа: только подсветка
