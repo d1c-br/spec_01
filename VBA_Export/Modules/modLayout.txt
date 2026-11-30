@@ -7,7 +7,10 @@ Public Const sh As String = "Сводная"
 Public Const MARKCOL As Long = 27      ' AA — метки блоков SEC/HDR/GAP
 Public Const SVC_FIRST As Long = 28    ' AB — начало служебных колонок
 Public Const POS_ROWS As Long = 3
-Public Const VIS_LAST As Long = 9      ' I — последняя видимая колонка позиций
+Public Const COL_SERVICE_LIFE As Long = 10
+Public Const VIS_LAST As Long = COL_SERVICE_LIFE
+Private Const SEC_LEFT_LAST As Long = 9
+Private Const SERVICE_LIFE_TITLE As String = "Срок службы / отбраковочный размер"
 Public Const SEC_LAST As Long = 22     ' V — последняя колонка блока участка
 Public Const JNT_FIRST As Long = 11    ' K — первая колонка матрицы стыков
 Public Const JNT_MAX As Long = 6       ' максимум диаметров на участок
@@ -191,27 +194,29 @@ Public Sub SetBlockBorders(ByVal s As Long, Optional ByVal forceLast As Long = 0
     End If
 
     ' тонкая сетка: левая часть описания участка
-    With ws.Range(ws.Cells(s, 1), ws.Cells(s + 3, VIS_LAST))
+    With ws.Range(ws.Cells(s, 1), ws.Cells(s + 3, SEC_LEFT_LAST))
         .Borders.LineStyle = xlContinuous
-        .Borders.weight = xlThin
+        .Borders.Weight = xlThin
     End With
     ' тонкая сетка: заголовки и все строки позиций
     With ws.Range(ws.Cells(h, 1), ws.Cells(lastR, VIS_LAST))
         .Borders.LineStyle = xlContinuous
-        .Borders.weight = xlThin
+        .Borders.Weight = xlThin
     End With
+
+    FormatServiceLifeCells ws, h, lastR
 
     ' жирные вертикальные разделители внутри описания
     For Each v In Array(2, 4, 7, 9)
         With ws.Range(ws.Cells(s, v), ws.Cells(s + 3, v)).Borders(xlEdgeRight)
             .LineStyle = xlContinuous
-            .weight = xlMedium
+            .Weight = xlMedium
         End With
     Next v
 
     ' периметр левой части блока участка
-    ws.Range(ws.Cells(s, 1), ws.Cells(s + 3, VIS_LAST)).BorderAround _
-        LineStyle:=xlContinuous, weight:=xlMedium
+    ws.Range(ws.Cells(s, 1), ws.Cells(s + 3, SEC_LEFT_LAST)).BorderAround _
+        LineStyle:=xlContinuous, Weight:=xlMedium
 
     If CStr(ws.Cells(lastR + 1, MARKCOL).Value) = "GAP" Then
         With ws.Range(ws.Cells(lastR + 1, 1), ws.Cells(lastR + 1, SEC_LAST))
@@ -219,6 +224,46 @@ Public Sub SetBlockBorders(ByVal s As Long, Optional ByVal forceLast As Long = 0
             .Interior.Pattern = xlNone
         End With
     End If
+End Sub
+
+Private Sub FormatServiceLifeCells(ByVal ws As Worksheet, ByVal h As Long, ByVal lastR As Long)
+    With ws.Cells(h, COL_SERVICE_LIFE)
+        If VarType(.Value2) = vbEmpty Then
+            .Value2 = SERVICE_LIFE_TITLE
+            .Font.Bold = True
+            .Interior.Color = RGB(217, 217, 217)
+            .HorizontalAlignment = xlCenter
+            .VerticalAlignment = xlCenter
+            .WrapText = True
+            .Rows.AutoFit
+        End If
+    End With
+    If lastR > h Then
+        With ws.Range(ws.Cells(h + 1, COL_SERVICE_LIFE), ws.Cells(lastR, COL_SERVICE_LIFE))
+            .NumberFormat = "@"
+            .WrapText = True
+            .VerticalAlignment = xlCenter
+        End With
+    End If
+End Sub
+
+Public Sub ОбновитьГрафуСрокаСлужбы()
+    Dim ws As Worksheet, h As Long, lastR As Long, e As Long
+    Set ws = ShSv()
+    lastR = LastUsedRow()
+    For h = 1 To lastR
+        If ws.Cells(h, MARKCOL).Value2 = "HDR" Then
+            If VarType(ws.Cells(h, COL_SERVICE_LIFE).Value2) = vbEmpty Then
+                e = BlockEnd(h)
+                FormatServiceLifeCells ws, h, e
+                With ws.Range(ws.Cells(h, COL_SERVICE_LIFE), ws.Cells(e, COL_SERVICE_LIFE))
+                    .Borders.LineStyle = xlContinuous
+                    .Borders.Weight = xlThin
+                End With
+            End If
+        End If
+    Next h
+    СброситьКэш
 End Sub
 
 Public Sub ApplyBlockFormat(ByVal s As Long)
@@ -265,7 +310,7 @@ Public Sub ApplyBlockFormat(ByVal s As Long)
     ws.Cells(s + 1, 9).NumberFormat = "@"
     ws.Cells(s + 2, 9).NumberFormat = "@"
 
-    With ws.Range(ws.Cells(s, 1), ws.Cells(s + 3, VIS_LAST))
+    With ws.Range(ws.Cells(s, 1), ws.Cells(s + 3, SEC_LEFT_LAST))
         .HorizontalAlignment = xlCenter
         .VerticalAlignment = xlCenter
     End With
@@ -1179,6 +1224,7 @@ ws.Cells(r, col("Ед.изм.")).MergeArea.ClearContents
 ws.Cells(r, col("Кол-во")).MergeArea.ClearContents
 ws.Cells(r, col("Масса 1 ед")).MergeArea.ClearContents
 ws.Cells(r, col("Примечание")).MergeArea.ClearContents
+ws.Cells(r, COL_SERVICE_LIFE).ClearContents
 ws.Cells(r, col("№ввода")).MergeArea.ClearContents
 ws.Cells(r, col("УплПов")).MergeArea.ClearContents
 ws.Cells(r, col("№")).MergeArea.ClearContents
@@ -1381,19 +1427,19 @@ Public Sub ФорматМатрицыСтыков(ByVal s As Long, ByVal n As Lo
         .HorizontalAlignment = xlCenter
         .VerticalAlignment = xlCenter
         .Borders.LineStyle = xlContinuous
-        .Borders.weight = xlThin
+        .Borders.Weight = xlThin
     End With
 
     ' жирные разделители между парами
     For c = 10 To lastCol - 2 Step 2
         With ws.Range(ws.Cells(s, c), ws.Cells(s + 2, c)).Borders(xlEdgeRight)
             .LineStyle = xlContinuous
-            .weight = xlMedium
+            .Weight = xlMedium
         End With
     Next c
 
     ws.Range(ws.Cells(s, 10), ws.Cells(s + 2, lastCol)).BorderAround _
-        LineStyle:=xlContinuous, weight:=xlMedium
+        LineStyle:=xlContinuous, Weight:=xlMedium
 End Sub
 
 Private Sub SetNumDV(ByVal rng As Range)
