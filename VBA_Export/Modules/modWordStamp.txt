@@ -28,6 +28,15 @@ Type SpecItem
     OrigIndex As Long
 End Type
 
+Private Const VT_TEMPLATE_NAME As String = "Шаблон.ВТ.docx"
+Private Const VT_WORD_NS As String = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+Private Type VtItem
+    Order As SpecItem
+    ServiceLife As String
+    QuantityText As String
+End Type
+
 ' ==================== СОСТОЯНИЕ ====================
 Private mT As Double
 Private mLog As String
@@ -82,16 +91,14 @@ ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Doubl
     Dim wdApp As Object, wdDoc As Object, tbl As Object
     Dim items() As SpecItem, itemCnt As Long
     Dim errNum As Long, errDesc As String
-    Dim tAll As Double
+    Dim tAll As Double, templateProblem As String
 
     mLog = "": mT = Timer: tAll = Timer
     mStep = "старт"
 
-    tplPath = GetTemplatePath()
+    tplPath = GetTemplatePath(templateProblem)
     If Len(tplPath) = 0 Then
-        MsgBox "Не найден шаблон:" & vbCrLf & _
-               ThisWorkbook.Path & "\" & TEMPLATE_SUBFOLDER & "\" & vbCrLf & _
-               TEMPLATE_NAME & "  или  " & TEMPLATE_NAME_FALLBACK, vbExclamation
+        MsgBox templateProblem, vbExclamation
         Exit Sub
     End If
     Tick "проверка шаблона"
@@ -219,13 +226,16 @@ End Sub
 
 ' ==================== ШТАМП: ПЕРЕМЕННЫЕ + ПОЛЯ ====================
 Private Sub ApplyStampTagsToWord(ByVal wdDoc As Object, ByRef namesArr() As String, _
-                                 ByRef tagsArr() As String, ByVal cnt As Long)
+                                 ByRef tagsArr() As String, ByVal cnt As Long, _
+                                 Optional ByVal sheetNamePrefix As String = "")
     Dim i As Long, v As String, nSet As Long, nMiss As Long
-    Dim miss As String
+    Dim miss As String, rangeName As String
 
     For i = 1 To cnt
         If Len(namesArr(i)) > 0 Then
-            If TryReadRangeText(namesArr(i), v) Then
+            rangeName = namesArr(i)
+            If Len(sheetNamePrefix) > 0 Then rangeName = sheetNamePrefix & Mid$(rangeName, Len("Штамп_") + 1)
+            If TryReadRangeText(rangeName, v) Then
                 SetDocVar wdDoc, namesArr(i), v
                 nSet = nSet + 1
             Else
@@ -348,16 +358,35 @@ Private Sub WordSpeedOff(ByVal wdApp As Object)
 End Sub
 
 ' ==================== ШАБЛОН / WORD ====================
-Private Function GetTemplatePath() As String
-    Dim base As String, p As String
-    base = ThisWorkbook.Path & "\" & TEMPLATE_SUBFOLDER & "\"
-    p = base & TEMPLATE_NAME
+Private Function GetTemplatePath(ByRef templateProblem As String, _
+                                 Optional ByVal firstFile As String = TEMPLATE_NAME, _
+                                 Optional ByVal fallbackFile As String = TEMPLATE_NAME_FALLBACK) As String
+    Dim templateFolder As String, p As String
+    On Error GoTo unavailable
+    templateFolder = Trim$(CStr(Лист3.Range("B2").Value))
+    If Len(templateFolder) = 0 Then templateFolder = ThisWorkbook.Path & "\" & TEMPLATE_SUBFOLDER
+    If Right$(templateFolder, 1) <> "\" Then templateFolder = templateFolder & "\"
+    If (GetAttr(templateFolder & ".") And vbDirectory) = 0 Then GoTo unavailable
+
+    p = templateFolder & firstFile
     If Len(Dir$(p)) > 0 Then
         GetTemplatePath = p
         Exit Function
     End If
-    p = base & TEMPLATE_NAME_FALLBACK
-    If Len(Dir$(p)) > 0 Then GetTemplatePath = p
+    If Len(fallbackFile) > 0 Then
+        p = templateFolder & fallbackFile
+        If Len(Dir$(p)) > 0 Then
+            GetTemplatePath = p
+            Exit Function
+        End If
+    End If
+    templateProblem = "В папке шаблонов Word не найден шаблон:" & vbCrLf & templateFolder & firstFile
+    If Len(fallbackFile) > 0 Then templateProblem = templateProblem & " или " & fallbackFile
+    Exit Function
+
+unavailable:
+    templateProblem = "Папка шаблонов Word недоступна: " & templateFolder & vbCrLf & _
+                      "Проверьте путь в ячейке B2 листа «Настройки» и доступ к папке."
 End Function
 
 Private Function NewDocFromTemplate(ByVal wdApp As Object, ByVal tplPath As String) As Object
@@ -504,11 +533,12 @@ End Sub
 
 Private Sub FormatSpecTable(ByVal tbl As Object, ByVal wdApp As Object, _
                             Optional ByVal applyAlign As Boolean = False)
+    tbl.Rows.WrapAroundText = False
+    tbl.Rows.AllowBreakAcrossPages = False
     On Error Resume Next
     With tbl
         .Rows.HeightRule = 1
         .Rows.Height = wdApp.CentimetersToPoints(0.8)
-        .Rows.AllowBreakAcrossPages = False
         .Rows(1).HeadingFormat = True
     End With
 
@@ -537,7 +567,7 @@ End Sub
 Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As Long, _
                                     Optional ByVal pipeCoeff As Double = 1#)
     Dim ws As Worksheet
-    Dim r As Long, lastR As Long, h As Long, mk As String
+    Dim r As Long, lastR As Long, h As Long, mk As String, demolition As Boolean
     Dim cName As Long, cQuiz As Long, cUnit As Long, cQty As Long, cMass1 As Long, cNote As Long, cType As Long
     Dim nm As String, qz As String, un As String, m1 As String, nt As String, typ As String
     Dim qtyVal As Double, hasQ As Boolean
@@ -555,9 +585,12 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
     For r = 1 To lastR
         mk = UCase$(Trim$(CStr(ws.Cells(r, modLayout.MARKCOL).Value)))
         If mk = "HDR" Then
-            h = r
-            FindSpecColumns ws, h, cName, cQuiz, cUnit, cQty, cMass1, cNote, cType
+            If Not demolition Then
+                h = r
+                FindSpecColumns ws, h, cName, cQuiz, cUnit, cQty, cMass1, cNote, cType
+            End If
         ElseIf mk = "SEC" Then
+            demolition = IsDemolitionSection(r)
             h = 0          ' начался новый участок: позиции предыдущего закончились
         ElseIf mk <> "GAP" And h > 0 And r > h Then
             If cName > 0 Then
@@ -835,5 +868,336 @@ Private Sub AppendPaintRows(ByVal tbl As Object)
         End If
     Next i
     If miss > 0 Then Tick "ВНИМАНИЕ: строк с недостающими данными окраски: " & miss
+End Sub
+
+
+' ==================== ВЕДОМОСТЬ ТРУБОПРОВОДОВ ====================
+Public Sub ВыбратьВыходнойДокумент()
+    Select Case Trim$(InputBox("1 — спецификация (СО)" & vbCrLf & _
+                              "2 — ведомость трубопроводов (ВТ)", "Выходной документ"))
+        Case "1": ExportSpecToWord
+        Case "2": ExportVtToWord
+        Case vbNullString
+        Case Else: MsgBox "Введите 1 для СО или 2 для ВТ.", vbExclamation
+    End Select
+End Sub
+
+Public Sub ExportVtToWord()
+    Dim wdApp As Object, wdDoc As Object, ws As Worksheet
+    Dim namesArr() As String, tagsArr() As String, cnt As Long
+    Dim templateFile As String, problem As String, cipher As String, outPath As String
+    Dim errorText As String
+
+    On Error GoTo failed
+    Set ws = modLayout.ShSv()
+    templateFile = GetTemplatePath(problem, VT_TEMPLATE_NAME, vbNullString)
+    If Len(templateFile) = 0 Then Err.Raise vbObjectError + 120, , problem
+    If Not TryReadRangeText("Штамп_ВТ_Шифр", cipher) Or Len(cipher) = 0 Then
+        Err.Raise vbObjectError + 121, , "Заполните шифр на листе «Штамп ВТ для Word»."
+    End If
+    If UCase$(Right$(cipher, 3)) = ".СО" Or UCase$(Right$(cipher, 3)) = ".ВТ" Then
+        cipher = Left$(cipher, Len(cipher) - 3)
+    End If
+    outPath = OutFolder() & SafeFileName(cipher) & ".ВТ.docx"
+
+    mLog = "": mT = Timer
+    Set wdApp = CreateWordWithRetry()
+    Set wdDoc = NewDocFromTemplate(wdApp, templateFile)
+    BuildVtBody wdDoc, ws
+    BuildStampPairs namesArr, tagsArr, cnt
+    ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt, "Штамп_ВТ_"
+    wdDoc.Repaginate
+    ValidateVtPages wdDoc
+    UpdateFieldsEverywhere wdDoc
+    SaveDocWithRetry wdDoc, outPath
+    wdApp.Visible = True
+    wdDoc.Activate
+    MsgBox "Готово: " & outPath, vbInformation
+    Exit Sub
+failed:
+    errorText = Err.Description
+    On Error Resume Next
+    If Not wdDoc Is Nothing Then wdDoc.Close False
+    If Not wdApp Is Nothing Then wdApp.Quit
+    MsgBox "Не удалось сформировать ВТ." & vbCrLf & errorText, vbExclamation
+End Sub
+
+Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet)
+    Dim package As Object, body As Object, model As Object, itemRow As Object
+    Dim tableNode As Object, node As Object, separator As Object, sectionsMade As Long
+    Dim firstItemRow As Object
+    Dim s As Long, h As Long, i As Long, j As Long, items() As VtItem, itemCount As Long
+    Dim rowNodes As Object, values As Variant, firstFooter As Object
+
+    Set package = CreateObject("MSXML2.DOMDocument.6.0")
+    package.async = False
+    package.preserveWhiteSpace = True
+    package.SetProperty "SelectionNamespaces", "xmlns:w='" & VT_WORD_NS & "'"
+    If Not package.LoadXML(wdDoc.Content.WordOpenXML) Then
+        Err.Raise vbObjectError + 122, , "Не удалось прочитать структуру шаблона ВТ."
+    End If
+    Set body = package.SelectSingleNode("//w:document/w:body")
+    Set model = body.SelectSingleNode("w:tbl")
+    If model Is Nothing Then Err.Raise vbObjectError + 122, , "В шаблоне ВТ нет таблицы."
+    Set firstItemRow = model.SelectSingleNode("w:tr[6]")
+    Set itemRow = model.SelectSingleNode("w:tr[7]")
+    If firstItemRow Is Nothing Or itemRow Is Nothing Then
+        Err.Raise vbObjectError + 122, , "В шаблоне ВТ нужны первая и рядовая строки элементов."
+    End If
+    Set firstItemRow = firstItemRow.CloneNode(True)
+    Set itemRow = itemRow.CloneNode(True)
+    For Each node In model.SelectNodes("w:tr[position() > 5]")
+        model.RemoveChild node
+    Next node
+    ' Таблица в потоке документа позволяет Word повторять шапку и переносить целые строки.
+    Set node = model.SelectSingleNode("w:tblPr/w:tblpPr")
+    If Not node Is Nothing Then node.ParentNode.RemoveChild node
+    Set model = model.CloneNode(True)
+    Do While body.HasChildNodes
+        body.RemoveChild body.FirstChild
+    Loop
+
+    For s = 1 To LastUsedRow()
+        If CStr(ws.Cells(s, MARKCOL).Value2) = "SEC" Then
+            If Not IsDemolitionSection(s) Then
+                h = s + 4
+                If CStr(ws.Cells(h, MARKCOL).Value2) = "HDR" Then
+                    If sectionsMade > 0 Then
+                        Set separator = VtElement(package, "p")
+                        Set node = VtElement(package, "pPr")
+                        node.appendChild VtElement(package, "pageBreakBefore")
+                        node.appendChild VtElement(package, "keepNext")
+                        VtProperty package, node, "spacing", "before", "0"
+                        node.LastChild.setAttribute "w:after", "0"
+                        node.LastChild.setAttribute "w:line", "20"
+                        node.LastChild.setAttribute "w:lineRule", "exact"
+                        separator.appendChild node
+                        body.appendChild separator
+                    End If
+                    Set tableNode = model.CloneNode(True)
+                    FillVtPassport package, tableNode, ws, s
+                    CollectVtItems ws, h, items, itemCount
+                    For i = 1 To itemCount
+                        If i = 1 Then
+                            Set node = firstItemRow.CloneNode(True)
+                        Else
+                            Set node = itemRow.CloneNode(True)
+                        End If
+                        Set rowNodes = node.SelectNodes("w:tc")
+                        With items(i)
+                            values = Array(CStr(i), .Order.NameText, .Order.QuizSheet, .ServiceLife, _
+                                           .Order.UnitText, VtQuantity(items(i)), VtNumber(.Order.UnitMassText), .Order.NoteText)
+                        End With
+                        For j = 0 To 7
+                            SetVtCell package, rowNodes.item(j), CStr(values(j))
+                        Next j
+                        Set rowNodes = node.SelectSingleNode("w:trPr")
+                        rowNodes.InsertBefore VtElement(package, "cantSplit"), rowNodes.FirstChild
+                        tableNode.appendChild node
+                    Next i
+                    body.appendChild tableNode
+                    sectionsMade = sectionsMade + 1
+                End If
+            End If
+        End If
+    Next s
+    If sectionsMade = 0 Then Err.Raise vbObjectError + 123, , "В книге нет монтажных участков."
+    wdDoc.Range(0, wdDoc.Content.End - 1).InsertXML package.XML
+
+    ' Первый нижний колонтитул резервирует 100 мм от края листа.
+    ' На остальных листах остаётся нижнее поле шаблона под малый штамп.
+    Set firstFooter = wdDoc.Sections(1).Footers(2).Range
+    With firstFooter.ParagraphFormat
+        .SpaceBefore = 0
+        .SpaceAfter = 0
+        .LineSpacingRule = 4
+        .LineSpacing = wdDoc.Application.CentimetersToPoints(10) - wdDoc.Sections(1).PageSetup.FooterDistance
+    End With
+End Sub
+
+Private Function VtElement(ByVal package As Object, ByVal localName As String) As Object
+    Set VtElement = package.createNode(1, "w:" & localName, VT_WORD_NS)
+End Function
+
+Private Sub VtProperty(ByVal package As Object, ByVal owner As Object, _
+                       ByVal localName As String, ByVal key As String, ByVal fieldValue As String)
+    Dim node As Object
+    Set node = VtElement(package, localName)
+    node.setAttribute "w:" & key, fieldValue
+    owner.appendChild node
+End Sub
+
+Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal fieldValue As String)
+    Dim para As Object, run As Object, runFormatting As Object, node As Object
+    Dim lines As Variant, i As Long
+    Set para = cellNode.SelectSingleNode("w:p")
+    Set runFormatting = para.SelectSingleNode(".//w:rPr")
+    For Each node In para.SelectNodes("*[not(self::w:pPr)]")
+        para.RemoveChild node
+    Next node
+    Set run = VtElement(package, "r")
+    If Not runFormatting Is Nothing Then run.appendChild runFormatting.CloneNode(True)
+    lines = Split(Replace(Replace(fieldValue, vbCrLf, vbLf), vbCr, vbLf), vbLf)
+    If Len(fieldValue) > 0 Then
+        For i = LBound(lines) To UBound(lines)
+            If i > LBound(lines) Then run.appendChild VtElement(package, "br")
+            Set node = VtElement(package, "t")
+            node.setAttribute "xml:space", "preserve"
+            node.Text = CStr(lines(i))
+            run.appendChild node
+        Next i
+    End If
+    para.appendChild run
+End Sub
+
+Private Sub FillVtPassport(ByVal package As Object, ByVal tableNode As Object, _
+                           ByVal ws As Worksheet, ByVal s As Long)
+    Dim tags As Variant, values As Variant, cellNode As Object, node As Object
+    Dim i As Long, replaced As Long, txt As String, klass As String, groupCode As String
+    klass = ReadColStr(ws, s + 1, SVC_FIRST)
+    groupCode = ReadColStr(ws, s + 2, SVC_FIRST)
+    tags = Array("Продукт", "Участок", "Среда", "Начало", "Конец", "Изоляция", _
+                 "ГГОСТ", "КГОСТ", "ГТРТС", "КТРТС", "РД", "РДР", "РТ", "РТР", "ИП", "ИГ", "ДПр", "ДПл", "ДГ")
+    values = Array(ReadColStr(ws, s, 2), ReadColStr(ws, s, 1), ReadColStr(ws, s, 9), _
+                   ReadColStr(ws, s + 1, 2), ReadColStr(ws, s + 2, 2), ReadColStr(ws, s + 3, 2), _
+                   klass, VtCategory(ReadColStr(ws, s + 1, 9), klass, " "), _
+                   groupCode, VtCategory(ReadColStr(ws, s + 2, 9), groupCode, "-"), _
+                   VtNumber(ReadColStr(ws, s + 2, 4)), VtNumber(ReadColStr(ws, s + 3, 4)), _
+                   VtNumber(ReadColStr(ws, s, 4)), VtNumber(ReadColStr(ws, s + 1, 4)), _
+                   ReadColStr(ws, s + 2, 5), ReadColStr(ws, s + 2, 7), _
+                   VtNumber(ReadColStr(ws, s + 3, 5)), VtNumber(ReadColStr(ws, s + 3, 6)), _
+                   VtNumber(ReadColStr(ws, s + 3, 7)))
+    For Each cellNode In tableNode.SelectNodes("w:tr[position() > 1]/w:tc")
+        txt = ""
+        For Each node In cellNode.SelectNodes(".//w:t")
+            txt = txt & node.Text
+        Next node
+        For i = 0 To UBound(tags)
+            If txt = "[ВТ_" & tags(i) & "]" Then
+                SetVtCell package, cellNode, CStr(values(i))
+                replaced = replaced + 1
+                Exit For
+            End If
+        Next i
+    Next cellNode
+    If replaced <> 19 Then Err.Raise vbObjectError + 124, , "В таблице шаблона ВТ ожидается 19 тегов паспорта."
+End Sub
+
+Private Function VtCategory(ByVal shown As String, ByVal prefix As String, ByVal separator As String) As String
+    If Len(prefix) = 0 Then
+        VtCategory = shown
+    ElseIf Left$(shown, Len(prefix & separator)) = prefix & separator Then
+        VtCategory = Mid$(shown, Len(prefix & separator) + 1)
+    ElseIf shown <> prefix Then
+        VtCategory = shown
+    End If
+End Function
+
+Private Sub CollectVtItems(ByVal ws As Worksheet, ByVal h As Long, ByRef items() As VtItem, ByRef itemCount As Long)
+    Dim r As Long, e As Long, idx As Long, i As Long, j As Long
+    Dim nm As String, quiz As String, service As String, unitValue As String, mass As String, note As String
+    Dim qty As Double, hasNumericQty As Boolean, qtyText As String, key As String, part As Variant
+    Dim foundItems As Object, tmp As VtItem
+    Dim cName As Long, cQuiz As Long, cUnit As Long, cQty As Long, cMass As Long, cNote As Long, cType As Long
+    itemCount = 0
+    e = BlockEnd(h)
+    If e <= h Then Exit Sub
+    ReDim items(1 To e - h)
+    Set foundItems = CreateObject("Scripting.Dictionary")
+    FindSpecColumns ws, h, cName, cQuiz, cUnit, cQty, cMass, cNote, cType
+    For r = h + 1 To e
+        nm = ReadColStr(ws, r, cName)
+        If Len(nm) > 0 Then
+            quiz = ReadColStr(ws, r, cQuiz)
+            service = ReadColStr(ws, r, COL_SERVICE_LIFE)
+            unitValue = ReadColStr(ws, r, cUnit)
+            mass = ReadColStr(ws, r, cMass)
+            note = ReadColStr(ws, r, cNote)
+            ReadColQty ws, r, cQty, qty, hasNumericQty
+            qtyText = ReadColStr(ws, r, cQty)
+            key = ""
+            For Each part In Array(nm, quiz, service, unitValue, mass, note, CStr(hasNumericQty), IIf(hasNumericQty, "", qtyText))
+                key = key & Len(part) & ":" & part
+            Next part
+            If foundItems.exists(key) Then
+                idx = foundItems(key)
+                items(idx).Order.QtySum = items(idx).Order.QtySum + qty
+            Else
+                itemCount = itemCount + 1
+                foundItems.Add key, itemCount
+                With items(itemCount)
+                    .ServiceLife = service
+                    .QuantityText = qtyText
+                    .Order.NameText = nm
+                    .Order.QuizSheet = quiz
+                    .Order.UnitText = unitValue
+                    .Order.UnitMassText = mass
+                    .Order.NoteText = note
+                    .Order.HasQty = hasNumericQty
+                    .Order.QtySum = qty
+                    .Order.SortWeight = GetWeightSafe(r)
+                    .Order.SortDia = GetDiaSafe(r)
+                    .Order.SortThk = GetThkSafe(r)
+                    .Order.SortPn = GetPnSafe(r)
+                    .Order.OrigIndex = itemCount
+                End With
+            End If
+        End If
+    Next r
+    For i = 2 To itemCount
+        tmp = items(i)
+        j = i
+        Do While j > 1
+            If Not SpecItemComesBefore(tmp.Order, items(j - 1).Order) Then Exit Do
+            items(j) = items(j - 1)
+            j = j - 1
+        Loop
+        items(j) = tmp
+    Next i
+End Sub
+
+Private Function VtQuantity(ByRef item As VtItem) As String
+    If item.Order.HasQty Then
+        VtQuantity = VtNumber(item.Order.QtySum)
+    Else
+        VtQuantity = VtNumber(item.QuantityText)
+    End If
+End Function
+
+Private Function VtNumber(ByVal fieldValue As Variant) As String
+    Dim numericText As String
+    VtNumber = CStr(fieldValue)
+    If Len(Trim$(VtNumber)) = 0 Then Exit Function
+    numericText = VtNumber
+    If Not IsNumeric(numericText) Then
+        If InStr(numericText, ",") > 0 And InStr(numericText, ".") > 0 Then Exit Function
+        numericText = Replace(Replace(numericText, ",", "."), ".", Mid$(CStr(0.5), 2, 1))
+        If Not IsNumeric(numericText) Then Exit Function
+    End If
+    VtNumber = Replace(CStr(Application.WorksheetFunction.Round(CDbl(numericText), 2)), ".", ",")
+End Function
+
+Private Sub ValidateVtPages(ByVal wdDoc As Object)
+    Dim tbl As Object, cellObj As Object, cellCaret As Object
+    Dim firstPage As Long, lastPage As Long, sectionNo As Long, rowNo As Long
+    For Each tbl In wdDoc.Tables
+        sectionNo = sectionNo + 1
+        For Each cellObj In tbl.Range.Cells
+            rowNo = cellObj.RowIndex
+            If rowNo > 5 Then
+                Set cellCaret = cellObj.Range.Duplicate
+                cellCaret.Collapse 1
+                firstPage = cellCaret.Information(3)
+                Set cellCaret = cellObj.Range.Duplicate
+                cellCaret.End = cellCaret.End - 2
+                cellCaret.Collapse 0
+                lastPage = cellCaret.Information(3)
+                If firstPage <> lastPage Then
+                    Err.Raise vbObjectError + 125, , "Участок " & sectionNo & ", позиция " & (rowNo - 5) & _
+                        ": строка не помещается целиком на странице ВТ."
+                End If
+            End If
+        Next cellObj
+    Next tbl
 End Sub
 

@@ -167,17 +167,19 @@ Public Function SectionPaintAreas(ByVal s As Long, ByRef missingRows As Long) As
     SectionPaintAreas = a
 End Function
 
-' Суммарно по всей книге
+' Итог по монтажным участкам для спецификации
 Public Function TotalPaintAreas(ByRef missingRows As Long) As Variant
     Dim ws As Worksheet, r As Long, a(1 To 3) As Double, t As Variant, i As Long
     Set ws = ShSv()
     missingRows = 0
     For r = 1 To LastUsedRow()
         If CStr(ws.Cells(r, MARKCOL).Value) = "SEC" Then
-            t = SectionPaintAreas(r, missingRows)
-            For i = 1 To 3
-                a(i) = a(i) + t(i)
-            Next i
+            If Not IsDemolitionSection(r) Then
+                t = SectionPaintAreas(r, missingRows)
+                For i = 1 To 3
+                    a(i) = a(i) + t(i)
+                Next i
+            End If
         End If
     Next r
     TotalPaintAreas = a

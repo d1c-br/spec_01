@@ -18,12 +18,14 @@ Private Const FLAG_NOT_CALC As Long = 13434879   ' RGB(255,242,204) - "не ра
 
 ' Вызывается из Лист1 при вводе в I(s+1): разбирает класс, хранит, пересчитывает
 Public Sub SetClassGOST(ByVal s As Long, ByVal rawInput As String)
+    If IsDemolitionSection(s) Then Exit Sub
     modLayout.ShSv().Cells(s + 1, C_CLASS).Value = ParseClassGOST(rawInput)
     RecalcCategories s
 End Sub
 
 ' Вызывается из Лист1 при вводе в I(s+2)
 Public Sub SetClassTRTS(ByVal s As Long, ByVal rawInput As String)
+    If IsDemolitionSection(s) Then Exit Sub
     modLayout.ShSv().Cells(s + 2, C_CLASS).Value = ParseClassTRTS(rawInput)
     RecalcCategories s
 End Sub
@@ -37,6 +39,7 @@ Public Sub RecalcCategories(ByVal s As Long)
     Dim catG As String, catT As String
     Dim okG As Boolean, okT As Boolean
 
+    If IsDemolitionSection(s) Then Exit Sub
     Set ws = modLayout.ShSv()
     ApplyVacuumMode s
 
@@ -76,6 +79,7 @@ End Sub
 ' Подписи и ограничение ввода для вакуума (как в исходном макросе)
 Public Sub ApplyVacuumMode(ByVal s As Long)
     Dim ws As Worksheet, vac As Boolean, r As Long
+    If IsDemolitionSection(s) Then Exit Sub
     Set ws = modLayout.ShSv()
     vac = (UCase$(Trim$(CStr(ws.Cells(s, C_STATE).Value))) = "ВАКУУМ")
 

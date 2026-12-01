@@ -15,14 +15,15 @@ Public Const SEC_LAST As Long = 22     ' V — последняя колонка
 Public Const JNT_FIRST As Long = 11    ' K — первая колонка матрицы стыков
 Public Const JNT_MAX As Long = 6       ' максимум диаметров на участок
 Public Const COL_HEIGHT As Long = 9    ' I — высота монтажа в строках позиций
-Public Const HEIGHT_LIST As String = "Выше 5м,Ниже 5м,Подземная"
-Public Const HEIGHT_DEFAULT As String = "Ниже 5м"
+Public Const HEIGHT_LIST As String = "Подземная,До 5 м,выше 5 м до 10 м,выше 10 м до 15 м,выше 15 м до 20 м,выше 20 м до 25 м,выше 25 м до 30 м,выше 30 м"
+Public Const HEIGHT_DEFAULT As String = "До 5 м"
 Public Const GOST_CLASS_LIST As String = "А(а),А(б),Б(а),Б(б),Б(в),В"
 Public Const TRTS_CLASS_LIST As String = "1,2"
 Public Const STATE_LIST As String = "Г,Ж,Гж,вакуум"
 Public Const INS_LIST As String = "без изоляции,в изоляции,в изоляции с электрообогревом,в изоляции с парообогревом"
 Public Const TEST_MED_LIST As String = "гидр.,пневм.,(не проводить)"
 Public Const TIGHT_MED_LIST As String = "пневм.,(не проводить)"
+Private Const DEMOLITION_MARK As String = "DEMOLITION"
 Private mCols As Object
 
 ' ==================== Служебные ====================
@@ -30,6 +31,56 @@ Private mCols As Object
 Public Function ShSv() As Worksheet
     Set ShSv = ThisWorkbook.Worksheets(sh)
 End Function
+
+Public Function IsDemolitionSection(ByVal s As Long) As Boolean
+    If s < 1 Then Exit Function
+    IsDemolitionSection = (ShSv().Cells(s, SVC_FIRST).Value2 = DEMOLITION_MARK)
+End Function
+
+Public Sub SetSectionDemolition(ByVal s As Long, ByVal demolition As Boolean)
+    Dim ws As Worksheet, marker As Range, badge As Range, heightHeading As Range
+    Dim area As Range, shaded As Range, rule As FormatCondition, i As Long, markAddress As String
+    Set ws = ShSv()
+    If ws.Cells(s, MARKCOL).Value2 <> "SEC" Then Err.Raise vbObjectError + 61, , "Не найден паспорт участка."
+    If demolition = IsDemolitionSection(s) Then Exit Sub
+
+    Set marker = ws.Cells(s, SVC_FIRST)
+    Set badge = ws.Cells(s + 3, 10)
+    Set heightHeading = ws.Cells(s + 4, COL_HEIGHT)
+    Set area = ws.Range(ws.Cells(s, 1), ws.Cells(s + 4, SEC_LAST))
+    markAddress = marker.Address
+    If demolition Then
+        Set shaded = Union(ws.Range(ws.Cells(s, 1), ws.Cells(s + 2, 10)), _
+            ws.Cells(s + 3, 1), ws.Range(ws.Cells(s + 3, 3), ws.Cells(s + 3, 7)), badge)
+        Set rule = shaded.Areas(1).FormatConditions.Add(Type:=xlExpression, _
+            Formula1:="=" & markAddress & "=""" & DEMOLITION_MARK & """")
+        rule.ModifyAppliesToRange shaded
+        rule.SetFirstPriority
+        rule.Interior.Color = RGB(235, 204, 204)
+        rule.Font.Color = RGB(110, 45, 45)
+        badge.Value2 = "ДЕМОНТАЖ"
+        badge.Font.Bold = True
+        badge.HorizontalAlignment = xlCenter
+        heightHeading.Value2 = "Высота демонтажа"
+        heightHeading.WrapText = True
+        marker.Value2 = DEMOLITION_MARK
+    Else
+        marker.ClearContents
+        For i = area.FormatConditions.Count To 1 Step -1
+            Set rule = area.FormatConditions(i)
+            If rule.Type = xlExpression Then
+                If InStr(1, rule.Formula1, markAddress & "=""" & DEMOLITION_MARK & """", vbTextCompare) > 0 Then
+                    rule.Delete
+                End If
+            End If
+        Next i
+        badge.ClearContents
+        badge.ClearFormats
+        heightHeading.Value2 = "Высота монтажа"
+        heightHeading.WrapText = False
+    End If
+    СброситьКэш
+End Sub
 
 Public Function SvcNames() As Variant
     SvcNames = Array("Тип", "D", "S", "Угол", "D2", "S2", "DN", "PN", "ТипФ", _
@@ -68,6 +119,12 @@ Public Function col(ByVal nm As String) As Long
                 If Len(s) > 0 Then mCols(s) = i
             End If
         Next i
+    End If
+    If nm = "Высота монтажа" And Not mCols.exists(nm) Then
+        If mCols.exists("Высота демонтажа") Then
+            col = COL_HEIGHT
+            Exit Function
+        End If
     End If
     If Not mCols.exists(nm) Then Err.Raise vbObjectError + 21, , "Не найдена колонка «" & nm & "». Запустите ОбновитьСлужебныеЗаголовки."
     col = mCols(nm)
@@ -275,6 +332,8 @@ Public Sub ApplyBlockFormat(ByVal s As Long)
     yellow = RGB(255, 255, 0)
     blue = RGB(157, 197, 253)
 
+    FormatSectionText ws, s
+
     ' --- выпадающие списки ---
     SetListDV ws.Cells(s, 9), STATE_LIST
     SetListDV ws.Cells(s + 1, 9), GOST_CLASS_LIST, False
@@ -352,7 +411,39 @@ Private Sub SetListDV(ByVal rng As Range, ByVal items As String, _
     End With
 End Sub
 
+Private Sub FormatSectionText(ByVal ws As Worksheet, ByVal s As Long)
+    With Union(ws.Cells(s, 1), ws.Range(ws.Cells(s, 2), ws.Cells(s + 2, 2)))
+        If .NumberFormat <> "@" Or IsNull(.NumberFormat) Then .NumberFormat = "@"
+    End With
+End Sub
+
+Private Sub RefreshHeightList(ByVal heightCell As Range)
+    Dim previousList As String
+    On Error Resume Next
+    previousList = heightCell.Validation.Formula1
+    On Error GoTo 0
+    If previousList <> HEIGHT_LIST Then SetListDV heightCell, HEIGHT_LIST
+End Sub
+
+Public Sub ОбновитьПоляПаспортов()
+    Dim ws As Worksheet, s As Long, h As Long, r As Long
+    Set ws = ShSv()
+    For s = 1 To LastUsedRow()
+        If CStr(ws.Cells(s, MARKCOL).Value2) = "SEC" Then
+            FormatSectionText ws, s
+            RefreshHeightList ws.Cells(s + 3, 8)
+            h = s + 4
+            If CStr(ws.Cells(h, MARKCOL).Value2) = "HDR" Then
+                For r = h + 1 To BlockEnd(h)
+                    RefreshHeightList ws.Cells(r, COL_HEIGHT)
+                Next r
+            End If
+        End If
+    Next s
+End Sub
+
 Public Sub SetTestFormulas(ByVal s As Long)
+    If IsDemolitionSection(s) Then Exit Sub
     ShSv().Cells(s + 3, 5).Formula = "=IF(OR(TRIM($E$" & (s + 2) & ")="""",D" & (s + 3) & "=""""),"""",D" & (s + 3) & "*1.43)"
     ShSv().Cells(s + 3, 6).Formula = "=IF(OR(TRIM($E$" & (s + 2) & ")="""",D" & (s + 3) & "=""""),"""",D" & (s + 3) & ")"
     ShSv().Cells(s + 3, 7).Formula = "=IF(OR(TRIM(G" & (s + 2) & ")="""",D" & (s + 2) & "=""""),"""",D" & (s + 2) & ")"
@@ -366,8 +457,10 @@ Public Sub ПересчитатьИспытания()
     Application.EnableEvents = False
     For r = 1 To LastUsedRow()
         If CStr(ShSv().Cells(r, MARKCOL).Value) = "SEC" Then
-            SetTestFormulas r
-            n = n + 1
+            If Not IsDemolitionSection(r) Then
+                SetTestFormulas r
+                n = n + 1
+            End If
         End If
     Next r
     MsgBox "Пересчитано блоков: " & n, vbInformation
@@ -638,8 +731,10 @@ Public Sub ОбновитьСпискиУчастков()
     Application.EnableEvents = False
     For r = 1 To LastUsedRow()
         If CStr(ShSv().Cells(r, MARKCOL).Value) = "SEC" Then
-            SetListDV ShSv().Cells(r + 2, 7), "пневм.,(не проводить)"
-            n = n + 1
+            If Not IsDemolitionSection(r) Then
+                SetListDV ShSv().Cells(r + 2, 7), "пневм.,(не проводить)"
+                n = n + 1
+            End If
         End If
     Next r
 fin:
@@ -1355,6 +1450,7 @@ Public Sub ОбновитьСтыкиУчастка(ByVal s As Long)
     Dim v As Variant
     Set ws = ShSv()
     If CStr(ws.Cells(s, MARKCOL).Value) <> "SEC" Then Exit Sub
+    If IsDemolitionSection(s) Then Exit Sub
 
     ' сохранить введённое по диаметрам
     Set old = CreateObject("Scripting.Dictionary")
@@ -1406,6 +1502,8 @@ End Sub
 Public Sub ФорматМатрицыСтыков(ByVal s As Long, ByVal n As Long)
     Dim ws As Worksheet, i As Long, c As Long, lastCol As Long
     Set ws = ShSv()
+
+    If IsDemolitionSection(s) Then Exit Sub
 
     ' подписи — три строки; четвёртая в этой зоне пустая
     ws.Range(ws.Cells(s, 10), ws.Cells(s + 2, 10)).Interior.Color = RGB(217, 217, 217)
@@ -1462,6 +1560,7 @@ Public Sub ПроверитьСтыкиУчастка(ByVal s As Long, Optional 
     Dim ws As Worksheet, i As Long, c As Long, dn As Variant
     Dim tot As Double, ang As Double, gar As Double, gau As Double
     Dim msg As String, bad As Boolean
+    If IsDemolitionSection(s) Then Exit Sub
     Set ws = ShSv()
     For i = 0 To JNT_MAX - 1
         c = JNT_FIRST + i * 2

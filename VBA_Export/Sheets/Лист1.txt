@@ -31,6 +31,30 @@ Private Function HdrFast(ByRef aMark As Variant, ByVal r As Long) As Long
     Next i
 End Function
 
+Private Function TouchesDemolitionPassport(ByVal changed As Range, ByRef markers As Variant) As Boolean
+    Dim s As Long, blocked As Range, allowed As Range, hit As Range, editable As Range
+    ' Целая строка может относиться к штатной вставке или удалению элементов.
+    If changed.Columns.Count = Me.Columns.Count Then Exit Function
+    For s = 1 To UBound(markers, 1) - 1
+        If markers(s, 1) = "SEC" Then
+            Set blocked = Me.Range(Me.Cells(s, 1), Me.Cells(s + 3, SEC_LAST))
+            Set hit = Intersect(changed, blocked)
+            If Not hit Is Nothing Then
+                If IsDemolitionSection(s) Then
+                    Set allowed = Union(Me.Cells(s + 3, 2), Me.Cells(s + 3, 8).MergeArea)
+                    Set editable = Intersect(hit, allowed)
+                    If editable Is Nothing Then
+                        TouchesDemolitionPassport = True
+                    Else
+                        TouchesDemolitionPassport = (editable.CountLarge <> hit.CountLarge)
+                    End If
+                    If TouchesDemolitionPassport Then Exit Function
+                End If
+            End If
+        End If
+    Next s
+End Function
+
 ' ==================== ДВОЙНОЙ КЛИК ====================
 Private Sub Worksheet_BeforeDoubleClick(ByVal target As Range, Cancel As Boolean)
     Dim h As Long, k As String, s As Long
@@ -78,6 +102,12 @@ Private Sub Worksheet_Change(ByVal target As Range)
 
     ' маркеры читаем ОДИН раз массивом
     aMark = Me.Range(Me.Cells(1, MARKCOL), Me.Cells(lastR + 1, MARKCOL)).Value
+    If TouchesDemolitionPassport(rng, aMark) Then
+        mChanging = True
+        Application.Undo
+        MsgBox "Для демонтируемого участка доступны только изоляция и высота.", vbInformation
+        GoTo fin
+    End If
 
     cB = col("Наименование")
     cQ = ColNoSafe("Опросной лист")

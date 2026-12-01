@@ -76,6 +76,8 @@ Set c = pop.Controls.Add(Type:=CB_BUTTON)
 c.Caption = "Пересчитать испытания": c.OnAction = "modLayout.ПересчитатьИспытания": c.tag = "tCalc": c.BeginGroup = True
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
 c.Caption = "Перерисовать границы": c.OnAction = "modLayout.ДобавитьРазделители": c.tag = "tBorders"
+Set c = pop.Controls.Add(Type:=CB_BUTTON)
+c.Caption = "Выпустить документ…": c.OnAction = "modWordStamp.ВыбратьВыходнойДокумент": c.tag = "tExport": c.BeginGroup = True
 End Sub
 
 Public Sub МенюВидимость(ByVal show As Boolean)
@@ -99,6 +101,7 @@ Case "POS": tags = "tPosEdit,tPosAddAbove,tPosAdd,tRowInsAbove,tRowIns,tPosClear
 Case "GAP": tags = "tGapAdd,tSortAll,tCalc,tBorders"
 Case Else:  tags = "tFreeAdd,tSortAll,tCalc,tBorders"
 End Select
+tags = tags & ",tExport"
 arr = Split(tags, ",")
 For Each Ctl In pop.Controls
 For i = 0 To UBound(arr)

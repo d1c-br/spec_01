@@ -248,6 +248,13 @@ comp.Designer.Controls("lblCatTR").TextAlign = 2
 
 AddButton comp, "btnOK", "ОК", 676, 190, 85, 24
 AddButton comp, "btnCancel", "Отмена", 767, 190, 85, 24
+With comp.Designer.Controls.Add("Forms.CheckBox.1", "chkDemolition", True)
+    .Caption = "Участок для демонтажа"
+    .Left = 84
+    .Top = 190
+    .Width = 210
+    .Height = 24
+End With
 End Sub
 
 Public Sub Собрать_frmTrans()
