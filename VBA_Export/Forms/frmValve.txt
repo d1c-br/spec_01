@@ -5,9 +5,10 @@ Option Explicit
 Private mTarget As Range, mLoading As Boolean
 Private mCode As String
 Private mUpdating As Boolean
+Private mBlindSurface As Object, mBlindSurfaceLabel As Object
 
 Public Sub ShowFor(ByVal targetCell As Range, Optional ByVal code As String = "VALVE")
-Dim ws As Worksheet, r As Long, params As String, p() As String
+Dim ws As Worksheet, r As Long, params As String, p() As String, savedBlindSurface As String
 On Error GoTo fail
 Set mTarget = targetCell
 Set ws = targetCell.Worksheet
@@ -63,6 +64,7 @@ SelIf Me.cboZPExec, p(8)
 SelIf Me.cboZPSteel, p(9)
 Me.chkZF.Value = (p(10) = "1")
 SelIf Me.cboZFSteel, p(11)
+If UBound(p) >= 19 Then savedBlindSurface = p(19)
 Me.chkOF.Value = (p(12) = "1")
 SelIf Me.cboOFTyp, p(13)
 Me.chkPR.Value = (p(14) = "1")
@@ -76,6 +78,7 @@ Else
 SetDefaults
 End If
 UpdateVisibility
+SelIf mBlindSurface, savedBlindSurface
 modValveMass.MassInit Me, mCode, params
 mLoading = False
 Me.show vbModal
@@ -136,6 +139,31 @@ SelIf Me.cboPN, cur
 mLoading = wasLoading
 End Sub
 
+Private Sub UpdateBlindSurfaceControl(ByVal showSurface As Boolean)
+    If mBlindSurface Is Nothing Then
+        Set mBlindSurfaceLabel = Me.Controls.Add("Forms.Label.1", "lblZFSurface", False)
+        With mBlindSurfaceLabel
+            .Caption = "Упл. пов. заглушки"
+            .Left = Me.cboZFSteel.Left + Me.cboZFSteel.Width + 8
+            .Top = Me.cboZFSteel.Top + 3
+            .Width = 108
+            .Height = 16
+        End With
+        Set mBlindSurface = Me.Controls.Add("Forms.ComboBox.1", "cboZFSurface", False)
+        With mBlindSurface
+            .Left = mBlindSurfaceLabel.Left + mBlindSurfaceLabel.Width
+            .Top = Me.cboZFSteel.Top
+            .Width = 52
+            .Height = Me.cboZFSteel.Height
+            .style = 2
+            .AddItem "E"
+            .AddItem "F"
+        End With
+    End If
+    mBlindSurfaceLabel.Visible = showSurface
+    mBlindSurface.Visible = showSurface
+End Sub
+
 Private Sub UpdateVisibility()
     Dim dnVal As Double, pnVal As Double
     Dim hasDN As Boolean, hasPN As Boolean, known As Boolean
@@ -179,6 +207,7 @@ Private Sub UpdateVisibility()
         Me.chkZF.Enabled = True
     End If
     If Not Me.chkZF.Enabled Then Me.chkZF.Value = False
+    UpdateBlindSurfaceControl Me.chkZF.Value And upl = "E-F"
     Me.cboZFSteel.Enabled = Me.chkZF.Value
 
     ' --- ответные фланцы: тип 01 только где он есть в базе ---
@@ -286,7 +315,10 @@ Private Sub cboOFTyp_Change()
 End Sub
 
 Private Sub cboUpl_Change()
-    If Not mLoading Then modValveMass.MassRefresh Me, mCode
+    If Not mLoading Then
+        UpdateVisibility
+        modValveMass.MassRefresh Me, mCode
+    End If
 End Sub
 
 ' ==================== МАССА ====================
@@ -300,7 +332,7 @@ End Sub
 
 ' ==================== КНОПКИ ====================
 Private Sub btnOK_Click()
-    Dim mv As Variant
+    Dim mv As Variant, blindSurface As String
 
     If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 Then
         MsgBox "Выберите DN и PN.", vbExclamation
@@ -319,13 +351,29 @@ Private Sub btnOK_Click()
         Exit Sub
     End If
 
+    If Me.chkZF.Value Then
+        If Me.cboUpl.Value = "E-F" Then
+            If mBlindSurface.ListIndex < 0 Then
+                MsgBox "Выберите уплотнительную поверхность фланцевой заглушки из списка.", vbExclamation
+                Exit Sub
+            End If
+            blindSurface = mBlindSurface.Value
+        Else
+            blindSurface = "B"
+        End If
+        If modEngine.BlindFlRow(CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), blindSurface) = 0 Then
+            MsgBox "Для выбранных DN и PN в базе нет фланцевой заглушки с поверхностью " & blindSurface & ".", vbExclamation
+            Exit Sub
+        End If
+    End If
+
     mv = modValveMass.MassAsk(Me, mCode)
     If IsNull(mv) Then Exit Sub
 
     WriteValveEx mTarget, mCode, CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), _
                  Me.cboKL.Value, Me.txtTFrom.Value, Me.txtTTo.Value, _
                  Me.cboKorp.Value, Me.cboKlim.Value, Me.txtSred.Value, _
-                 Me.cboUpl.Value, BuildParams(), mv
+                 Me.cboUpl.Value, BuildParams(), mv, blindSurface
     Unload Me
 End Sub
 

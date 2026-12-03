@@ -873,14 +873,19 @@ fin:
 End Sub
 
 ' ==================== ЗАГЛУШКИ ФЛАНЦЕВЫЕ (ГОСТ 34785) ====================
-Public Function BlindFlRow(ByVal dn As Double, ByVal pn As Double) As Long
+Public Function BlindFlRow(ByVal dn As Double, ByVal pn As Double, _
+                           Optional ByVal surfaceCode As String = "", Optional ByVal seriesNo As Long = 1) As Long
     Dim r As Long, key As String
-    key = "BLIND|" & NumKey(dn) & "|" & NumKey(pn) & "|1"
+    key = "BLIND|" & NumKey(dn) & "|" & NumKey(pn) & "|" & seriesNo
     UseBase "BLIND_FL"
     For r = 1 To BRows()
-        If CStr(BVal(r, 6)) = key Then BlindFlRow = r: Exit Function
+        If CStr(BVal(r, 6)) = key Then
+            If Len(surfaceCode) = 0 Or CStr(BVal(r, 4)) = surfaceCode Then
+                BlindFlRow = r
+                Exit Function
+            End If
+        End If
     Next r
-    BlindFlRow = 0
 End Function
 
 Public Function BlindFlDes(ByVal dn As Variant, ByVal pn As Variant, ByVal upl As Variant, _
@@ -906,8 +911,8 @@ Public Sub WriteBlindFl(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doub
     r = tgt.row
     h = HdrOf(r)
     If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
-    k = BlindFlRow(dn, pn)
-    If k = 0 Then Err.Raise vbObjectError + 36, , "Нет такой заглушки в базе tBlindsFl."
+    k = BlindFlRow(dn, pn, upl)
+    If k = 0 Then Err.Raise vbObjectError + 36, , "В базе нет фланцевой заглушки DN " & dn & ", PN " & pn & ", поверхность " & upl & "."
     UseBase "BLIND_FL"
     Application.EnableEvents = False
     ClearPosParams r
@@ -1063,7 +1068,13 @@ lines(n) = "Заглушкой " & zpType & " по ГОСТ Р 71797-2024 из �
 n = n + 1
 End If
 If p(10) = "1" Then
-lines(n) = "Заглушкой по ГОСТ 34785-2021 из стали " & p(11) & IIf(n = lastIdx, ".", ";")
+Dim blindType As String
+If UBound(p) >= 19 Then
+    Select Case p(19)
+        Case "E", "F": blindType = " типа " & p(19)
+    End Select
+End If
+lines(n) = "Заглушкой" & blindType & " по ГОСТ 34785-2021 из стали " & p(11) & IIf(n = lastIdx, ".", ";")
 n = n + 1
 End If
 If p(12) = "1" Then
@@ -1140,7 +1151,8 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
     ByVal kl As String, ByVal tFrom As String, ByVal tTo As String, _
     ByVal korp As String, ByVal klim As String, ByVal sred As String, _
     ByVal upl As String, ByVal params As String, _
-    Optional ByVal baseMassOverride As Variant = Empty)
+    Optional ByVal baseMassOverride As Variant = Empty, _
+    Optional ByVal blindSurface As String = "")
 
     Dim ws As Worksheet, r As Long, h As Long, k As Long
     Dim ev As Boolean, mBase As Double, mass As Double
@@ -1167,12 +1179,16 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
 
     paramsFull = params
     If hasBase Then paramsFull = params & "|" & NumKey(mBase)
+    If Len(blindSurface) > 0 Then
+        If Not hasBase Then paramsFull = paramsFull & "|"
+        paramsFull = paramsFull & "|" & blindSurface
+    End If
 
     Application.EnableEvents = False
     ClearPosParams r
 
     With ws.Cells(r, col("Наименование"))
-        .Value = ValveDes(code, dn, pn, kl, tFrom, tTo, korp, klim, sred, upl, params)
+        .Value = ValveDes(code, dn, pn, kl, tFrom, tTo, korp, klim, sred, upl, paramsFull)
         .WrapText = True
     End With
     ws.Cells(r, col("Наименование")).EntireRow.AutoFit

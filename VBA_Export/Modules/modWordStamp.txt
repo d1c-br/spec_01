@@ -21,11 +21,7 @@ Type SpecItem
     HasQty As Boolean
     UnitMassText As String
     NoteText As String
-    SortWeight As Double
-    SortDia As Double
-    SortThk As Double
-    SortPn As Double
-    OrigIndex As Long
+    Ordering As ElementSortKey
 End Type
 
 Private Const VT_TEMPLATE_NAME As String = "Шаблон.ВТ.docx"
@@ -582,6 +578,7 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
     lastR = f.row
     If lastR < 1 Then Exit Sub
 
+    modSort.PrepareElementSort
     For r = 1 To lastR
         mk = UCase$(Trim$(CStr(ws.Cells(r, modLayout.MARKCOL).Value)))
         If mk = "HDR" Then
@@ -629,11 +626,7 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
                         items(idx).HasQty = hasQ
                         items(idx).UnitMassText = m1
                         items(idx).NoteText = nt
-                        items(idx).SortWeight = GetWeightSafe(r)
-                        items(idx).SortDia = GetDiaSafe(r)
-                        items(idx).SortThk = GetThkSafe(r)
-                        items(idx).SortPn = GetPnSafe(r)
-                        items(idx).OrigIndex = idx
+                        modSort.FillElementSortKey ws, r, items(idx).Ordering
                     End If
                 End If
             End If
@@ -719,68 +712,19 @@ Private Function FindMatchingSpecItem(ByRef items() As SpecItem, ByVal itemCnt A
 End Function
 
 ' ==================== СОРТИРОВКА ====================
-Private Function GetWeightSafe(ByVal r As Long) As Double
-    GetWeightSafe = 999999#
-    On Error Resume Next
-    GetWeightSafe = modLayout.GetSortWeight(r)
-    If Err.Number <> 0 Then Err.Clear: GetWeightSafe = 999999#
-    On Error GoTo 0
-End Function
-
-Private Function GetDiaSafe(ByVal r As Long) As Double
-    GetDiaSafe = 0#
-    On Error Resume Next
-    GetDiaSafe = modLayout.GetSortDia(r)
-    If Err.Number <> 0 Then Err.Clear: GetDiaSafe = 0#
-    On Error GoTo 0
-End Function
-
-Private Function GetThkSafe(ByVal r As Long) As Double
-    GetThkSafe = 0#
-    On Error Resume Next
-    GetThkSafe = modLayout.GetSortThk(r)
-    If Err.Number <> 0 Then Err.Clear: GetThkSafe = 0#
-    On Error GoTo 0
-End Function
-
-Private Function GetPnSafe(ByVal r As Long) As Double
-    GetPnSafe = 0#
-    On Error Resume Next
-    GetPnSafe = modLayout.GetSortPn(r)
-    If Err.Number <> 0 Then Err.Clear: GetPnSafe = 0#
-    On Error GoTo 0
-End Function
-
-Private Function SpecItemComesBefore(ByRef a As SpecItem, ByRef b As SpecItem) As Boolean
-    If a.SortWeight <> b.SortWeight Then
-        SpecItemComesBefore = (a.SortWeight < b.SortWeight)
-        Exit Function
-    End If
-    If a.SortDia <> b.SortDia Then
-        SpecItemComesBefore = (a.SortDia > b.SortDia)
-        Exit Function
-    End If
-    If a.SortThk <> b.SortThk Then
-        SpecItemComesBefore = (a.SortThk > b.SortThk)
-        Exit Function
-    End If
-    If a.SortPn <> b.SortPn Then
-        SpecItemComesBefore = (a.SortPn > b.SortPn)
-        Exit Function
-    End If
-    SpecItemComesBefore = (a.OrigIndex < b.OrigIndex)
-End Function
-
 Private Sub SortSpecItems(ByRef items() As SpecItem, ByVal itemCnt As Long)
-    Dim i As Long, j As Long, tmp As SpecItem
-    For i = 1 To itemCnt - 1
-        For j = i + 1 To itemCnt
-            If SpecItemComesBefore(items(j), items(i)) Then
-                tmp = items(i)
-                items(i) = items(j)
-                items(j) = tmp
-            End If
-        Next j
+    Dim keys() As ElementSortKey, sortedIndex() As Long, sortedItems() As SpecItem, i As Long
+    ReDim keys(1 To itemCnt)
+    ReDim sortedItems(1 To itemCnt)
+    For i = 1 To itemCnt
+        keys(i) = items(i).Ordering
+    Next i
+    modSort.SortElementOrder keys, itemCnt, sortedIndex
+    For i = 1 To itemCnt
+        sortedItems(i) = items(sortedIndex(i))
+    Next i
+    For i = 1 To itemCnt
+        items(i) = sortedItems(i)
     Next i
 End Sub
 
@@ -957,6 +901,7 @@ Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet)
         body.RemoveChild body.FirstChild
     Loop
 
+    modSort.PrepareElementSort
     For s = 1 To LastUsedRow()
         If CStr(ws.Cells(s, MARKCOL).Value2) = "SEC" Then
             If Not IsDemolitionSection(s) Then
@@ -1094,10 +1039,11 @@ Private Function VtCategory(ByVal shown As String, ByVal prefix As String, ByVal
 End Function
 
 Private Sub CollectVtItems(ByVal ws As Worksheet, ByVal h As Long, ByRef items() As VtItem, ByRef itemCount As Long)
-    Dim r As Long, e As Long, idx As Long, i As Long, j As Long
+    Dim r As Long, e As Long, idx As Long, i As Long
     Dim nm As String, quiz As String, service As String, unitValue As String, mass As String, note As String
     Dim qty As Double, hasNumericQty As Boolean, qtyText As String, key As String, part As Variant
-    Dim foundItems As Object, tmp As VtItem
+    Dim foundItems As Object
+    Dim keys() As ElementSortKey, sortedIndex() As Long, sortedItems() As VtItem
     Dim cName As Long, cQuiz As Long, cUnit As Long, cQty As Long, cMass As Long, cNote As Long, cType As Long
     itemCount = 0
     e = BlockEnd(h)
@@ -1135,24 +1081,23 @@ Private Sub CollectVtItems(ByVal ws As Worksheet, ByVal h As Long, ByRef items()
                     .Order.NoteText = note
                     .Order.HasQty = hasNumericQty
                     .Order.QtySum = qty
-                    .Order.SortWeight = GetWeightSafe(r)
-                    .Order.SortDia = GetDiaSafe(r)
-                    .Order.SortThk = GetThkSafe(r)
-                    .Order.SortPn = GetPnSafe(r)
-                    .Order.OrigIndex = itemCount
                 End With
+                modSort.FillElementSortKey ws, r, items(itemCount).Order.Ordering
             End If
         End If
     Next r
-    For i = 2 To itemCount
-        tmp = items(i)
-        j = i
-        Do While j > 1
-            If Not SpecItemComesBefore(tmp.Order, items(j - 1).Order) Then Exit Do
-            items(j) = items(j - 1)
-            j = j - 1
-        Loop
-        items(j) = tmp
+    If itemCount < 2 Then Exit Sub
+    ReDim keys(1 To itemCount)
+    ReDim sortedItems(1 To itemCount)
+    For i = 1 To itemCount
+        keys(i) = items(i).Order.Ordering
+    Next i
+    modSort.SortElementOrder keys, itemCount, sortedIndex
+    For i = 1 To itemCount
+        sortedItems(i) = items(sortedIndex(i))
+    Next i
+    For i = 1 To itemCount
+        items(i) = sortedItems(i)
     Next i
 End Sub
 

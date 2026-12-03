@@ -873,75 +873,10 @@ fin:
 End Sub
 
 '' ==================== СОРТИРОВКА ПОЗИЦИЙ ====================
-Private Function SortWeightOfRow(ByVal r As Long) As Double
-Dim ws As Worksheet, code As String, v As Variant
-Dim w As Double, got As Boolean
-Set ws = ShSv()
-If Len(Trim$(CStr(ws.Cells(r, col("Наименование")).Value))) = 0 Then
-SortWeightOfRow = 1000000000#
-Exit Function
-End If
-code = Trim$(CStr(ws.Cells(r, col("Тип")).Value))
-If Len(code) > 0 Then
-Err.Clear
-On Error Resume Next
-v = SprVal("tTypes", TypeRow(code), 10)
-If Err.Number = 0 Then
-If IsNumeric(v) And Not isEmpty(v) Then
-w = CDbl(v): got = True
-End If
-End If
-Err.Clear
-On Error GoTo 0
-End If
-If Not got Then
-v = ws.Cells(r, col("ПорядокГруппы")).Value
-If IsNumeric(v) And Not isEmpty(v) Then
-w = CDbl(v)
-Else
-w = 999999
-End If
-End If
-SortWeightOfRow = w
-End Function
-
-Private Function SortDiaOfRow(ByVal r As Long) As Double
-Dim ws As Worksheet, v As Variant
-Set ws = ShSv()
-v = ws.Cells(r, col("D")).Value
-If Not (IsNumeric(v) And Not isEmpty(v)) Then v = ws.Cells(r, col("DN")).Value
-If Not (IsNumeric(v) And Not isEmpty(v)) Then v = ws.Cells(r, col("DNсорт")).Value
-If IsNumeric(v) And Not isEmpty(v) Then SortDiaOfRow = CDbl(v) Else SortDiaOfRow = 0
-End Function
-
-Private Function SortThkOfRow(ByVal r As Long) As Double
-Dim ws As Worksheet, v As Variant
-Set ws = ShSv()
-v = ws.Cells(r, col("S")).Value
-If IsNumeric(v) And Not isEmpty(v) Then SortThkOfRow = CDbl(v) Else SortThkOfRow = 0
-End Function
-
-Private Function SortPnOfRow(ByVal r As Long) As Double
-Dim ws As Worksheet, v As Variant
-Set ws = ShSv()
-v = ws.Cells(r, col("PN")).Value
-If IsNumeric(v) And Not isEmpty(v) Then SortPnOfRow = CDbl(v) Else SortPnOfRow = 0
-End Function
-
-' Вес — по возрастанию; диаметр, толщина, PN — по убыванию; затем исходный порядок
-Private Function SortLess(ByRef w() As Double, ByRef d() As Double, _
-ByRef t() As Double, ByRef p() As Double, _
-ByVal i As Long, ByVal j As Long) As Boolean
-If w(i) <> w(j) Then SortLess = (w(i) < w(j)): Exit Function
-If d(i) <> d(j) Then SortLess = (d(i) > d(j)): Exit Function
-If t(i) <> t(j) Then SortLess = (t(i) > t(j)): Exit Function
-If p(i) <> p(j) Then SortLess = (p(i) > p(j)): Exit Function
-SortLess = (i < j)
-End Function
-
-Public Sub СортироватьУчасток(ByVal h As Long, Optional ByVal silent As Boolean = False)
+Public Sub СортироватьУчасток(ByVal h As Long, Optional ByVal silent As Boolean = False, _
+                              Optional ByVal sortPrepared As Boolean = False)
 Dim ws As Worksheet, e As Long, n As Long, i As Long, j As Long, p As Long, q As Long
-Dim w() As Double, d() As Double, t() As Double, pn() As Double
+Dim keys() As ElementSortKey
 Dim ord() As Long, cur() As Long
 Dim tmpL As Long, s As Long, moved As Long
 Dim ev As Boolean, scr As Boolean
@@ -956,25 +891,16 @@ If n < 2 Then
 If Not silent Then MsgBox "В этом участке нечего сортировать.", vbInformation
 GoTo fin
 End If
-ReDim w(1 To n): ReDim d(1 To n): ReDim t(1 To n): ReDim pn(1 To n)
-ReDim ord(1 To n): ReDim cur(1 To n)
+If Not sortPrepared Then modSort.PrepareElementSort
+ReDim keys(1 To n)
+ReDim cur(1 To n)
 Application.EnableEvents = False
 Application.ScreenUpdating = False
 For i = 1 To n
-w(i) = SortWeightOfRow(h + i)
-d(i) = SortDiaOfRow(h + i)
-t(i) = SortThkOfRow(h + i)
-pn(i) = SortPnOfRow(h + i)
-ord(i) = i
-cur(i) = i
+    modSort.FillElementSortKey ws, h + i, keys(i)
+    cur(i) = i
 Next i
-For i = 1 To n - 1
-For j = i + 1 To n
-If SortLess(w, d, t, pn, ord(j), ord(i)) Then
-tmpL = ord(i): ord(i) = ord(j): ord(j) = tmpL
-End If
-Next j
-Next i
+modSort.SortElementOrder keys, n, ord
 ws.Activate
 For p = 1 To n
 If cur(p) <> ord(p) Then
@@ -1030,15 +956,16 @@ End If
 If MsgBox("Отсортировать позиции ВО ВСЕХ участках?" & vbCrLf & vbCrLf & _
 "Участков: " & hs.Count & vbCrLf & _
 "Группы: по «ПорядокГруппы» (по возрастанию)." & vbCrLf & _
-"Внутри группы: диаметр, толщина стенки, PN — по убыванию." & vbCrLf & _
+"Внутри типа: по согласованному порядку его характеристик." & vbCrLf & _
 "Пустые строки уйдут в конец каждого участка." & vbCrLf & vbCrLf & _
 "Отменить через Ctrl+Z не получится — лучше сохранить книгу." & vbCrLf & _
 "Продолжить?", vbQuestion + vbYesNo + vbDefaultButton2, _
 "Сортировка всех участков") <> vbYes Then GoTo fin
 Application.EnableEvents = False
 Application.ScreenUpdating = False
+modSort.PrepareElementSort
 For i = hs.Count To 1 Step -1
-СортироватьУчасток CLng(hs(i)), True
+СортироватьУчасток CLng(hs(i)), True, True
 n = n + 1
 Next i
 fin:
@@ -1111,7 +1038,7 @@ nm = Trim$(CStr(ws.Cells(r, col("Наименование")).Value))
 If Len(nm) = 0 Then Exit Function
 typ = Trim$(CStr(ws.Cells(r, col("Тип")).Value))
 stt = UCase$(Trim$(CStr(ws.Cells(r, col("Статус")).Value)))
-If Len(typ) > 0 And stt <> "НЕТ В БАЗЕ" Then Exit Function
+If Not modSort.IsOutsideBase(typ, stt) Then Exit Function
 un = Trim$(CStr(ws.Cells(r, col("Ед.изм.")).Value))
 If modTemp.TempContains(nm, un) Then
 СостояниеВнеБазы = "SENT"
@@ -1199,7 +1126,7 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
 
             typ = Trim$(CStr(aType(i, 1)))
             stt = UCase$(Trim$(CStr(aStat(i, 1))))
-            If Len(typ) = 0 Or stt = "НЕТ В БАЗЕ" Or PaintDataMissing(h + i, typ) Then
+            If modSort.IsOutsideBase(typ, stt) Or PaintDataMissing(h + i, typ) Then
                 outb(i) = True
                 anyOut = True
             End If
@@ -1331,22 +1258,6 @@ On Error GoTo 0
 End Sub
 
 ' ==================== ФАСАД ДЛЯ modSpecExport ====================
-Public Function GetSortWeight(ByVal r As Long) As Double
-GetSortWeight = SortWeightOfRow(r)
-End Function
-
-Public Function GetSortDia(ByVal r As Long) As Double
-GetSortDia = SortDiaOfRow(r)
-End Function
-
-Public Function GetSortThk(ByVal r As Long) As Double
-GetSortThk = SortThkOfRow(r)
-End Function
-
-Public Function GetSortPn(ByVal r As Long) As Double
-GetSortPn = SortPnOfRow(r)
-End Function
-
 ' ==================== МАТРИЦА СВАРНЫХ СТЫКОВ ====================
 
 Private Sub AddDN(d As Object, ByVal v As Double)
