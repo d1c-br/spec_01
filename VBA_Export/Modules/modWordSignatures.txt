@@ -1,0 +1,132 @@
+==============================================================================
+COMPONENT: modWordSignatures   TYPE: Module
+==============================================================================
+Option Explicit
+
+Public Function PrepareStampSignatures(ByVal stampSheet As Worksheet, ByRef signatures As Object) As Boolean
+    Dim fs As Object, folderPath As String, available As Object, missing As Object
+    Dim fileEntry As Object, signatureStem As String, ext As String, surname As String, n As Long, names As Variant
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Set signatures = CreateObject("Scripting.Dictionary")
+    signatures.CompareMode = vbTextCompare
+    Set available = CreateObject("Scripting.Dictionary")
+    available.CompareMode = vbTextCompare
+    Set missing = CreateObject("Scripting.Dictionary")
+    missing.CompareMode = vbTextCompare
+    folderPath = ThisWorkbook.Path & "\Подписи"
+    If fs.FolderExists(folderPath) Then
+        For Each fileEntry In fs.GetFolder(folderPath).Files
+            ext = LCase$(fs.GetExtensionName(fileEntry.Path))
+            If ext = "png" Or ext = "jpg" Or ext = "jpeg" Then
+                signatureStem = Trim$(fs.GetBaseName(fileEntry.Path))
+                If ext = "png" Or Not available.exists(signatureStem) Then
+                    If ReadableSignature(CStr(fileEntry.Path), ext) Then available(signatureStem) = fileEntry.Path
+                End If
+            End If
+        Next fileEntry
+    End If
+    names = Array("разраб", "пров", "глав_спец", "нач_отд", "н_контр", "гип")
+    For n = 0 To 5
+        surname = Trim$(CStr(stampSheet.Cells(6 + n, 3).Value2))
+        If Len(surname) > 0 Then
+            If available.exists(surname) Then
+                signatures.Add "Штамп_" & names(n) & "_ф", available(surname)
+            Else
+                missing(surname) = True
+            End If
+        End If
+    Next n
+    PrepareStampSignatures = True
+    If missing.Count > 0 Then
+        PrepareStampSignatures = (MsgBox("Не найдены файлы подписей следующих сотрудников:" & _
+            vbCrLf & vbCrLf & Join(missing.keys, vbCrLf) & vbCrLf & vbCrLf & _
+            "Продолжить формирование документа без указанных подписей?", _
+            vbOKCancel + vbExclamation + vbDefaultButton2) = vbOK)
+    End If
+End Function
+
+Private Function ReadableSignature(ByVal signaturePath As String, ByVal ext As String) As Boolean
+    Dim unitNo As Integer, marker(0 To 3) As Byte
+    unitNo = FreeFile
+    On Error GoTo finish
+    Open signaturePath For Binary Access Read Shared As #unitNo
+    If LOF(unitNo) > 4 Then
+        Get #unitNo, , marker
+        If ext = "png" Then
+            ReadableSignature = (marker(0) = &H89 And marker(1) = &H50 And marker(2) = &H4E And marker(3) = &H47)
+        Else
+            ReadableSignature = (marker(0) = &HFF And marker(1) = &HD8 And marker(2) = &HFF)
+        End If
+    End If
+finish:
+    On Error Resume Next
+    Close #unitNo
+End Function
+
+Public Sub InsertStampSignatures(ByVal wdDoc As Object, ByVal signatures As Object)
+    Dim sectionObj As Object, headerObj As Object, shp As Object
+    If signatures.Count = 0 Then Exit Sub
+    InsertSignatureFields wdDoc.Content, signatures
+    For Each sectionObj In wdDoc.Sections
+        For Each headerObj In sectionObj.Headers
+            If headerObj.exists Then
+                InsertSignatureFields headerObj.Range, signatures
+                For Each shp In headerObj.Shapes
+                    InsertShapeSignatures shp, signatures
+                Next shp
+            End If
+        Next headerObj
+    Next sectionObj
+End Sub
+
+Private Sub InsertShapeSignatures(ByVal shp As Object, ByVal signatures As Object)
+    Dim subShape As Object
+    If shp.Type = 6 Then
+        For Each subShape In shp.GroupItems
+            InsertShapeSignatures subShape, signatures
+        Next subShape
+    Else
+        If shp.TextFrame.HasText Then InsertSignatureFields shp.TextFrame.TextRange, signatures
+    End If
+End Sub
+
+Private Sub InsertSignatureFields(ByVal stampRange As Object, ByVal signatures As Object)
+    Dim fld As Object, targetCell As Object, surnameCell As Object, pic As Object, insertAt As Object
+    Dim fieldKey As String, parts As Variant, maxWidth As Single, maxHeight As Single
+    For Each fld In stampRange.Fields
+        If fld.Type = 64 Then
+            parts = Split(fld.code.Text, Chr$(34))
+            If UBound(parts) >= 1 Then
+                fieldKey = parts(1)
+                If signatures.exists(fieldKey) And fld.result.Information(12) Then
+                    Set surnameCell = fld.result.Cells(1)
+                    Set targetCell = surnameCell.Next
+                    If Not targetCell Is Nothing Then
+                        Set insertAt = targetCell.Range.Duplicate
+                        If targetCell.RowIndex = surnameCell.RowIndex And Len(Trim$(Left$(insertAt.Text, Len(insertAt.Text) - 2))) = 0 _
+                           And insertAt.InlineShapes.Count = 0 Then
+                            insertAt.Collapse 1
+                            Set pic = insertAt.InlineShapes.AddPicture(CStr(signatures(fieldKey)), False, True, insertAt)
+                            pic.LockAspectRatio = -1
+                            maxWidth = targetCell.Width - targetCell.LeftPadding - targetCell.RightPadding
+                            maxHeight = 12 - targetCell.TopPadding - targetCell.BottomPadding
+                            If maxWidth <= 0 Then maxWidth = 1
+                            If maxHeight <= 0 Then maxHeight = 1
+                            If pic.Width > maxWidth Then pic.Width = maxWidth
+                            If pic.Height > maxHeight Then pic.Height = maxHeight
+                            targetCell.VerticalAlignment = 1
+                            With targetCell.Range.ParagraphFormat
+                                .Alignment = 1
+                                .SpaceBefore = 0
+                                .SpaceAfter = 0
+                                .LineSpacingRule = 0
+                            End With
+                        End If
+                    End If
+                End If
+            End If
+        End If
+    Next fld
+End Sub
+
+

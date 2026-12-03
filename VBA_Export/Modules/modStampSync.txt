@@ -3,22 +3,17 @@ COMPONENT: modStampSync   TYPE: Module
 ==============================================================================
 Option Explicit
 
-Private Const SPEC_SUFFIX As String = ".СО"
-Private Const PIPE_SUFFIX As String = ".ВТ"
+Private mSpecBase As String, mPipeBase As String, mBasesReady As Boolean
 
 Public Sub SyncStampEdit(ByVal changedSheet As Worksheet, ByVal edited As Range)
     Dim otherSheet As Worksheet, fieldRef As Variant, sourceCell As Range
-    Dim stampCode As String, baseCode As String, sourceSuffix As String, otherSuffix As String
+    Dim stampCode As String, baseCode As String, otherBase As String, otherSuffix As String, unusedSuffix As String, previousBase As String
     Dim eventsBefore As Boolean, errorCode As Long, errorText As String
 
     If changedSheet Is Лист6 Then
         Set otherSheet = Лист7
-        sourceSuffix = SPEC_SUFFIX
-        otherSuffix = PIPE_SUFFIX
     ElseIf changedSheet Is Лист7 Then
         Set otherSheet = Лист6
-        sourceSuffix = PIPE_SUFFIX
-        otherSuffix = SPEC_SUFFIX
     Else
         Exit Sub
     End If
@@ -35,22 +30,18 @@ Public Sub SyncStampEdit(ByVal changedSheet As Worksheet, ByVal edited As Range)
 
     Set sourceCell = changedSheet.Range("G1")
     If Not Intersect(edited, sourceCell.MergeArea) Is Nothing Then
-        stampCode = RTrim$(CStr(sourceCell.Value2))
-        Select Case UCase$(Right$(stampCode, 3))
-            Case SPEC_SUFFIX, PIPE_SUFFIX
-                baseCode = Left$(stampCode, Len(stampCode) - 3)
-            Case Else
-                baseCode = stampCode
-        End Select
-        If Len(Trim$(baseCode)) = 0 Then
-            sourceCell.MergeArea.ClearContents
-            otherSheet.Range("G1").MergeArea.ClearContents
-        Else
-            If CStr(sourceCell.Value2) <> baseCode & sourceSuffix Then
-                WriteStampValue sourceCell, baseCode & sourceSuffix
-            End If
+        stampCode = Trim$(CStr(sourceCell.Value2))
+        SplitStampCode stampCode, baseCode, unusedSuffix
+        SplitStampCode CStr(otherSheet.Range("G1").Value2), otherBase, otherSuffix
+        previousBase = otherBase
+        If mBasesReady Then
+            If changedSheet Is Лист6 Then previousBase = mSpecBase Else previousBase = mPipeBase
+        End If
+        If StrComp(baseCode, previousBase, vbBinaryCompare) <> 0 And _
+           StrComp(baseCode, otherBase, vbBinaryCompare) <> 0 Then
             WriteStampValue otherSheet.Range("G1"), baseCode & otherSuffix
         End If
+        CacheStampCodes
     End If
 restore:
     Application.EnableEvents = eventsBefore
@@ -100,6 +91,28 @@ Private Sub WriteStampValue(ByVal destination As Range, ByVal fieldValue As Vari
         Case Else
             destination.Value2 = fieldValue
     End Select
+End Sub
+
+
+
+Public Sub CacheStampCodes()
+    Dim ending As String
+    SplitStampCode CStr(Лист6.Range("G1").Value2), mSpecBase, ending
+    SplitStampCode CStr(Лист7.Range("G1").Value2), mPipeBase, ending
+    mBasesReady = True
+End Sub
+
+Private Sub SplitStampCode(ByVal stampCode As String, ByRef commonCode As String, ByRef ending As String)
+    Dim dotAt As Long
+    stampCode = Trim$(stampCode)
+    dotAt = InStrRev(stampCode, ".")
+    If dotAt = 0 Then
+        commonCode = stampCode
+        ending = ""
+    Else
+        commonCode = Left$(stampCode, dotAt - 1)
+        ending = Mid$(stampCode, dotAt)
+    End If
 End Sub
 
 

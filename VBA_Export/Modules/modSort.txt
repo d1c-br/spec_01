@@ -5,6 +5,7 @@ Option Explicit
 
 Public Type ElementSortKey
     Bucket As Long
+    ValvePriority As Long
     TypePriority As Double
     TypeSequence As Long
     NumberKey(1 To 8) As Double
@@ -66,6 +67,7 @@ Public Sub FillElementSortKey(ByVal ws As Worksheet, ByVal r As Long, ByRef resu
         Exit Sub
     End If
     If Not mType.exists(code) Then Err.Raise vbObjectError + 146, , "Строка " & r & ": в tTypes нет типа " & code
+    result.ValvePriority = 12
     result.TypePriority = mType(code)
     result.TypeSequence = mTypeSequence(code)
     d = SortFieldNumber(data, "D")
@@ -83,6 +85,8 @@ Public Sub FillElementSortKey(ByVal ws As Worksheet, ByVal r As Long, ByRef resu
             Case "VALVE", "VALVE_M", "GATE_VALVE_FL"
                 .NumberKey(1) = -dn
                 .NumberKey(2) = -pn
+                .NumberKey(3) = SortFieldNumber(data, "№ввода")
+                .ValvePriority = ValveSortPriority(code, ValveDriveFromParams(code, SortFieldText(data, "ПарамАрм")))
             Case "PIPE_SMLS", "PIPE_SMLS_CD", "PIPE_WELD"
                 .NumberKey(1) = -d
                 .NumberKey(2) = -wall
@@ -204,6 +208,14 @@ Private Function FixedOrder(ByVal labelText As String, ByVal sequence As Variant
     FixedOrder = UNKNOWN_RANK
 End Function
 
+Private Function ValveSortPriority(ByVal code As String, ByVal driveMode As Long) As Long
+    Select Case code
+        Case "VALVE": ValveSortPriority = Choose(driveMode + 1, 9, 7, 1, 2)
+        Case "VALVE_M": ValveSortPriority = Choose(driveMode + 1, 10, 10, 3, 4)
+        Case "GATE_VALVE_FL": ValveSortPriority = Choose(driveMode + 1, 11, 8, 5, 6)
+    End Select
+End Function
+
 Private Function KeyComesBefore(ByRef a As ElementSortKey, ByRef b As ElementSortKey) As Boolean
     Dim i As Long, comparison As Long
     If a.Bucket <> b.Bucket Then
@@ -211,6 +223,10 @@ Private Function KeyComesBefore(ByRef a As ElementSortKey, ByRef b As ElementSor
         Exit Function
     End If
     If a.Bucket > 0 Then Exit Function
+    If a.ValvePriority <> b.ValvePriority Then
+        KeyComesBefore = (a.ValvePriority < b.ValvePriority)
+        Exit Function
+    End If
     If a.TypePriority <> b.TypePriority Then
         KeyComesBefore = (a.TypePriority < b.TypePriority)
         Exit Function

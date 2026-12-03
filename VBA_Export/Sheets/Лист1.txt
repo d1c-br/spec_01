@@ -209,6 +209,7 @@ Private Sub Worksheet_Change(ByVal target As Range)
                cell.Column = modLayout.COL_HEIGHT Then
             h = HdrFast(aMark, cell.row)
             If h > 0 Then
+                If cell.Column = cQ Then RefreshValvePositionKey Me, cell.row
                 If Not dupBlk.exists(CStr(h)) Then dupBlk.Add CStr(h), h
             End If
         End If

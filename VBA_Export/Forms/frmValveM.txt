@@ -4,6 +4,7 @@ COMPONENT: frmValveM   TYPE: Form
 Option Explicit
 Private mTarget As Range, mLoading As Boolean
 
+
 Public Sub ShowFor(ByVal targetCell As Range)
 Dim ws As Worksheet, r As Long, params As String, p() As String
 On Error GoTo fail
@@ -61,6 +62,8 @@ End If
 Else
 SetDefaults
 End If
+Me.Controls("txtDriveQuiz").Value = CStr(ws.Cells(r, 3).Value2)
+UpdateValveDriveControls Me, "VALVE_M", ValveDriveFromParams("VALVE_M", params)
 UpdateVisibility
 modValveMass.MassInit Me, "VALVE_M", params
 mLoading = False
@@ -90,7 +93,8 @@ Private Sub UpdateVisibility()
     Dim j As String
     j = ""
     If Me.cboJoin.ListIndex >= 0 Then j = Me.cboJoin.Value
-    If j = "резьбовой" Then
+    Me.cboJoin.Enabled = Not ValveDrivePowered(ValveFormDrive(Me))
+    If j = "резьбовой" And Me.cboJoin.Enabled Then
         Me.txtThread.Enabled = True
         Me.cboThreadDir.Enabled = True
     Else
@@ -126,15 +130,37 @@ SelIf Me.cboPN, cur
 mLoading = wasLoading
 End Sub
 
+Private Sub UpdateDriveForSize()
+    mLoading = True
+    UpdateValveDriveControls Me, "VALVE_M", ValveFormDrive(Me)
+    mLoading = False
+    UpdateVisibility
+End Sub
+
+Private Sub DriveChanged()
+    If mLoading Then Exit Sub
+    ShowValveDriveFields Me, ValveFormDrive(Me)
+    UpdateVisibility
+    modValveMass.MassDriveChanged Me, "VALVE_M"
+End Sub
+
+Private Sub cboDrive_Change()
+    DriveChanged
+End Sub
+
 Private Sub cboDN_Change()
     If Not mLoading Then
         RefillPN
+        UpdateDriveForSize
         modValveMass.MassSizeChanged Me, "VALVE_M"
     End If
 End Sub
 
 Private Sub cboPN_Change()
-    If Not mLoading Then modValveMass.MassSizeChanged Me, "VALVE_M"
+    If Not mLoading Then
+        UpdateDriveForSize
+        modValveMass.MassSizeChanged Me, "VALVE_M"
+    End If
 End Sub
 
 Private Sub cboJoin_Change()
@@ -156,37 +182,57 @@ End Function
 
 ' ==================== МАССА ====================
 Private Sub btnMassCat_Click()
-    modValveMass.MassReset Me, "VALVE_M"
+    modValveMass.MassResetField Me, "VALVE_M", 0
 End Sub
 
 Private Sub txtBaseMass_Change()
-    modValveMass.MassRefresh Me, "VALVE_M"
+    If Not mLoading Then modValveMass.MassEdited Me, "VALVE_M", 0
+End Sub
+
+Private Sub btnMassDrive_Click()
+    modValveMass.MassResetField Me, "VALVE_M", 1
+End Sub
+
+Private Sub txtDriveMass_Change()
+    If Not mLoading Then modValveMass.MassEdited Me, "VALVE_M", 1
+End Sub
+
+Private Sub btnMassTotal_Click()
+    modValveMass.MassResetField Me, "VALVE_M", 2
+End Sub
+
+Private Sub txtTotalMass_Change()
+    If Not mLoading Then modValveMass.MassEdited Me, "VALVE_M", 2
 End Sub
 
 ' ==================== КНОПКИ ====================
 Private Sub btnOK_Click()
-    Dim mv As Variant
+    Dim mv As Variant, mode As Long, quiz As String
 
     If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 Then
         MsgBox "Выберите DN и PN.", vbExclamation
         Exit Sub
     End If
-    If Me.cboKL.ListIndex < 0 Then
-        MsgBox "Выберите класс герметичности.", vbExclamation
-        Exit Sub
-    End If
-    If Len(Trim$(Me.txtTTo.Value)) = 0 Then
-        MsgBox "Укажите температуру «до».", vbExclamation
-        Exit Sub
-    End If
-    If Me.cboKorp.ListIndex < 0 Or Me.cboKlim.ListIndex < 0 Then
-        MsgBox "Заполните корпус и климат.", vbExclamation
-        Exit Sub
-    End If
-    If Me.cboJoin.ListIndex >= 0 Then
-        If Me.cboJoin.Value = "резьбовой" And Len(Trim$(Me.txtThread.Value)) = 0 Then
-            MsgBox "Укажите резьбу (например М20х1,5).", vbExclamation
+    mode = ValveFormDrive(Me)
+    quiz = CStr(Me.Controls("txtDriveQuiz").Value)
+    If Not ValveDrivePowered(mode) Then
+        If Me.cboKL.ListIndex < 0 Then
+            MsgBox "Выберите класс герметичности.", vbExclamation
             Exit Sub
+        End If
+        If Len(Trim$(Me.txtTTo.Value)) = 0 Then
+            MsgBox "Укажите температуру «до».", vbExclamation
+            Exit Sub
+        End If
+        If Me.cboKorp.ListIndex < 0 Or Me.cboKlim.ListIndex < 0 Then
+            MsgBox "Заполните корпус и климат.", vbExclamation
+            Exit Sub
+        End If
+        If Me.cboJoin.ListIndex >= 0 Then
+            If Me.cboJoin.Value = "резьбовой" And Len(Trim$(Me.txtThread.Value)) = 0 Then
+                MsgBox "Укажите резьбу (например М20х1,5).", vbExclamation
+                Exit Sub
+            End If
         End If
     End If
 
@@ -196,7 +242,7 @@ Private Sub btnOK_Click()
     WriteValveM mTarget, CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), _
                 Me.cboKL.Value, Me.txtTFrom.Value, Me.txtTTo.Value, _
                 Me.cboKorp.Value, Me.cboKlim.Value, Me.txtSred.Value, _
-                BuildParams(), mv
+                BuildParams(), Empty, mode, quiz, mv
     Unload Me
 End Sub
 

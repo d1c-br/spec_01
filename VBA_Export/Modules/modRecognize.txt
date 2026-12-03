@@ -22,7 +22,7 @@ Dim li As Long, s As String
 Dim zpFlag As String, zpExec As String, zpSt As String, zfFlag As String, zfSt As String
 Dim ofFlag As String, ofTyp As String, prFlag As String, prTyp As String
 Dim shFlag As String, gFlag As String
-Dim params As String
+Dim params As String, savedParams As String, driveMode As Long, face As String, savedMass As Variant, massEdits As Variant
 sFull = Replace(Trim$(txt), vbCrLf, vbLf)
 sFull = Trim$(sFull)
 RecognizeAndWrite = False
@@ -170,7 +170,7 @@ RecognizeAndWrite = True
 ' === КРАН ШАРОВОЙ МУФТОВЫЙ ===
 ElseIf InStr(1, sFull, "Кран шаровой муфтовый", vbTextCompare) > 0 Then
 vLines = Split(sFull, vbLf)
-line1 = vLines(0)
+line1 = Replace(Replace(vLines(0), "DN ", "DN"), "PN ", "PN")
 PosDN = InStr(line1, "DN")
 If PosDN = 0 Then Exit Function
 dnStr = ""
@@ -196,6 +196,7 @@ End If
 Next i
 If Len(pnStr) = 0 Then Exit Function
 thk = CDbl(pnStr) * 10
+driveMode = DriveInDescription(vLines)
 vKl = "A": vTFrom = "": vTTo = "": vKorp = "сталь 20": vKlim = "У1": vSred = ""
 vJoin = "резьбовой": vThread = "": vDir = "внутренняя"
 For li = 0 To UBound(vLines)
@@ -218,13 +219,13 @@ vKl = Trim$(Mid$(vLines(li), posA + 19))
 If InStr(vKl, " по") > 0 Then vKl = Left$(vKl, InStr(vKl, " по") - 1)
 End If
 If InStr(1, vLines(li), "Температура рабочей среды", vbTextCompare) > 0 Then
-posA = InStr(vLines(li), "от")
-posB = InStr(vLines(li), "до")
-If posA > 0 And posB > 0 Then
+posA = InStr(1, vLines(li), " от ") + 1
+posB = InStr(1, vLines(li), " до ") + 1
+If posA > 1 And posB > 1 Then
 vTFrom = Trim$(Mid$(vLines(li), posA + 2, posB - posA - 2))
 vTTo = Trim$(Mid$(vLines(li), posB + 2))
 If InStr(vTTo, "°") > 0 Then vTTo = Trim$(Left$(vTTo, InStr(vTTo, "°") - 1))
-ElseIf posB > 0 Then
+ElseIf posB > 1 Then
 vTTo = Trim$(Mid$(vLines(li), posB + 2))
 If InStr(vTTo, "°") > 0 Then vTTo = Trim$(Left$(vTTo, InStr(vTTo, "°") - 1))
 End If
@@ -246,14 +247,25 @@ If InStr(vSred, ".") > 0 Then vSred = Left$(vSred, InStr(vSred, ".") - 1)
 End If
 Next li
 params = vKl & "|" & vTFrom & "|" & vTTo & "|" & vKorp & "|" & vKlim & "|" & vSred & "|" & vJoin & "|" & vThread & "|" & vDir
-WriteValveM tgt, dMain, thk, vKl, vTFrom, vTTo, vKorp, vKlim, vSred, params
+If driveMode > 0 Then
+    If ValveDriveMass("VALVE_M", dMain, thk, driveMode) <= 0 Then Exit Function
+End If
+savedParams = ExistingPoweredParams(tgt, "VALVE_M", dMain, thk, driveMode)
+If Len(savedParams) > 0 Then
+    massEdits = StoredMassEdits("VALVE_M", savedParams)
+    parts = Split(savedParams, "|")
+    savedMass = val(Replace(parts(9), ",", "."))
+    ReDim Preserve parts(0 To 8)
+    params = Join(parts, "|")
+End If
+WriteValveM tgt, dMain, thk, vKl, vTFrom, vTTo, vKorp, vKlim, vSred, params, savedMass, driveMode, massEdits:=massEdits
 RecognizeAndWrite = True
 ' === КРАН ФЛАНЦЕВЫЙ / ЗАДВИЖКА (многострочные, с комплектом) ===
 ElseIf InStr(1, sFull, "Кран шаровой фланцевый", vbTextCompare) > 0 _
 Or InStr(1, sFull, "Задвижка клиновая фланцевая", vbTextCompare) > 0 Then
 If InStr(1, sFull, "Задвижка", vbTextCompare) > 0 Then armCode = "GATE_VALVE_FL" Else armCode = "VALVE"
 vLines = Split(sFull, vbLf)
-line1 = vLines(0)
+line1 = Replace(Replace(vLines(0), "DN ", "DN"), "PN ", "PN")
 PosDN = InStr(line1, "DN")
 If PosDN = 0 Then Exit Function
 dnStr = ""
@@ -279,6 +291,7 @@ End If
 Next i
 If Len(pnStr) = 0 Then Exit Function
 thk = CDbl(pnStr) * 10
+driveMode = DriveInDescription(vLines)
 vKl = "A": vTFrom = "": vTTo = "": vKorp = "сталь 20": vKlim = "У1": vSred = "": vUpl = "B-B"
 For li = 0 To UBound(vLines)
 If InStr(1, vLines(li), "Класс герметичности", vbTextCompare) > 0 Then
@@ -287,13 +300,13 @@ vKl = Trim$(Mid$(vLines(li), posA + 19))
 If InStr(vKl, " по") > 0 Then vKl = Left$(vKl, InStr(vKl, " по") - 1)
 End If
 If InStr(1, vLines(li), "Температура рабочей среды", vbTextCompare) > 0 Then
-posA = InStr(vLines(li), "от")
-posB = InStr(vLines(li), "до")
-If posA > 0 And posB > 0 Then
+posA = InStr(1, vLines(li), " от ") + 1
+posB = InStr(1, vLines(li), " до ") + 1
+If posA > 1 And posB > 1 Then
 vTFrom = Trim$(Mid$(vLines(li), posA + 2, posB - posA - 2))
 vTTo = Trim$(Mid$(vLines(li), posB + 2))
 If InStr(vTTo, "°") > 0 Then vTTo = Trim$(Left$(vTTo, InStr(vTTo, "°") - 1))
-ElseIf posB > 0 Then
+ElseIf posB > 1 Then
 vTTo = Trim$(Mid$(vLines(li), posB + 2))
 If InStr(vTTo, "°") > 0 Then vTTo = Trim$(Left$(vTTo, InStr(vTTo, "°") - 1))
 End If
@@ -313,10 +326,12 @@ posA = InStr(vLines(li), "Рабочая среда")
 vSred = Trim$(Mid$(vLines(li), posA + 15))
 If InStr(vSred, ".") > 0 Then vSred = Left$(vSred, InStr(vSred, ".") - 1)
 End If
-If InStr(1, vLines(li), "Уплотнительная поверхность", vbTextCompare) > 0 Then
-posA = InStr(vLines(li), " - ")
+If InStr(1, vLines(li), "Уплотнительная поверхност", vbTextCompare) > 0 Or _
+   InStr(1, vLines(li), "Уплотнительные поверхност", vbTextCompare) > 0 Then
+posA = InStr(vLines(li), " — ")
+If posA = 0 Then posA = InStr(vLines(li), " - ")
 If posA > 0 Then
-vUpl = Trim$(Mid$(vLines(li), posA + 3))
+vUpl = Replace(Trim$(Mid$(vLines(li), posA + 3)), " и ", "-")
 If InStr(vUpl, ".") > 0 Then vUpl = Left$(vUpl, InStr(vUpl, ".") - 1)
 End If
 End If
@@ -345,6 +360,8 @@ End If
 End If
 If InStr(1, s, "Заглушкой", vbTextCompare) > 0 And InStr(s, "34785") > 0 Then
 zfFlag = "1"
+If InStr(1, s, "Заглушкой типа E ", vbTextCompare) = 1 Then face = "E"
+If InStr(1, s, "Заглушкой типа F ", vbTextCompare) = 1 Then face = "F"
 posA = InStr(1, s, "из стали", vbTextCompare)
 If posA > 0 Then
 zfSt = Trim$(Mid$(s, posA + 8))
@@ -376,7 +393,20 @@ zfFlag & "|" & zfSt & "|" & _
 ofFlag & "|" & ofTyp & "|" & _
 prFlag & "|" & prTyp & "|" & _
 shFlag & "|" & gFlag
-WriteValveEx tgt, armCode, dMain, thk, vKl, vTFrom, vTTo, vKorp, vKlim, vSred, vUpl, params
+If driveMode > 0 Then
+    If ValveDriveMass(armCode, dMain, thk, driveMode) <= 0 Then Exit Function
+End If
+savedParams = ExistingPoweredParams(tgt, armCode, dMain, thk, driveMode)
+If Len(savedParams) > 0 Then
+    massEdits = StoredMassEdits(armCode, savedParams)
+    parts = Split(savedParams, "|")
+    savedMass = val(Replace(parts(18), ",", "."))
+    vUpl = parts(6)
+    face = parts(19)
+    ReDim Preserve parts(0 To 17)
+    params = Join(parts, "|")
+End If
+WriteValveEx tgt, armCode, dMain, thk, vKl, vTFrom, vTTo, vKorp, vKlim, vSred, vUpl, params, savedMass, face, driveMode, massEdits:=massEdits
 RecognizeAndWrite = True
 ' === ОПОРА ===
 ElseIf Left$(sFull, 6) = "Опора " Then
@@ -417,6 +447,31 @@ End Function
 
 Private Function StripSteel(ByVal coreTxt As String, ByVal stl As String) As String
     If stl <> "20" Then StripSteel = Left$(coreTxt, Len(coreTxt) - 6) Else StripSteel = coreTxt
+End Function
+
+
+
+Private Function DriveInDescription(ByRef lines() As String) As Long
+    Dim i As Long
+    If UBound(lines) < 1 Then Exit Function
+    For i = 1 To 3
+        If StrComp(Trim$(lines(1)), "Тип управления — " & ValveDriveCaption(i) & ".", vbTextCompare) = 0 Then
+            DriveInDescription = i
+            Exit Function
+        End If
+    Next i
+End Function
+
+Private Function ExistingPoweredParams(ByVal tgt As Range, ByVal code As String, ByVal dn As Double, _
+                                        ByVal pn As Double, ByVal driveMode As Long) As String
+    Dim ws As Worksheet, r As Long, params As String
+    If Not ValveDrivePowered(driveMode) Then Exit Function
+    Set ws = tgt.Worksheet
+    r = tgt.row
+    If CStr(ws.Cells(r, col("Тип")).Value2) <> code Then Exit Function
+    If ws.Cells(r, col("DN")).Value2 <> dn Or ws.Cells(r, col("PN")).Value2 <> pn Then Exit Function
+    params = CStr(ws.Cells(r, col("ПарамАрм")).Value2)
+    If ValveDriveFromParams(code, params) = driveMode Then ExistingPoweredParams = params
 End Function
 
 

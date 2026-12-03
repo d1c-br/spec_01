@@ -1055,7 +1055,7 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
     Dim aMass As Variant, aNote As Variant
     Dim aType As Variant, aStat As Variant
     Dim aHeight As Variant
-    Dim kArr() As String, outb() As Boolean, sent() As Boolean
+    Dim kArr() As String, outb() As Boolean, sent() As Boolean, quizMissing() As Boolean
     Dim cnt As Object
     Dim k As String, nm As String, qz As String, hVal As String
     Dim typ As String, stt As String, mk As String
@@ -1103,6 +1103,7 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
     ReDim kArr(1 To n)
     ReDim outb(1 To n)
     ReDim sent(1 To n)
+    ReDim quizMissing(1 To n)
     Set cnt = CreateObject("Scripting.Dictionary")
     cnt.CompareMode = vbBinaryCompare
 
@@ -1117,6 +1118,8 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
             k = DupKeyExport(nm, qz, CStr(aUnit(i, 1)), _
                              CStr(aMass(i, 1)), CStr(aNote(i, 1))) & _
                 Chr$(2) & hVal
+            quizMissing(i) = ValveDrivePowered(ValvePositionDrive(ws, h + i)) And Len(Trim$(qz)) = 0
+            If quizMissing(i) Then k = k & Chr$(2) & CStr(h + i)
             kArr(i) = k
             If cnt.exists(k) Then
                 cnt(k) = cnt(k) + 1
@@ -1161,6 +1164,16 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
             If ws.Cells(r, 2).Interior.Pattern <> xlNone Then
                 ws.Range(ws.Cells(r, 2), ws.Cells(r, VIS_LAST)).Interior.Pattern = xlNone
             End If
+        End If
+
+        If cQ > 0 Then
+            With ws.Cells(r, cQ).Interior
+                If quizMissing(i) Then
+                    .Color = RGB(221, 235, 247)
+                ElseIf .Color = RGB(221, 235, 247) Then
+                    If wantRow > 0 Then .Color = wantRow Else .Pattern = xlNone
+                End If
+            End With
         End If
 
         wantA = wantRow

@@ -45,7 +45,10 @@ Private mFldDoc As Long, mFldHF As Long, mFldShp As Long
 Public Sub ExportSpecToWord()
     Dim n() As String, t() As String, c As Long
     Dim percentInput As String, pct As Double, coeff As Double
-    
+    Dim nameFormat As Long
+    nameFormat = frmSpecFormat.PickFormat()
+    Unload frmSpecFormat
+    If nameFormat = 0 Then Exit Sub
     ' Запрос запаса в процентах для трубопроводов
     percentInput = InputBox("Введите запас на трубопроводы в процентах:" & vbCrLf & vbCrLf & _
                             "Обычно используется 2 (%) или 10 (%)." & vbCrLf & _
@@ -67,7 +70,7 @@ Public Sub ExportSpecToWord()
     coeff = 1 + pct / 100
     
     BuildStampPairs n, t, c
-    RunExport n, t, c, True, coeff
+    RunExport n, t, c, True, coeff, nameFormat = 2
 End Sub
 
 Public Sub ExportStampOnlyToWord()
@@ -82,11 +85,12 @@ End Sub
 
 ' ==================== ДВИЖОК ====================
 Private Sub RunExport(ByRef namesArr() As String, ByRef tagsArr() As String, _
-ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Double = 1#)
+ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Double = 1#, _
+Optional ByVal compactNames As Boolean = False)
     Dim tplPath As String, outPath As String, cipher As String
     Dim wdApp As Object, wdDoc As Object, tbl As Object
     Dim items() As SpecItem, itemCnt As Long
-    Dim errNum As Long, errDesc As String
+    Dim errNum As Long, errDesc As String, signatures As Object
     Dim tAll As Double, templateProblem As String
 
     mLog = "": mT = Timer: tAll = Timer
@@ -100,6 +104,8 @@ ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Doubl
     Tick "проверка шаблона"
 
     On Error GoTo EH
+    If Not PrepareStampSignatures(Лист6, signatures) Then Exit Sub
+    Tick "проверка подписей"
 
     If withTable Then
         mStep = "сбор позиций"
@@ -129,6 +135,8 @@ ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Doubl
 
     mStep = "переменные штампа + поля"
     ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt
+    InsertStampSignatures wdDoc, signatures
+    Tick "вставка подписей"
 
     If withTable Then
         mStep = "поиск таблицы спецификации"
@@ -139,11 +147,13 @@ ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Doubl
         End If
 
         mStep = "заполнение таблицы"
-        FillWordSpecTable tbl, items, itemCnt
+        PrepareExportText
+        FillWordSpecTable tbl, items, itemCnt, compactNames
         Tick "таблица: строки + ячейки"
 
         mStep = "окрасочные поверхности"
         AppendPaintRows tbl
+        NumberSpecRows tbl
         Tick "окраска: строки"
         mStep = "оформление таблицы"
         FormatSpecTable tbl, wdApp
@@ -478,7 +488,7 @@ Private Function FindSpecTable(ByVal wdDoc As Object) As Object
     Next tbl
 End Function
 
-Private Sub FillWordSpecTable(ByVal tbl As Object, ByRef items() As SpecItem, ByVal itemCnt As Long)
+Private Sub FillWordSpecTable(ByVal tbl As Object, ByRef items() As SpecItem, ByVal itemCnt As Long, ByVal compactNames As Boolean)
     Const FIRST_DATA_ROW As Long = 2
     Dim nRows As Long, keep As Long, i As Long, rowIdx As Long
     Dim rng As Object
@@ -508,7 +518,11 @@ Private Sub FillWordSpecTable(ByVal tbl As Object, ByRef items() As SpecItem, By
 
     For i = 1 To itemCnt
         rowIdx = FIRST_DATA_ROW + i - 1
-        SetCell tbl, rowIdx, 2, items(i).NameText
+        If compactNames Then
+            SetCell tbl, rowIdx, 2, CompactSpecName(items(i).NameText)
+        Else
+            SetCell tbl, rowIdx, 2, items(i).NameText
+        End If
         SetCell tbl, rowIdx, 3, items(i).QuizSheet
         SetCell tbl, rowIdx, 6, items(i).UnitText
         If items(i).HasQty Then SetCell tbl, rowIdx, 7, FormatNumberClean(items(i).QtySum)
@@ -524,39 +538,43 @@ Private Sub SetCell(ByVal tbl As Object, ByVal r As Long, ByVal c As Long, ByVal
     Set clRng = tbl.cell(r, c).Range
     If clRng Is Nothing Then Exit Sub
     clRng.MoveEnd 1, -1
-    clRng.Text = s
+    clRng.Text = FormatExportText(s)
 End Sub
 
-Private Sub FormatSpecTable(ByVal tbl As Object, ByVal wdApp As Object, _
-                            Optional ByVal applyAlign As Boolean = False)
-    tbl.Rows.WrapAroundText = False
-    tbl.Rows.AllowBreakAcrossPages = False
-    On Error Resume Next
-    With tbl
-        .Rows.HeightRule = 1
-        .Rows.Height = wdApp.CentimetersToPoints(0.8)
-        .Rows(1).HeadingFormat = True
-    End With
+Private Function CompactSpecName(ByVal sourceText As String) As String
+    sourceText = Replace(Replace(sourceText, vbCrLf, vbLf), vbCr, vbLf)
+    CompactSpecName = Replace(sourceText, vbLf, " ")
+End Function
 
-    If applyAlign Then
-        With tbl
-            .Range.ParagraphFormat.SpaceBefore = 0
-            .Range.ParagraphFormat.SpaceAfter = 0
-            .Range.ParagraphFormat.LineSpacingRule = 0
-            .Columns(2).Range.ParagraphFormat.Alignment = 0
-            .Columns(2).Cells.VerticalAlignment = 1
-            .Columns(3).Range.ParagraphFormat.Alignment = 0
-            .Columns(3).Cells.VerticalAlignment = 1
-            .Columns(6).Range.ParagraphFormat.Alignment = 1
-            .Columns(6).Cells.VerticalAlignment = 1
-            .Columns(7).Range.ParagraphFormat.Alignment = 1
-            .Columns(7).Cells.VerticalAlignment = 1
-            .Columns(8).Range.ParagraphFormat.Alignment = 2
-            .Columns(8).Cells.VerticalAlignment = 1
-            .Columns(9).Range.ParagraphFormat.Alignment = 0
-            .Columns(9).Cells.VerticalAlignment = 1
-        End With
-    End If
+Private Sub NumberSpecRows(ByVal tbl As Object)
+    Dim r As Long, specNumber As Long, specCellText As String
+    For r = 2 To tbl.Rows.Count
+        specCellText = tbl.cell(r, 2).Range.Text
+        If Len(Trim$(Left$(specCellText, Len(specCellText) - 2))) > 0 Then
+            specNumber = specNumber + 1
+            SetCell tbl, r, 1, CStr(specNumber)
+        Else
+            tbl.cell(r, 1).Range.Text = ""
+        End If
+    Next r
+End Sub
+
+Private Sub FormatSpecTable(ByVal tbl As Object, ByVal wdApp As Object)
+    Dim r As Long
+    With tbl
+        .Rows.WrapAroundText = False
+        .Rows.AllowBreakAcrossPages = False
+        .Rows.HeightRule = 1 ' wdRowHeightAtLeast
+        .Rows.Height = wdApp.CentimetersToPoints(0.8)
+        .Rows(1).HeightRule = 2 ' wdRowHeightExactly
+        .Rows(1).Height = wdApp.CentimetersToPoints(3.2)
+        .Rows(1).HeadingFormat = True
+        .Range.Cells.VerticalAlignment = 1
+        .Range.ParagraphFormat.Alignment = 1
+        For r = 2 To .Rows.Count
+            .cell(r, 2).Range.ParagraphFormat.Alignment = 0
+        Next r
+    End With
 End Sub
 
 ' ==================== СБОР ПОЗИЦИЙ ====================
@@ -605,7 +623,10 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
                         qtyVal = qtyVal * pipeCoeff
                     End If
 
-                    foundIdx = FindMatchingSpecItem(items, itemCnt, nm, qz, un, m1, nt)
+                    foundIdx = 0
+                    If Not ValveDrivePowered(ValvePositionDrive(ws, r)) Or Len(Trim$(qz)) > 0 Then
+                        foundIdx = FindMatchingSpecItem(items, itemCnt, nm, qz, un, m1, nt)
+                    End If
                     If foundIdx > 0 Then
                         If hasQ Then
                             items(foundIdx).QtySum = items(foundIdx).QtySum + qtyVal
@@ -827,11 +848,15 @@ Public Sub ВыбратьВыходнойДокумент()
 End Sub
 
 Public Sub ExportVtToWord()
-    Dim wdApp As Object, wdDoc As Object, ws As Worksheet
-    Dim namesArr() As String, tagsArr() As String, cnt As Long
+    Dim wdApp As Object, wdDoc As Object, ws As Worksheet, signatures As Object
+    Dim namesArr() As String, tagsArr() As String, cnt As Long, formatChoice As Long
     Dim templateFile As String, problem As String, cipher As String, outPath As String
-    Dim errorText As String
+    Dim errorText As String, started As Double, wordSettingsChanged As Boolean
 
+    formatChoice = frmSpecFormat.PickFormat("Формирование ведомости трубопроводов")
+    Unload frmSpecFormat
+    If formatChoice = 0 Then Exit Sub
+    started = Timer: mLog = "": mT = started: mStep = "проверка шаблона и шифра"
     On Error GoTo failed
     Set ws = modLayout.ShSv()
     templateFile = GetTemplatePath(problem, VT_TEMPLATE_NAME, vbNullString)
@@ -839,34 +864,59 @@ Public Sub ExportVtToWord()
     If Not TryReadRangeText("Штамп_ВТ_Шифр", cipher) Or Len(cipher) = 0 Then
         Err.Raise vbObjectError + 121, , "Заполните шифр на листе «Штамп ВТ для Word»."
     End If
-    If UCase$(Right$(cipher, 3)) = ".СО" Or UCase$(Right$(cipher, 3)) = ".ВТ" Then
-        cipher = Left$(cipher, Len(cipher) - 3)
-    End If
-    outPath = OutFolder() & SafeFileName(cipher) & ".ВТ.docx"
+    outPath = OutFolder() & SafeFileName(cipher) & ".docx"
+    Tick mStep
+    mStep = "проверка подписей"
+    If Not PrepareStampSignatures(Лист7, signatures) Then Exit Sub
+    Tick mStep
 
-    mLog = "": mT = Timer
+    mStep = "запуск Word"
     Set wdApp = CreateWordWithRetry()
+    WordSpeedOn wdApp
+    wordSettingsChanged = True
+    Tick mStep
+    mStep = "открытие шаблона"
     Set wdDoc = NewDocFromTemplate(wdApp, templateFile)
-    BuildVtBody wdDoc, ws
+    Tick mStep
+    mStep = "сбор позиций и построение таблиц"
+    PrepareExportText
+    BuildVtBody wdDoc, ws, formatChoice = 2
+    Tick mStep
+    mStep = "штамп и подписи"
     BuildStampPairs namesArr, tagsArr, cnt
     ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt, "Штамп_ВТ_"
+    InsertStampSignatures wdDoc, signatures
+    Tick mStep
+    mStep = "пагинация"
     wdDoc.Repaginate
+    Tick mStep
+    mStep = "проверка целостности строк"
     ValidateVtPages wdDoc
+    Tick mStep
+    mStep = "финальное обновление полей и сохранение"
     UpdateFieldsEverywhere wdDoc
+    WordSpeedOff wdApp
+    wordSettingsChanged = False
     SaveDocWithRetry wdDoc, outPath
+    Tick mStep
+    mLog = mLog & "ИТОГО: " & Format$(Timer - started, "0.00") & " s"
+    DumpTiming
     wdApp.Visible = True
     wdDoc.Activate
-    MsgBox "Готово: " & outPath, vbInformation
+    MsgBox "Готово: " & outPath & vbCrLf & vbCrLf & mLog, vbInformation
     Exit Sub
 failed:
     errorText = Err.Description
     On Error Resume Next
+    If wordSettingsChanged Then WordSpeedOff wdApp
     If Not wdDoc Is Nothing Then wdDoc.Close False
     If Not wdApp Is Nothing Then wdApp.Quit
+    mLog = mLog & "СБОЙ НА ШАГЕ: " & mStep
+    DumpTiming
     MsgBox "Не удалось сформировать ВТ." & vbCrLf & errorText, vbExclamation
 End Sub
 
-Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet)
+Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet, Optional ByVal compactNames As Boolean = False)
     Dim package As Object, body As Object, model As Object, itemRow As Object
     Dim tableNode As Object, node As Object, separator As Object, sectionsMade As Long
     Dim firstItemRow As Object
@@ -897,6 +947,11 @@ Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet)
     Set node = model.SelectSingleNode("w:tblPr/w:tblpPr")
     If Not node Is Nothing Then node.ParentNode.RemoveChild node
     Set model = model.CloneNode(True)
+    For Each node In model.SelectNodes("w:tr[5]/w:tc")
+        FormatVtItemCell package, node, "center"
+    Next node
+    FormatVtItemRow package, firstItemRow
+    FormatVtItemRow package, itemRow
     Do While body.HasChildNodes
         body.RemoveChild body.FirstChild
     Loop
@@ -933,11 +988,10 @@ Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet)
                             values = Array(CStr(i), .Order.NameText, .Order.QuizSheet, .ServiceLife, _
                                            .Order.UnitText, VtQuantity(items(i)), VtNumber(.Order.UnitMassText), .Order.NoteText)
                         End With
+                        If compactNames Then values(1) = CompactSpecName(CStr(values(1)))
                         For j = 0 To 7
                             SetVtCell package, rowNodes.item(j), CStr(values(j))
                         Next j
-                        Set rowNodes = node.SelectSingleNode("w:trPr")
-                        rowNodes.InsertBefore VtElement(package, "cantSplit"), rowNodes.FirstChild
                         tableNode.appendChild node
                     Next i
                     body.appendChild tableNode
@@ -958,6 +1012,48 @@ Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet)
         .LineSpacingRule = 4
         .LineSpacing = wdDoc.Application.CentimetersToPoints(10) - wdDoc.Sections(1).PageSetup.FooterDistance
     End With
+End Sub
+
+Private Sub FormatVtItemRow(ByVal package As Object, ByVal itemNode As Object)
+    Dim props As Object, entry As Object, cellIndex As Long
+    Set props = itemNode.SelectSingleNode("w:trPr")
+    For Each entry In props.SelectNodes("w:cantSplit|w:trHeight")
+        props.RemoveChild entry
+    Next entry
+    props.InsertBefore VtElement(package, "cantSplit"), props.FirstChild
+    VtProperty package, props, "trHeight", "val", CStr(454)
+    props.LastChild.setAttribute "w:hRule", "atLeast"
+    For Each entry In itemNode.SelectNodes("w:tc")
+        cellIndex = cellIndex + 1
+        FormatVtItemCell package, entry, IIf(cellIndex = 2, "left", "center")
+    Next entry
+End Sub
+
+Private Sub FormatVtItemCell(ByVal package As Object, ByVal cellNode As Object, ByVal cellAlignmentValue As String)
+    Dim props As Object, entry As Object, margin As Object, side As Variant, paraProps As Object
+    Set props = cellNode.SelectSingleNode("w:tcPr")
+    For Each entry In props.SelectNodes("w:tcMar|w:vAlign")
+        props.RemoveChild entry
+    Next entry
+    Set margin = VtElement(package, "tcMar")
+    For Each side In Array("top", "left", "bottom", "right")
+        VtProperty package, margin, CStr(side), "w", "0"
+        margin.LastChild.setAttribute "w:type", "dxa"
+    Next side
+    props.appendChild margin
+    VtProperty package, props, "vAlign", "val", "center"
+    For Each paraProps In cellNode.SelectNodes("w:p/w:pPr")
+        For Each entry In paraProps.SelectNodes("w:spacing|w:jc")
+            paraProps.RemoveChild entry
+        Next entry
+        VtProperty package, paraProps, "spacing", "before", "0"
+        With paraProps.LastChild
+            .setAttribute "w:after", "0"
+            .setAttribute "w:line", "240"
+            .setAttribute "w:lineRule", "auto"
+        End With
+        VtProperty package, paraProps, "jc", "val", cellAlignmentValue
+    Next paraProps
 End Sub
 
 Private Function VtElement(ByVal package As Object, ByVal localName As String) As Object
@@ -982,7 +1078,7 @@ Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal f
     Next node
     Set run = VtElement(package, "r")
     If Not runFormatting Is Nothing Then run.appendChild runFormatting.CloneNode(True)
-    lines = Split(Replace(Replace(fieldValue, vbCrLf, vbLf), vbCr, vbLf), vbLf)
+    lines = Split(Replace(Replace(FormatExportText(fieldValue), vbCrLf, vbLf), vbCr, vbLf), vbLf)
     If Len(fieldValue) > 0 Then
         For i = LBound(lines) To UBound(lines)
             If i > LBound(lines) Then run.appendChild VtElement(package, "br")
@@ -1065,6 +1161,7 @@ Private Sub CollectVtItems(ByVal ws As Worksheet, ByVal h As Long, ByRef items()
             For Each part In Array(nm, quiz, service, unitValue, mass, note, CStr(hasNumericQty), IIf(hasNumericQty, "", qtyText))
                 key = key & Len(part) & ":" & part
             Next part
+            If ValveDrivePowered(ValvePositionDrive(ws, r)) And Len(Trim$(quiz)) = 0 Then key = key & "|" & r
             If foundItems.exists(key) Then
                 idx = foundItems(key)
                 items(idx).Order.QtySum = items(idx).Order.QtySum + qty
@@ -1123,26 +1220,36 @@ Private Function VtNumber(ByVal fieldValue As Variant) As String
 End Function
 
 Private Sub ValidateVtPages(ByVal wdDoc As Object)
-    Dim tbl As Object, cellObj As Object, cellCaret As Object
-    Dim firstPage As Long, lastPage As Long, sectionNo As Long, rowNo As Long
+    Dim tbl As Object, cellObj As Object, rowCursor As Object
+    Dim sectionNo As Long, rowNo As Long, prevRow As Long, rowStart As Long, rowEnd As Long
     For Each tbl In wdDoc.Tables
         sectionNo = sectionNo + 1
+        prevRow = 0
+        Set rowCursor = tbl.Range.Duplicate
         For Each cellObj In tbl.Range.Cells
             rowNo = cellObj.RowIndex
             If rowNo > 5 Then
-                Set cellCaret = cellObj.Range.Duplicate
-                cellCaret.Collapse 1
-                firstPage = cellCaret.Information(3)
-                Set cellCaret = cellObj.Range.Duplicate
-                cellCaret.End = cellCaret.End - 2
-                cellCaret.Collapse 0
-                lastPage = cellCaret.Information(3)
-                If firstPage <> lastPage Then
-                    Err.Raise vbObjectError + 125, , "Участок " & sectionNo & ", позиция " & (rowNo - 5) & _
-                        ": строка не помещается целиком на странице ВТ."
+                If rowNo <> prevRow Then
+                    If prevRow > 0 Then CheckVtRowPages rowCursor, rowStart, rowEnd, sectionNo, prevRow
+                    rowStart = cellObj.Range.Start
+                    prevRow = rowNo
                 End If
+                rowEnd = cellObj.Range.End - 2
             End If
         Next cellObj
+        If prevRow > 0 Then CheckVtRowPages rowCursor, rowStart, rowEnd, sectionNo, prevRow
     Next tbl
+End Sub
+
+Private Sub CheckVtRowPages(ByVal rowCursor As Object, ByVal rowStart As Long, ByVal rowEnd As Long, _
+                            ByVal sectionNo As Long, ByVal rowNo As Long)
+    Dim firstPage As Long
+    rowCursor.SetRange rowStart, rowStart
+    firstPage = rowCursor.Information(3)
+    rowCursor.SetRange rowEnd, rowEnd
+    If firstPage <> rowCursor.Information(3) Then
+        Err.Raise vbObjectError + 125, , "Участок " & sectionNo & ", позиция " & (rowNo - 5) & _
+            ": строка не помещается целиком на странице ВТ."
+    End If
 End Sub
 

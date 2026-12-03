@@ -5,6 +5,7 @@ Option Explicit
 
 Private Sub Workbook_Open()
     On Error Resume Next
+    modStampSync.CacheStampCodes
     modLayout.ОбновитьГрафуСрокаСлужбы
     modLayout.ОбновитьПоляПаспортов
     ЗагрузитьБазы
