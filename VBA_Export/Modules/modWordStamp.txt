@@ -4,8 +4,8 @@ COMPONENT: modWordStamp   TYPE: Module
 Option Explicit
 
 Private Const TEMPLATE_SUBFOLDER As String = "Шаблоны_конечных_файлов"
-Private Const TEMPLATE_NAME As String = "Шаблон.С.dotx"
-Private Const TEMPLATE_NAME_FALLBACK As String = "Шаблон.С.docx"
+Private Const TEMPLATE_NAME As String = "Шаблон.С_примечания_координаты.dotx"
+Private Const TEMPLATE_NAME_FALLBACK As String = ""
 
 #If VBA7 Then
     Private Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal dwMilliseconds As LongPtr)
@@ -91,7 +91,7 @@ Optional ByVal compactNames As Boolean = False)
     Dim wdApp As Object, wdDoc As Object, tbl As Object
     Dim items() As SpecItem, itemCnt As Long
     Dim errNum As Long, errDesc As String, signatures As Object
-    Dim tAll As Double, templateProblem As String
+    Dim tAll As Double, templateProblem As String, notesText As String, notesOverflow As Boolean
 
     mLog = "": mT = Timer: tAll = Timer
     mStep = "старт"
@@ -116,6 +116,8 @@ Optional ByVal compactNames As Boolean = False)
             SortSpecItems items, itemCnt
             Tick "сортировка"
         End If
+        AppendAKZSpecItems items, itemCnt
+        Tick "расчёт АКЗ"
     End If
 
     mStep = "шифр / имя файла"
@@ -131,6 +133,7 @@ Optional ByVal compactNames As Boolean = False)
 
     mStep = "документ из шаблона"
     Set wdDoc = NewDocFromTemplate(wdApp, tplPath)
+    If wdDoc.ProtectionType <> -1 Then wdDoc.Unprotect ""
     Tick "открытие шаблона"
 
     mStep = "переменные штампа + поля"
@@ -138,23 +141,22 @@ Optional ByVal compactNames As Boolean = False)
     InsertStampSignatures wdDoc, signatures
     Tick "вставка подписей"
 
-    If withTable Then
-        mStep = "поиск таблицы спецификации"
-        Set tbl = FindSpecTable(wdDoc)
-        If tbl Is Nothing Then
-            Err.Raise vbObjectError + 101, "RunExport", _
-                      "Не найдена таблица спецификации (9 колонок с заголовком «Наименование»)."
-        End If
+    mStep = "поиск таблицы спецификации"
+    Set tbl = FindSpecTable(wdDoc)
+    If tbl Is Nothing Then
+        Err.Raise vbObjectError + 101, "RunExport", _
+                  "Не найдена таблица спецификации (9 колонок с заголовком «Наименование»)."
+    End If
 
+    If withTable Then
         mStep = "заполнение таблицы"
         PrepareExportText
         FillWordSpecTable tbl, items, itemCnt, compactNames
         Tick "таблица: строки + ячейки"
 
-        mStep = "окрасочные поверхности"
-        AppendPaintRows tbl
+        mStep = "нумерация позиций"
         NumberSpecRows tbl
-        Tick "окраска: строки"
+        Tick mStep
         mStep = "оформление таблицы"
         FormatSpecTable tbl, wdApp
         Tick "таблица: оформление"
@@ -163,6 +165,10 @@ Optional ByVal compactNames As Boolean = False)
         UpdateFieldsEverywhere wdDoc
         Tick "поля: финальное обновление"
     End If
+
+    mStep = "примечания и защита СО"
+    If withTable Then notesText = CStr(Лист6.Range("L2").Value2)
+    notesOverflow = CompleteSpecTemplate(wdDoc, tbl, notesText)
 
     mStep = "возврат настроек Word"
     WordSpeedOff wdApp
@@ -180,6 +186,9 @@ Optional ByVal compactNames As Boolean = False)
     wdDoc.Activate
     On Error GoTo 0
 
+    If notesOverflow Then
+        MsgBox "Примечания не помещаются в поле первого листа. Полный текст сохранён в документе.", vbExclamation
+    End If
     MsgBox "Готово: " & outPath & vbCrLf & vbCrLf & mLog, vbInformation
     Exit Sub
 
@@ -369,8 +378,7 @@ Private Function GetTemplatePath(ByRef templateProblem As String, _
                                  Optional ByVal fallbackFile As String = TEMPLATE_NAME_FALLBACK) As String
     Dim templateFolder As String, p As String
     On Error GoTo unavailable
-    templateFolder = Trim$(CStr(Лист3.Range("B2").Value))
-    If Len(templateFolder) = 0 Then templateFolder = ThisWorkbook.Path & "\" & TEMPLATE_SUBFOLDER
+    templateFolder = ResolveProjectFolder(CStr(Лист3.Range("B2").Value2), TEMPLATE_SUBFOLDER)
     If Right$(templateFolder, 1) <> "\" Then templateFolder = templateFolder & "\"
     If (GetAttr(templateFolder & ".") And vbDirectory) = 0 Then GoTo unavailable
 
@@ -547,17 +555,59 @@ Private Function CompactSpecName(ByVal sourceText As String) As String
 End Function
 
 Private Sub NumberSpecRows(ByVal tbl As Object)
-    Dim r As Long, specNumber As Long, specCellText As String
+    Dim r As Long, specNumber As Long, specCellText As String, anchorCellText As Object
     For r = 2 To tbl.Rows.Count
         specCellText = tbl.cell(r, 2).Range.Text
         If Len(Trim$(Left$(specCellText, Len(specCellText) - 2))) > 0 Then
             specNumber = specNumber + 1
-            SetCell tbl, r, 1, CStr(specNumber)
-        Else
+            If r = 2 Then
+                Set anchorCellText = tbl.cell(r, 1).Range.Duplicate
+                anchorCellText.End = anchorCellText.End - 2
+                anchorCellText.Collapse 0
+                anchorCellText.InsertAfter CStr(specNumber)
+            Else
+                SetCell tbl, r, 1, CStr(specNumber)
+            End If
+        ElseIf r > 2 Then
             tbl.cell(r, 1).Range.Text = ""
         End If
     Next r
 End Sub
+
+Private Function CompleteSpecTemplate(ByVal wdDoc As Object, ByVal tbl As Object, ByVal notesText As String) As Boolean
+    Const EDITOR_EVERYONE As Long = -1
+    Const PROTECT_READING As Long = 3
+    Dim controlsByTag As Object, specControl As Object, specNotesShape As Object, drawing As Object
+    Dim editRegion As Object, anchorCell As Object
+
+    Set controlsByTag = wdDoc.SelectContentControlsByTag("SpecNotes")
+    For Each drawing In wdDoc.Shapes
+        If drawing.name = "SpecNotes" Then
+            Set specNotesShape = drawing
+            Exit For
+        End If
+    Next drawing
+    If controlsByTag.Count <> 1 Or specNotesShape Is Nothing Then
+        Err.Raise vbObjectError + 131, "CompleteSpecTemplate", "В шаблоне СО отсутствует единственное поле SpecNotes."
+    End If
+    Set specControl = controlsByTag(1)
+    If Len(notesText) = 0 Then notesText = " "
+    specControl.Range.Text = Replace(Replace(Replace(notesText, vbCrLf, vbLf), vbCr, vbLf), vbLf, vbCr)
+    specControl.Range.Editors.Add EDITOR_EVERYONE
+
+    ' Leave the drawing's anchor cell protected. All other table cells remain editable.
+    Set anchorCell = tbl.cell(2, 1).Range
+    If specNotesShape.Anchor.Start < anchorCell.Start Or specNotesShape.Anchor.Start >= anchorCell.End Then
+        Err.Raise vbObjectError + 132, "CompleteSpecTemplate", "Якорь SpecNotes должен находиться в первой неповторяемой строке."
+    End If
+    Set editRegion = wdDoc.Range(tbl.Range.Start, anchorCell.Start - 1)
+    editRegion.Editors.Add EDITOR_EVERYONE
+    Set editRegion = wdDoc.Range(tbl.cell(2, 2).Range.Start, tbl.Range.End - 1)
+    editRegion.Editors.Add EDITOR_EVERYONE
+    wdDoc.Repaginate
+    CompleteSpecTemplate = specNotesShape.TextFrame.Overflowing
+    wdDoc.Protect PROTECT_READING, True, ""
+End Function
 
 Private Sub FormatSpecTable(ByVal tbl As Object, ByVal wdApp As Object)
     Dim r As Long
@@ -793,11 +843,7 @@ End Function
 
 ' ==================== ПРОЧЕЕ ====================
 Private Function FormatNumberClean(ByVal d As Double) As String
-    If Abs(d - Round(d, 0)) < 0.00000001 Then
-        FormatNumberClean = CStr(CLng(Round(d, 0)))
-    Else
-        FormatNumberClean = CStr(Round(d, 4))
-    End If
+    FormatNumberClean = Replace(CStr(Application.WorksheetFunction.Round(d, 2)), ".", ",")
 End Function
 
 Private Function OutFolder() As String
@@ -820,19 +866,27 @@ Private Function SafeFileName(ByVal s As String) As String
     SafeFileName = s
 End Function
 
-Private Sub AppendPaintRows(ByVal tbl As Object)
-    Dim a As Variant, miss As Long, i As Long, nm As String
-    a = modPaint.TotalPaintAreas(miss)
-    For i = 1 To 3
-        If Round(a(i), 2) > 0 Then
-            nm = Choose(i, modPaint.PAINT_NAME_1, modPaint.PAINT_NAME_2, modPaint.PAINT_NAME_3)
-            tbl.Rows.Add
-            SetCell tbl, tbl.Rows.Count, 2, nm
-            SetCell tbl, tbl.Rows.Count, 6, "м2"
-            SetCell tbl, tbl.Rows.Count, 7, Format$(Round(a(i), 2), "0.00")
-        End If
+Private Sub AppendAKZSpecItems(ByRef items() As SpecItem, ByRef itemCnt As Long)
+    Dim coatingAreas As AKZAreas, akzItems() As AKZLine, n As Long, i As Long, missingRows As Long
+    CollectAKZAreas coatingAreas, missingRows
+    CalculateAKZ coatingAreas, akzItems, n
+    If missingRows > 0 Then Tick "ВНИМАНИЕ: строк с недостающими данными окраски: " & missingRows
+    If n = 0 Then Exit Sub
+    If itemCnt = 0 Then
+        ReDim items(1 To n)
+    Else
+        ReDim Preserve items(1 To itemCnt + n)
+    End If
+    For i = 1 To n
+        itemCnt = itemCnt + 1
+        With items(itemCnt)
+            .NameText = akzItems(i).Description
+            .QuizSheet = akzItems(i).StandardRef
+            .UnitText = akzItems(i).UnitLabel
+            .QtySum = akzItems(i).RequiredQty
+            .HasQty = True
+        End With
     Next i
-    If miss > 0 Then Tick "ВНИМАНИЕ: строк с недостающими данными окраски: " & miss
 End Sub
 
 
@@ -1252,4 +1306,14 @@ Private Sub CheckVtRowPages(ByVal rowCursor As Object, ByVal rowStart As Long, B
             ": строка не помещается целиком на странице ВТ."
     End If
 End Sub
+
+
+Public Sub RibbonExportSpec(ByVal ribbonControl As Office.IRibbonControl)
+    ExportSpecToWord
+End Sub
+
+Public Sub RibbonExportVt(ByVal ribbonControl As Office.IRibbonControl)
+    ExportVtToWord
+End Sub
+
 

@@ -1,0 +1,41 @@
+==============================================================================
+COMPONENT: modSettings   TYPE: Module
+==============================================================================
+Option Explicit
+
+Public Sub RibbonOpenSettings(ByVal ribbonControl As Office.IRibbonControl)
+    frmSettings.show vbModal
+End Sub
+
+Public Function ResolveProjectFolder(ByVal configuredPath As String, ByVal defaultSubfolder As String) As String
+    Dim enteredPath As String
+    enteredPath = Replace(Trim$(configuredPath), "/", "\")
+    If Len(enteredPath) = 0 Then enteredPath = defaultSubfolder
+    If Left$(enteredPath, 2) = "\\" Or Mid$(enteredPath, 2, 2) = ":\" Then
+        ResolveProjectFolder = enteredPath
+    Else
+        ResolveProjectFolder = ThisWorkbook.Path & "\" & enteredPath
+    End If
+End Function
+
+Public Function SettingsFolderAvailable(ByVal configuredPath As String) As Boolean
+    On Error GoTo unavailable
+    SettingsFolderAvailable = CreateObject("Scripting.FileSystemObject").FolderExists( _
+                              ResolveProjectFolder(configuredPath, ""))
+unavailable:
+End Function
+
+Public Sub StoreProjectFolders(ByVal baseFolder As String, ByVal templateFolder As String, ByVal signaturesFolder As String)
+    Dim pathValues(1 To 3, 1 To 1) As Variant, basesChanged As Boolean
+    pathValues(1, 1) = Trim$(baseFolder)
+    pathValues(2, 1) = Trim$(templateFolder)
+    pathValues(3, 1) = Trim$(signaturesFolder)
+    basesChanged = (StrComp(CStr(Лист3.Range("B1").Value2), pathValues(1, 1), vbTextCompare) <> 0)
+    With Лист3.Range("B1:B3")
+        .NumberFormat = "@"
+        .Value2 = pathValues
+    End With
+    If basesChanged Then modDB.СброситьКэшБаз
+End Sub
+
+

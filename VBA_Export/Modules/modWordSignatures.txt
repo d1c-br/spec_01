@@ -13,9 +13,13 @@ Public Function PrepareStampSignatures(ByVal stampSheet As Worksheet, ByRef sign
     available.CompareMode = vbTextCompare
     Set missing = CreateObject("Scripting.Dictionary")
     missing.CompareMode = vbTextCompare
-    folderPath = ThisWorkbook.Path & "\Подписи"
-    If fs.FolderExists(folderPath) Then
-        For Each fileEntry In fs.GetFolder(folderPath).Files
+    folderPath = StampSignatureFolder()
+    Dim signatureFiles As Object
+    On Error Resume Next
+    Set signatureFiles = fs.GetFolder(folderPath).Files
+    On Error GoTo 0
+    If Not signatureFiles Is Nothing Then
+        For Each fileEntry In signatureFiles
             ext = LCase$(fs.GetExtensionName(fileEntry.Path))
             If ext = "png" Or ext = "jpg" Or ext = "jpeg" Then
                 signatureStem = Trim$(fs.GetBaseName(fileEntry.Path))
@@ -128,5 +132,11 @@ Private Sub InsertSignatureFields(ByVal stampRange As Object, ByVal signatures A
         End If
     Next fld
 End Sub
+
+
+
+Public Function StampSignatureFolder() As String
+    StampSignatureFolder = ResolveProjectFolder(CStr(Лист3.Range("B3").Value2), "Подписи")
+End Function
 
 

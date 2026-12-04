@@ -48,12 +48,8 @@ Public Function basePath() As String
     Set ws = ThisWorkbook.Worksheets(SETTINGS_SH)
     On Error GoTo 0
     If Not ws Is Nothing Then s = Trim$(CStr(ws.Range(SETTINGS_CELL).Value))
-    If Len(s) > 0 Then
-        If Right$(s, 1) <> "\" Then s = s & "\"
-        basePath = s
-    Else
-        basePath = ThisWorkbook.Path & BASE_DIR_DEFAULT
-    End If
+    basePath = ResolveProjectFolder(s, Mid$(BASE_DIR_DEFAULT, 2, Len(BASE_DIR_DEFAULT) - 2))
+    If Right$(basePath, 1) <> "\" Then basePath = basePath & "\"
 End Function
 
 ' ================== ЗАГРУЗКА ОДНОЙ ТАБЛИЦЫ ==================

@@ -432,6 +432,7 @@ Public Sub ОбновитьПоляПаспортов()
         If CStr(ws.Cells(s, MARKCOL).Value2) = "SEC" Then
             FormatSectionText ws, s
             RefreshHeightList ws.Cells(s + 3, 8)
+            If Not IsDemolitionSection(s) Then UpdateStrengthPressure s, False
             h = s + 4
             If CStr(ws.Cells(h, MARKCOL).Value2) = "HDR" Then
                 For r = h + 1 To BlockEnd(h)
@@ -444,10 +445,21 @@ End Sub
 
 Public Sub SetTestFormulas(ByVal s As Long)
     If IsDemolitionSection(s) Then Exit Sub
-    ShSv().Cells(s + 3, 5).Formula = "=IF(OR(TRIM($E$" & (s + 2) & ")="""",D" & (s + 3) & "=""""),"""",D" & (s + 3) & "*1.43)"
+    UpdateStrengthPressure s, True
     ShSv().Cells(s + 3, 6).Formula = "=IF(OR(TRIM($E$" & (s + 2) & ")="""",D" & (s + 3) & "=""""),"""",D" & (s + 3) & ")"
     ShSv().Cells(s + 3, 7).Formula = "=IF(OR(TRIM(G" & (s + 2) & ")="""",D" & (s + 2) & "=""""),"""",D" & (s + 2) & ")"
     ShSv().Range(ShSv().Cells(s + 3, 5), ShSv().Cells(s + 3, 7)).NumberFormat = "0.00"
+End Sub
+
+Private Sub UpdateStrengthPressure(ByVal s As Long, ByVal fillBlank As Boolean)
+    Dim strengthCell As Range, baseFormula As String, valueRef As String
+    Set strengthCell = ShSv().Cells(s + 3, 5)
+    baseFormula = "=IF(OR(TRIM($E$" & (s + 2) & ")="""",D" & (s + 3) & "=""""),"""",D" & (s + 3) & "*1.43)"
+    If CStr(strengthCell.Formula) <> baseFormula Then
+        If Not fillBlank Or Not isEmpty(strengthCell.Value2) Then Exit Sub
+    End If
+    valueRef = "D" & (s + 3)
+    strengthCell.Formula = Replace(baseFormula, valueRef & "*1.43", "ROUNDUP(" & valueRef & "*1.43,2)")
 End Sub
 
 Public Sub ПересчитатьИспытания()

@@ -182,7 +182,7 @@ medOk = (Me.cboTestMed.ListIndex >= 0) And Me.cboTestMed.Value <> "(не про�
 And Len(pd) > 0 And IsNumeric(pd)
 tightOk = (Me.cboTightMed.Value = "пневм.") And Len(pw) > 0 And IsNumeric(pw)
 If medOk Then
-Me.lblP1.Caption = Format(CDbl(pd) * 1.43, "0.00")
+Me.lblP1.Caption = Format(Application.WorksheetFunction.RoundUp(CDbl(pd) * 1.43, 2), "0.00")
 Me.lblP2.Caption = Format(CDbl(pd), "0.00")
 Else
 Me.lblP1.Caption = "": Me.lblP2.Caption = ""

@@ -15,6 +15,7 @@ Public Sub СобратьВсеФормы()
 Собрать_frmValve
 Собрать_frmValveM
 Собрать_frmSpecFormat
+Собрать_frmSettings
 Собрать_frmPipe
 Собрать_frmTypePick
 Собрать_frmSupportVP
@@ -742,6 +743,26 @@ Public Sub Собрать_frmSpecFormat()
     AddButton comp, "btnExpanded", "Развёрнутый", 12, 87, 108, 24
     AddButton comp, "btnCompact", "Компактный", 127, 87, 108, 24
     AddButton comp, "btnCancel", "Отмена", 242, 87, 108, 24
+    comp.Designer.Controls("btnCancel").Cancel = True
+End Sub
+
+Public Sub Собрать_frmSettings()
+    Dim comp As Object, labelText As Variant, suffix As Variant, i As Long, topEdge As Single
+    Set comp = GetForm("frmSettings")
+    ClearControls comp
+    comp.Properties("Caption").Value = "Настройки Сводной"
+    comp.Properties("Width").Value = 470
+    comp.Properties("Height").Value = 220
+    labelText = Array("Папка справочных баз", "Папка шаблонов документов", "Папка изображений подписей")
+    suffix = Array("Bases", "Templates", "Signatures")
+    For i = 0 To 2
+        topEdge = 12 + i * 48
+        AddLabel comp, "lbl" & suffix(i), labelText(i), 12, topEdge, 430, 16
+        AddTextIn comp.Designer, "txt" & suffix(i), 12, topEdge + 17, 374, 21
+        AddButton comp, "btnBrowse" & suffix(i), "Обзор…", 394, topEdge + 16, 58, 23
+    Next i
+    AddButton comp, "btnSave", "Сохранить", 248, 156, 100, 25
+    AddButton comp, "btnCancel", "Отмена", 352, 156, 100, 25
     comp.Designer.Controls("btnCancel").Cancel = True
 End Sub
 
