@@ -3,10 +3,18 @@ COMPONENT: frmSettings   TYPE: Form
 ==============================================================================
 Option Explicit
 
+Private mSettingsUpdating As Boolean
+Private mCompactSo As Boolean, mCompactVt As Boolean, mPreviewVt As Boolean
+
 Private Sub UserForm_Initialize()
     Me.txtBases.Value = CStr(Лист3.Range("B1").Value2)
     Me.txtTemplates.Value = CStr(Лист3.Range("B2").Value2)
     Me.txtSignatures.Value = CStr(Лист3.Range("B3").Value2)
+    mCompactSo = CompactDocumentNames(False)
+    mCompactVt = CompactDocumentNames(True)
+    mPreviewVt = False
+    Me.mpSettings.Value = 0
+    RefreshSettingsPreview
 End Sub
 
 Private Sub btnBrowseBases_Click()
@@ -55,6 +63,7 @@ Private Sub btnSave_Click()
                   "Сохранить указанные пути?", vbYesNo + vbExclamation + vbDefaultButton2) <> vbYes Then Exit Sub
     End If
     StoreProjectFolders CStr(pathList(0)), CStr(pathList(1)), CStr(pathList(2))
+    StoreDocumentNameFormats mCompactSo, mCompactVt
     Unload Me
     Exit Sub
 failed:
@@ -63,6 +72,79 @@ End Sub
 
 Private Sub btnCancel_Click()
     Unload Me
+End Sub
+
+
+
+
+Private Sub btnSoExpanded_Click()
+    SetSettingsFormat False, False
+End Sub
+
+Private Sub btnSoCompact_Click()
+    SetSettingsFormat False, True
+End Sub
+
+Private Sub btnVtExpanded_Click()
+    SetSettingsFormat True, False
+End Sub
+
+Private Sub btnVtCompact_Click()
+    SetSettingsFormat True, True
+End Sub
+
+Private Sub btnPreviewSo_Click()
+    If mSettingsUpdating Then Exit Sub
+    mPreviewVt = False
+    RefreshSettingsPreview
+End Sub
+
+Private Sub btnPreviewVt_Click()
+    If mSettingsUpdating Then Exit Sub
+    mPreviewVt = True
+    RefreshSettingsPreview
+End Sub
+
+Private Sub SetSettingsFormat(ByVal isVt As Boolean, ByVal compactNames As Boolean)
+    If mSettingsUpdating Then Exit Sub
+    If isVt Then
+        mCompactVt = compactNames
+    Else
+        mCompactSo = compactNames
+    End If
+    mPreviewVt = isVt
+    RefreshSettingsPreview
+End Sub
+
+Private Sub RefreshSettingsPreview()
+    Dim sample As String, compactNames As Boolean, documentCaption As String
+    mSettingsUpdating = True
+    SetSettingsSegment Me.btnSoExpanded, Not mCompactSo
+    SetSettingsSegment Me.btnSoCompact, mCompactSo
+    SetSettingsSegment Me.btnVtExpanded, Not mCompactVt
+    SetSettingsSegment Me.btnVtCompact, mCompactVt
+    SetSettingsSegment Me.btnPreviewSo, Not mPreviewVt
+    SetSettingsSegment Me.btnPreviewVt, mPreviewVt
+    mSettingsUpdating = False
+    compactNames = IIf(mPreviewVt, mCompactVt, mCompactSo)
+    documentCaption = IIf(mPreviewVt, "Ведомость трубопроводов", "Сводная спецификация")
+    Me.lblPreviewMode.Caption = documentCaption & " · " & IIf(compactNames, "Компактный формат", "Развёрнутый формат")
+    sample = "Задвижка клиновая фланцевая DN 150 PN 4 МПа." & vbLf & _
+             "Тип управления – ручное через редуктор." & vbLf & _
+             "Класс герметичности А по ГОСТ 9544-2015." & vbLf & _
+             "Температура рабочей среды – до +250 °С." & vbLf & _
+             "Материал корпуса – сталь 20." & vbLf & _
+             "Климатическое исполнение УХЛ1 по ГОСТ 15150-69." & vbLf & _
+             "Рабочая среда – вода перегретая." & vbLf & _
+             "Уплотнительные поверхности фланцев – E и F."
+    If compactNames Then sample = CompactSpecName(sample)
+    Me.txtNamePreview.Value = sample
+End Sub
+
+Private Sub SetSettingsSegment(ByVal segment As Object, ByVal activeSegment As Boolean)
+    segment.Value = activeSegment
+    segment.BackColor = IIf(activeSegment, RGB(214, 230, 245), RGB(245, 246, 248))
+    segment.ForeColor = IIf(activeSegment, RGB(32, 63, 91), RGB(65, 73, 82))
 End Sub
 
 

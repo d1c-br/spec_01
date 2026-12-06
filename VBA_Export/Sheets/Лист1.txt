@@ -219,7 +219,9 @@ Private Sub Worksheet_Change(ByVal target As Range)
                     ClearPosRow r
                 Else
                     Cells(r, col("№ввода")).ClearContents
-                    If Not RecognizeAndWrite(Cells(r, cB), CStr(cell.Value)) Then
+                    If IsCopiedCheckValve(rng, r) Then
+                        Cells(r, col("№ввода")).Value2 = NextInputNo()
+                    ElseIf Not RecognizeAndWrite(Cells(r, cB), CStr(cell.Value)) Then
                         If Not KeepRegisteredIdentity(Me, r) Then ClearTechParams r
                         tempChangedRows(CStr(r)) = r
                     End If
@@ -310,4 +312,14 @@ End Sub
 Private Sub Worksheet_PivotTableAfterValueChange(ByVal TargetPivotTable As PivotTable, ByVal TargetRange As Range)
 
 End Sub
+
+
+
+Private Function IsCopiedCheckValve(ByVal changed As Range, ByVal r As Long) As Boolean
+    If CStr(Me.Cells(r, col("Тип")).Value2) <> "CHECK_VALVE_F" Then Exit Function
+    IsCopiedCheckValve = Not Intersect(changed, Me.Cells(r, col("ПарамАрм"))) Is Nothing _
+                         And Not Intersect(changed, Me.Cells(r, col("Тип"))) Is Nothing _
+                         And Not Intersect(changed, Me.Cells(r, col("Масса 1 ед"))) Is Nothing
+End Function
+
 

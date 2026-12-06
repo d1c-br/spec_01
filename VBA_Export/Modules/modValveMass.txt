@@ -144,7 +144,7 @@ Public Sub MassInit(ByVal f As Object, ByVal code As String, ByVal paramsFromShe
     Dim calc As Variant, legacy(0 To 2) As Variant
     MassResetField f, code, 2
     edits = StoredMassEdits(code, paramsFromSheet)
-    If Not IsArray(edits) Then
+    If Not IsArray(edits) And code <> "CHECK_VALVE_F" Then
         storedBase = MassFromParams(code, paramsFromSheet)
         catalogBase = ValveBaseMass(code, FormDn(f), FormPn(f))
         If storedBase > 0 And Abs(storedBase - catalogBase) > 0.00001 Then
@@ -174,6 +174,11 @@ Public Sub MassSizeChanged(ByVal f As Object, ByVal code As String)
 End Sub
 
 Public Sub MassResetField(ByVal f As Object, ByVal code As String, ByVal massField As Long)
+    If code = "CHECK_VALVE_F" Then
+        MassControl(f, 2).tag = ""
+        MassRefresh f, code
+        Exit Sub
+    End If
     If massField = 2 Then
         MassControl(f, 0).tag = ""
         MassControl(f, 1).tag = ""
@@ -212,6 +217,10 @@ Public Sub MassRefresh(ByVal f As Object, ByVal code As String)
     mMassBusy = True
     On Error GoTo finish
     calc = MassDefaults(f, code)
+    If code = "CHECK_VALVE_F" Then
+        WriteCalculatedMass MassControl(f, 2), calc(2)
+        GoTo finish
+    End If
     driveMode = ValveFormDrive(f)
     Ctl(f, "txtDriveMass").Visible = (driveMode <> 0)
     Ctl(f, "btnMassDrive").Visible = (driveMode <> 0)
@@ -233,10 +242,11 @@ End Sub
 
 Public Function MassAsk(ByVal f As Object, ByVal code As String) As Variant
     Dim calc As Variant, edits(0 To 2) As Variant, i As Long, amount As Double
-    Dim parsed As Boolean, limits As Double, fieldControl As Object, labelText As String
+    Dim parsed As Boolean, limits As Double, fieldControl As Object, labelText As String, firstMassField As Long
     calc = MassDefaults(f, code)
     MassAsk = Null
-    For i = 0 To 2
+    If code = "CHECK_VALVE_F" Then firstMassField = 2
+    For i = firstMassField To 2
         If i <> 1 Or ValveFormDrive(f) <> 0 Then
             Set fieldControl = MassControl(f, i)
             labelText = Ctl(f, CStr(Choose(i + 1, "lblMassCap", "lblDriveMass", "lblTotalMass"))).Caption
@@ -279,7 +289,7 @@ End Function
 Public Function ValveDriveMass(ByVal code As String, ByVal dn As Double, ByVal pn As Double, _
                                ByVal driveMode As Long) As Double
     Dim catalogRow As Long, driveWeightCell As Variant
-    If driveMode < 1 Or driveMode > 3 Then Exit Function
+    If code = "CHECK_VALVE_F" Or driveMode < 1 Or driveMode > 3 Then Exit Function
     If driveMode = 1 And (dn < 150 Or code = "VALVE_M") Then Exit Function
     catalogRow = ArmRow(code, dn, pn)
     If catalogRow = 0 Then Exit Function
@@ -325,7 +335,7 @@ Public Sub RefreshValvePositionKey(ByVal ws As Worksheet, ByVal r As Long)
     Dim code As String, quiz As String, key As String
     code = CStr(ws.Cells(r, col("Тип")).Value2)
     Select Case code
-        Case "VALVE", "VALVE_M", "GATE_VALVE_FL"
+        Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F"
             quiz = Trim$(CStr(ws.Cells(r, 3).Value2))
             key = ws.Cells(r, col("КлючБазы")).Value2 & "|" & ws.Cells(r, col("ПарамАрм")).Value2 & _
                   "|Управление=" & ValvePositionDrive(ws, r) & "|ОЛ=" & Len(quiz) & ":" & quiz

@@ -285,8 +285,15 @@ WriteValveM tgt, dMain, thk, vKl, vTFrom, vTTo, vKorp, vKlim, vSred, params, sav
 RecognizeAndWrite = True
 ' === КРАН ФЛАНЦЕВЫЙ / ЗАДВИЖКА (многострочные, с комплектом) ===
 ElseIf InStr(1, sFull, "Кран шаровой фланцевый", vbTextCompare) > 0 _
-Or InStr(1, sFull, "Задвижка клиновая фланцевая", vbTextCompare) > 0 Then
-If InStr(1, sFull, "Задвижка", vbTextCompare) > 0 Then armCode = "GATE_VALVE_FL" Else armCode = "VALVE"
+Or InStr(1, sFull, "Задвижка клиновая фланцевая", vbTextCompare) > 0 _
+Or InStr(1, sFull, "Клапан обратный фланцевый", vbTextCompare) = 1 Then
+If InStr(1, sFull, "Клапан обратный фланцевый", vbTextCompare) = 1 Then
+    armCode = "CHECK_VALVE_F"
+ElseIf InStr(1, sFull, "Задвижка", vbTextCompare) > 0 Then
+    armCode = "GATE_VALVE_FL"
+Else
+    armCode = "VALVE"
+End If
 vLines = Split(sFull, vbLf)
 line1 = Replace(Replace(vLines(0), "DN ", "DN"), "PN ", "PN")
 PosDN = InStr(line1, "DN")
@@ -313,8 +320,12 @@ Exit For
 End If
 Next i
 If Len(pnStr) = 0 Then Exit Function
-thk = CDbl(pnStr) * 10
-driveMode = DriveInDescription(vLines)
+If armCode = "CHECK_VALVE_F" Then
+    thk = ToNum(pnStr) * 10
+Else
+    thk = CDbl(pnStr) * 10
+End If
+If armCode <> "CHECK_VALVE_F" Then driveMode = DriveInDescription(vLines)
 vKl = "A": vTFrom = "": vTTo = "": vKorp = "сталь 20": vKlim = "У1": vSred = "": vUpl = "B-B"
 For li = 0 To UBound(vLines)
 If InStr(1, vLines(li), "Класс герметичности", vbTextCompare) > 0 Then
@@ -420,7 +431,7 @@ shFlag & "|" & gFlag
 If driveMode > 0 Then
     If ValveDriveMass(armCode, dMain, thk, driveMode) <= 0 Then Exit Function
 End If
-savedParams = ExistingPoweredParams(tgt, armCode, dMain, thk, driveMode)
+If armCode <> "CHECK_VALVE_F" Then savedParams = ExistingPoweredParams(tgt, armCode, dMain, thk, driveMode)
 If Len(savedParams) > 0 Then
     massEdits = StoredMassEdits(armCode, savedParams)
     parts = Split(savedParams, "|")

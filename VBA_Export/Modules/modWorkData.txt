@@ -67,7 +67,7 @@ Public Function LengthsOfPosition(ByVal r As Long, Optional ByVal includeTest As
             End If
             If sizeMm <= 0 Then Err.Raise vbObjectError + 165, , _
                 "Строка " & r & ": в tBlindsFl нет длины для сохранённой комбинации DN, PN, ряда и поверхности."
-        Case "VALVE", "VALVE_M", "GATE_VALVE_FL"
+        Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F"
             If Not includeTest Then Exit Function
             sizeMm = storedMm
             If sizeMm = 0 Then

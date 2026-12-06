@@ -1503,7 +1503,7 @@ Private Function WeldedType(ByVal t As String, ByVal r As Long) As Boolean
     Select Case c
         Case "ELBOW", "ELBOW_1DN", "TEE", "TRANS", "CAP", "FLANGE"
             WeldedType = True
-        Case "VALVE", "GATE_VALVE_FL"
+        Case "VALVE", "GATE_VALVE_FL", "CHECK_VALVE_F"
             WeldedType = HasCompanionFlanges(r)   ' сварка есть только если в комплекте ответные фланцы
         Case Else
             WeldedType = False                    ' VALVE_M, BLIND_FL, BLIND_INT, SUPPORT* и прочие

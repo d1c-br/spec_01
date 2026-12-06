@@ -48,11 +48,7 @@ Private mFldDoc As Long, mFldHF As Long, mFldShp As Long
 Public Sub ExportSpecToWord()
     Dim n() As String, t() As String, c As Long
     Dim percentInput As String, pct As Double, coeff As Double
-    Dim nameFormat As Long
     If Not PrecheckExportQuantities() Then Exit Sub
-    nameFormat = frmSpecFormat.PickFormat()
-    Unload frmSpecFormat
-    If nameFormat = 0 Then Exit Sub
     ' Запрос запаса в процентах для трубопроводов
     percentInput = InputBox("Введите величину запаса труб в процентах." & vbCrLf & vbCrLf & _
                             "Рекомендуемые значения:" & vbCrLf & vbCrLf & _
@@ -80,7 +76,7 @@ Public Sub ExportSpecToWord()
     coeff = 1 + pct / 100
     
     BuildStampPairs n, t, c
-    RunExport n, t, c, True, coeff, nameFormat = 2
+    RunExport n, t, c, True, coeff, CompactDocumentNames(False)
 End Sub
 
 Public Sub ExportStampOnlyToWord()
@@ -660,7 +656,7 @@ Private Sub SetCell(ByVal tbl As Object, ByVal r As Long, ByVal c As Long, ByVal
     clRng.Text = FormatExportText(s)
 End Sub
 
-Private Function CompactSpecName(ByVal sourceText As String) As String
+Public Function CompactSpecName(ByVal sourceText As String) As String
     sourceText = Replace(Replace(sourceText, vbCrLf, vbLf), vbCr, vbLf)
     CompactSpecName = Replace(sourceText, vbLf, " ")
 End Function
@@ -1056,14 +1052,11 @@ End Sub
 
 Public Sub ExportVtToWord()
     Dim wdApp As Object, wdDoc As Object, ws As Worksheet, signatures As Object
-    Dim namesArr() As String, tagsArr() As String, cnt As Long, formatChoice As Long
+    Dim namesArr() As String, tagsArr() As String, cnt As Long
     Dim templateFile As String, problem As String, cipher As String, outPath As String
     Dim errorText As String, started As Double, wordSettingsChanged As Boolean
 
     If Not PrecheckExportQuantities() Then Exit Sub
-    formatChoice = frmSpecFormat.PickFormat("Формирование ведомости трубопроводов")
-    Unload frmSpecFormat
-    If formatChoice = 0 Then Exit Sub
     started = Timer: mLog = "": mT = started: mStep = "проверка шаблона и шифра"
     On Error GoTo failed
     Set ws = modLayout.ShSv()
@@ -1091,7 +1084,7 @@ Public Sub ExportVtToWord()
     Tick mStep
     mStep = "сбор позиций и построение таблиц"
     PrepareExportText
-    BuildVtBody wdDoc, ws, formatChoice = 2
+    BuildVtBody wdDoc, ws, CompactDocumentNames(True)
     Tick mStep
     mStep = "штамп и подписи"
     BuildStampPairs namesArr, tagsArr, cnt

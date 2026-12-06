@@ -128,7 +128,7 @@ Public Sub FillElementSortKey(ByVal ws As Worksheet, ByVal r As Long, ByRef resu
 
     With result
         Select Case code
-            Case "VALVE", "VALVE_M", "GATE_VALVE_FL"
+            Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F"
                 .NumberKey(1) = -dn
                 .NumberKey(2) = -pn
                 .NumberKey(3) = SortFieldNumber(data, "№ввода")
@@ -264,6 +264,7 @@ Private Function ValveSortPriority(ByVal code As String, ByVal driveMode As Long
         Case "VALVE": ValveSortPriority = Choose(driveMode + 1, 9, 7, 1, 2)
         Case "VALVE_M": ValveSortPriority = Choose(driveMode + 1, 10, 10, 3, 4)
         Case "GATE_VALVE_FL": ValveSortPriority = Choose(driveMode + 1, 11, 8, 5, 6)
+        Case "CHECK_VALVE_F": ValveSortPriority = 12
     End Select
 End Function
 

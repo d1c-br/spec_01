@@ -213,6 +213,11 @@ code = Trim$(code)
 Select Case code
 Case "VALVE": frmValve.ShowFor tgt
 Case "GATE_VALVE_FL": frmValve.ShowFor tgt, "GATE_VALVE_FL"
+Case "CHECK_VALVE_F"
+    Dim checkValveForm As frmValve
+    Set checkValveForm = New frmValve
+    checkValveForm.ShowFor tgt, code
+    Unload checkValveForm
 Case "VALVE_M"
 Dim fVM As Object
 Set fVM = VBA.UserForms.Add("frmValveM")
@@ -1047,7 +1052,9 @@ ReDim lines(0 To 20)
 lines(n) = TypeField(code, 2) & " DN " & NumTxt(dn) & " PN " & PnMpa(CDbl(pn)) & " МПа.": n = n + 1
 Dim driveMode As Long
 driveMode = ValveDriveFromParams(code, params)
-lines(n) = "Тип управления – " & ValveDriveCaption(driveMode) & ".": n = n + 1
+If code <> "CHECK_VALVE_F" Then
+    lines(n) = "Тип управления – " & ValveDriveCaption(driveMode) & ".": n = n + 1
+End If
 If ValveDrivePowered(driveMode) Then
     ValveDes = lines(0) & vbLf & lines(1)
     Exit Function
@@ -1187,6 +1194,13 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
     r = tgt.row
     h = HdrOf(r)
     If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+
+    If code = "CHECK_VALVE_F" Then
+        params = CheckValveParams(params)
+        driveMode = 0
+        blindSurface = ""
+        baseMassOverride = Empty
+    End If
 
     mBase = ValveBaseMass(code, dn, pn)
     hasBase = (mBase > 0)
@@ -1546,7 +1560,7 @@ End Function
 
 Public Function IsValveType(ByVal typeCode As String) As Boolean
     Select Case typeCode
-        Case "VALVE", "VALVE_M", "GATE_VALVE_FL": IsValveType = True
+        Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F": IsValveType = True
     End Select
 End Function
 
@@ -1646,5 +1660,20 @@ Public Sub SelectFittingValue(ByVal fittingCombo As Object, ByVal fittingValue A
     Next i
     fittingCombo.ListIndex = -1
 End Sub
+
+
+
+
+Private Function CheckValveParams(ByVal params As String) As String
+    Dim parts() As String
+    parts = Split(params, "|")
+    ReDim Preserve parts(0 To 17)
+    parts(7) = "0"
+    parts(8) = ""
+    parts(9) = ""
+    parts(10) = "0"
+    parts(11) = ""
+    CheckValveParams = Join(parts, "|")
+End Function
 
 

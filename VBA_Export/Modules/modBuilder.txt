@@ -752,23 +752,75 @@ Public Sub Собрать_frmSpecFormat()
 End Sub
 
 Public Sub Собрать_frmSettings()
-    Dim comp As Object, labelText As Variant, suffix As Variant, i As Long, topEdge As Single
+    Dim comp As Object, settingsTabs As Object, pathsPage As Object, displayPage As Object, previewBox As Object
+    Dim labelText As Variant, suffix As Variant, i As Long, topEdge As Single
     Set comp = GetForm("frmSettings")
     ClearControls comp
-    comp.Properties("Caption").Value = "Настройки Сводной"
-    comp.Properties("Width").Value = 470
-    comp.Properties("Height").Value = 220
+    comp.Properties("Caption").Value = "Настройки проекта"
+    comp.Properties("Width").Value = 486
+    comp.Properties("Height").Value = 365
+    Set settingsTabs = comp.Designer.Controls.Add("Forms.MultiPage.1", "mpSettings", True)
+    settingsTabs.Left = 12: settingsTabs.Top = 12
+    settingsTabs.Width = 450: settingsTabs.Height = 276
+    Set pathsPage = settingsTabs.Pages(0)
+    Set displayPage = settingsTabs.Pages(1)
+    pathsPage.Caption = "Расположение файлов"
+    displayPage.Caption = "Оформление документов"
+
     labelText = Array("Папка справочных баз", "Папка шаблонов документов", "Папка изображений подписей")
     suffix = Array("Bases", "Templates", "Signatures")
     For i = 0 To 2
-        topEdge = 12 + i * 48
-        AddLabel comp, "lbl" & suffix(i), labelText(i), 12, topEdge, 430, 16
-        AddTextIn comp.Designer, "txt" & suffix(i), 12, topEdge + 17, 374, 21
-        AddButton comp, "btnBrowse" & suffix(i), "Обзор…", 394, topEdge + 16, 58, 23
+        topEdge = 18 + i * 58
+        AddLabelIn pathsPage, "lbl" & suffix(i), labelText(i), 14, topEdge, 412, 16
+        AddTextIn pathsPage, "txt" & suffix(i), 14, topEdge + 17, 342, 21
+        AddButtonIn pathsPage, "btnBrowse" & suffix(i), "Обзор…", 364, topEdge + 16, 62, 23
     Next i
-    AddButton comp, "btnSave", "Сохранить", 248, 156, 100, 25
-    AddButton comp, "btnCancel", "Отмена", 352, 156, 100, 25
+
+    AddLabelIn displayPage, "lblNameFormat", "Формат наименований арматуры", 14, 11, 412, 16
+    displayPage.Controls("lblNameFormat").Font.Bold = True
+    AddLabelIn displayPage, "lblFormatSo", "Сводная спецификация", 14, 34, 196, 16
+    AddLabelIn displayPage, "lblFormatVt", "Ведомость трубопроводов", 14, 59, 196, 16
+    AddSettingsSegment displayPage, "btnSoExpanded", "Развёрнутый", 228, 29, 99
+    AddSettingsSegment displayPage, "btnSoCompact", "Компактный", 327, 29, 99
+    AddSettingsSegment displayPage, "btnVtExpanded", "Развёрнутый", 228, 54, 99
+    AddSettingsSegment displayPage, "btnVtCompact", "Компактный", 327, 54, 99
+
+    AddLabelIn displayPage, "lblPreviewHead", "Предварительный просмотр", 14, 87, 292, 16
+    displayPage.Controls("lblPreviewHead").Font.Bold = True
+    AddSettingsSegment displayPage, "btnPreviewSo", "СО", 348, 81, 39
+    AddSettingsSegment displayPage, "btnPreviewVt", "ВТ", 387, 81, 39
+    AddLabelIn displayPage, "lblPreviewMode", "", 14, 106, 412, 16
+    displayPage.Controls("lblPreviewMode").ForeColor = RGB(84, 95, 109)
+    AddTextIn displayPage, "txtNamePreview", 14, 124, 412, 104
+    Set previewBox = displayPage.Controls("txtNamePreview")
+    With previewBox
+        .MultiLine = True
+        .WordWrap = True
+        .Locked = True
+        .BackColor = vbWhite
+        .ForeColor = vbBlack
+        .BorderStyle = 1
+        .SpecialEffect = 0
+        .ScrollBars = 2
+        .Font.name = "Times New Roman"
+        .Font.Size = 10
+    End With
+    AddLabelIn displayPage, "lblPreviewHelp", _
+        "Настройки применяются при последующем формировании документов", 14, 234, 412, 16
+    displayPage.Controls("lblPreviewHelp").ForeColor = RGB(84, 95, 109)
+    AddButton comp, "btnSave", "ОК", 262, 299, 94, 25
+    AddButton comp, "btnCancel", "Отмена", 368, 299, 94, 25
+    comp.Designer.Controls("btnSave").Default = True
     comp.Designer.Controls("btnCancel").Cancel = True
+End Sub
+
+Private Sub AddSettingsSegment(ByVal host As Object, ByVal segmentName As String, ByVal segmentCaption As String, _
+                               ByVal leftEdge As Single, ByVal topEdge As Single, ByVal segmentWidth As Single)
+    Dim segment As Object
+    Set segment = host.Controls.Add("Forms.ToggleButton.1", segmentName, True)
+    segment.Caption = segmentCaption
+    segment.Left = leftEdge: segment.Top = topEdge
+    segment.Width = segmentWidth: segment.Height = 21
 End Sub
 
 Public Sub Собрать_frmExportResult()
@@ -886,4 +938,5 @@ Public Sub Собрать_frmBoss()
     AddButton bossForm, "btnCancel", "Отмена", 436, 112, 94, 25
     bossForm.Designer.Controls("btnCancel").Cancel = True
 End Sub
+
 

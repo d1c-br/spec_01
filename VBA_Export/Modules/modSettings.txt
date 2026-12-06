@@ -39,3 +39,17 @@ Public Sub StoreProjectFolders(ByVal baseFolder As String, ByVal templateFolder 
 End Sub
 
 
+
+
+Public Function CompactDocumentNames(ByVal isVt As Boolean) As Boolean
+    CompactDocumentNames = (CStr(Лист3.Cells(IIf(isVt, 5, 4), 2).Value2) = "2")
+End Function
+
+Public Sub StoreDocumentNameFormats(ByVal compactSo As Boolean, ByVal compactVt As Boolean)
+    Dim formatValues(1 To 2, 1 To 1) As Variant
+    formatValues(1, 1) = IIf(compactSo, 2, 1)
+    formatValues(2, 1) = IIf(compactVt, 2, 1)
+    Лист3.Range("B4:B5").Value2 = formatValues
+End Sub
+
+
