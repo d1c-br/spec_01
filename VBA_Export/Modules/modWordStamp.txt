@@ -4,7 +4,7 @@ COMPONENT: modWordStamp   TYPE: Module
 Option Explicit
 
 Private Const TEMPLATE_SUBFOLDER As String = "Шаблоны_конечных_файлов"
-Private Const TEMPLATE_NAME As String = "Шаблон.С_примечания_координаты.dotx"
+Private Const TEMPLATE_NAME As String = "Шаблон.СО.dotx"
 Private Const TEMPLATE_NAME_FALLBACK As String = ""
 
 #If VBA7 Then
@@ -28,7 +28,7 @@ Type SpecItem
     Ordering As ElementSortKey
 End Type
 
-Private Const VT_TEMPLATE_NAME As String = "Шаблон.ВТ.docx"
+Private Const VT_TEMPLATE_NAME As String = "Шаблон.ВТ.dotx"
 Private Const VT_WORD_NS As String = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 Private Type VtItem
@@ -1087,6 +1087,7 @@ Public Sub ExportVtToWord()
     Tick mStep
     mStep = "открытие шаблона"
     Set wdDoc = NewDocFromTemplate(wdApp, templateFile)
+    If wdDoc.ProtectionType <> -1 Then wdDoc.Unprotect ""
     Tick mStep
     mStep = "сбор позиций и построение таблиц"
     PrepareExportText
@@ -1106,6 +1107,7 @@ Public Sub ExportVtToWord()
     Tick mStep
     mStep = "финальное обновление полей и сохранение"
     UpdateFieldsEverywhere wdDoc
+    wdDoc.Protect 3, True, ""
     WordSpeedOff wdApp
     wordSettingsChanged = False
     SaveDocWithRetry wdDoc, outPath
@@ -1135,7 +1137,7 @@ Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet, Optional B
     Dim tableNode As Object, node As Object, separator As Object, sectionsMade As Long
     Dim firstItemRow As Object
     Dim s As Long, h As Long, i As Long, j As Long, items() As VtItem, itemCount As Long
-    Dim rowNodes As Object, values As Variant, firstFooter As Object
+    Dim rowNodes As Object, values As Variant, firstFooter As Object, vtPermissionId As Long
 
     Set package = CreateObject("MSXML2.DOMDocument.6.0")
     package.async = False
@@ -1147,6 +1149,10 @@ Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet, Optional B
     Set body = package.SelectSingleNode("//w:document/w:body")
     Set model = body.SelectSingleNode("w:tbl")
     If model Is Nothing Then Err.Raise vbObjectError + 122, , "В шаблоне ВТ нет таблицы."
+    For Each node In model.SelectNodes(".//w:permStart | .//w:permEnd")
+        node.ParentNode.RemoveChild node
+    Next node
+    vtPermissionId = 10000
     Set firstItemRow = model.SelectSingleNode("w:tr[6]")
     Set itemRow = model.SelectSingleNode("w:tr[7]")
     If firstItemRow Is Nothing Or itemRow Is Nothing Then
@@ -1189,7 +1195,7 @@ Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet, Optional B
                         body.appendChild separator
                     End If
                     Set tableNode = model.CloneNode(True)
-                    FillVtPassport package, tableNode, ws, s
+                    FillVtPassport package, tableNode, ws, s, vtPermissionId
                     CollectVtItems ws, h, items, itemCount
                     For i = 1 To itemCount
                         If i = 1 Then
@@ -1204,7 +1210,7 @@ Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet, Optional B
                         End With
                         If compactNames Then values(1) = CompactSpecName(CStr(values(1)))
                         For j = 0 To 7
-                            SetVtCell package, rowNodes.item(j), CStr(values(j))
+                            SetVtCell package, rowNodes.item(j), CStr(values(j)), vtPermissionId
                         Next j
                         tableNode.appendChild node
                     Next i
@@ -1282,7 +1288,8 @@ Private Sub VtProperty(ByVal package As Object, ByVal owner As Object, _
     owner.appendChild node
 End Sub
 
-Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal fieldValue As String)
+Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal fieldValue As String, _
+                      ByRef vtPermissionId As Long)
     Dim para As Object, run As Object, runFormatting As Object, node As Object
     Dim lines As Variant, i As Long
     Set para = cellNode.SelectSingleNode("w:p")
@@ -1302,11 +1309,17 @@ Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal f
             run.appendChild node
         Next i
     End If
+    vtPermissionId = vtPermissionId + 1
+    Set node = VtElement(package, "permStart")
+    node.setAttribute "w:id", CStr(vtPermissionId)
+    node.setAttribute "w:edGrp", "everyone"
+    para.appendChild node
     para.appendChild run
+    VtProperty package, para, "permEnd", "id", CStr(vtPermissionId)
 End Sub
 
 Private Sub FillVtPassport(ByVal package As Object, ByVal tableNode As Object, _
-                           ByVal ws As Worksheet, ByVal s As Long)
+                           ByVal ws As Worksheet, ByVal s As Long, ByRef vtPermissionId As Long)
     Dim tags As Variant, values As Variant, cellNode As Object, node As Object
     Dim i As Long, replaced As Long, txt As String, klass As String, groupCode As String
     klass = ReadColStr(ws, s + 1, SVC_FIRST)
@@ -1329,7 +1342,7 @@ Private Sub FillVtPassport(ByVal package As Object, ByVal tableNode As Object, _
         Next node
         For i = 0 To UBound(tags)
             If txt = "[ВТ_" & tags(i) & "]" Then
-                SetVtCell package, cellNode, CStr(values(i))
+                SetVtCell package, cellNode, CStr(values(i)), vtPermissionId
                 replaced = replaced + 1
                 Exit For
             End If

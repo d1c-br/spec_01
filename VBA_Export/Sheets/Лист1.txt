@@ -25,7 +25,7 @@ Private Function HdrFast(ByRef aMark As Variant, ByVal r As Long) As Long
         If m = "HDR" Then
             If r > i Then HdrFast = i
             Exit Function
-        ElseIf m = "SEC" Then
+        ElseIf m = "SEC" Or m = "GAP" Then
             Exit Function
         End If
     Next i
@@ -89,10 +89,14 @@ Private Sub Worksheet_Change(ByVal target As Range)
     Dim cell As Range, r As Long, h As Long, s As Long
     Dim cB As Long, cQ As Long, cU As Long, cm As Long, cN As Long
     Dim blk As Object, dupBlk As Object, tempChangedRows As Object, k As Variant
-    Dim rng As Range, aMark As Variant, lastR As Long, oldHeight As Double
+    Dim rng As Range, aMark As Variant, lastR As Long
+    Dim formatCells As Range, changedArea As Range, firstPosition As Long, lastPosition As Long
+    Dim firstChanged As Long, lastChanged As Long
+    Dim formatFlags() As Boolean, previousDeferral As Boolean, lastServiceColumn As Long
 
     If mChanging Then Exit Sub
     If FirstHdr() = 0 Then Exit Sub
+    previousDeferral = DeferPositionFormat
     On Error GoTo fin
 
     lastR = LastUsedRow()
@@ -110,6 +114,25 @@ Private Sub Worksheet_Change(ByVal target As Range)
         MsgBox "Для демонтируемого участка доступны только изоляция и высота.", vbInformation
         GoTo fin
     End If
+
+    lastServiceColumn = SVC_FIRST + UBound(SvcNames())
+    Set rng = Intersect(rng, Me.Range(Me.Cells(1, 1), Me.Cells(lastR + 1, lastServiceColumn)))
+    If rng Is Nothing Then Exit Sub
+    ReDim formatFlags(1 To lastR + 1)
+    Set formatCells = Intersect(rng, Union(Me.Columns("A:J"), _
+                  Me.Range(Me.Columns(SVC_FIRST), Me.Columns(lastServiceColumn))))
+    If Not formatCells Is Nothing Then
+        firstChanged = lastR + 1
+        For Each changedArea In formatCells.Areas
+            If changedArea.row < firstChanged Then firstChanged = changedArea.row
+            If changedArea.row + changedArea.Rows.Count - 1 > lastChanged Then _
+                lastChanged = changedArea.row + changedArea.Rows.Count - 1
+            For r = changedArea.row To changedArea.row + changedArea.Rows.Count - 1
+                formatFlags(r) = True
+            Next r
+        Next changedArea
+    End If
+    DeferPositionFormat = True
 
     cB = col("Наименование")
     cQ = ColNoSafe("Опросной лист")
@@ -143,12 +166,20 @@ Private Sub Worksheet_Change(ByVal target As Range)
             End If
         End If
 
+        If cell.Column >= 5 And cell.Column <= 7 Then
+            s = SecOfRow(cell.row)
+            If s > 0 And cell.row = s + 3 And VarType(cell.Value2) = vbEmpty Then SetTestFormulas s
+        End If
+
         ' колонка I: состояние среды / ввод класса ГОСТ / ввод класса ТР ТС
         If cell.Column = 9 Then
             s = SecOfRow(cell.row)
             If s > 0 Then
                 Select Case cell.row
-                    Case s: modCategory.RecalcCategories s
+                    Case s
+                        If SectionIsVacuum(s) <> (CStr(Cells(s + 2, 3).Value2) = "Рабочее разрежение, МПа:") Then _
+                            SetTestFormulas s, True
+                        modCategory.RecalcCategories s
                     Case s + 1: modCategory.SetClassGOST s, CStr(cell.Value)
                     Case s + 2: modCategory.SetClassTRTS s, CStr(cell.Value)
                 End Select
@@ -196,17 +227,6 @@ Private Sub Worksheet_Change(ByVal target As Range)
                 If Not blk.exists(CStr(h)) Then blk.Add CStr(h), h
             End If
 
-        ' графа срока службы: перенос текста, в том числе после вставки из буфера
-        ElseIf cell.Column = COL_SERVICE_LIFE Then
-            h = HdrFast(aMark, cell.row)
-            If h > 0 And VarType(Cells(cell.row, MARKCOL).Value2) = vbEmpty Then
-                cell.NumberFormat = "@"
-                cell.WrapText = True
-                oldHeight = cell.RowHeight
-                cell.EntireRow.AutoFit
-                If cell.RowHeight < oldHeight Then cell.RowHeight = oldHeight
-            End If
-
         ' остальные поля ключа + отметка монтажа: только подсветка
         ElseIf cell.Column = cQ Or cell.Column = cU Or _
                cell.Column = cm Or cell.Column = cN Or _
@@ -235,7 +255,23 @@ Private Sub Worksheet_Change(ByVal target As Range)
         If Not blk.exists(k) Then ПодсветитьДублиУчастка CLng(dupBlk(k)), True
     Next k
 
+    DeferPositionFormat = previousDeferral
+    If Not formatCells Is Nothing Then
+        For r = firstChanged To lastChanged
+            If formatFlags(r) Then formatFlags(r) = (HdrFast(aMark, r) > 0)
+            If formatFlags(r) Then
+                If firstPosition = 0 Then firstPosition = r
+                lastPosition = r
+            ElseIf firstPosition > 0 Then
+                FormatPositionRows firstPosition, lastPosition
+                firstPosition = 0
+            End If
+        Next r
+        If firstPosition > 0 Then FormatPositionRows firstPosition, lastPosition
+    End If
+
 fin:
+    DeferPositionFormat = previousDeferral
     mChanging = False
     If Err.Number <> 0 Then
         If Err.Number <> vbObjectError + 20 And Err.Number <> vbObjectError + 21 Then

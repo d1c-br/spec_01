@@ -444,7 +444,7 @@ Public Sub SaveLocalNonstandard(ByVal r As Long, ByVal itemName As String, ByVal
             ApplyRegisteredType ws, tempIdentity, classifiedCode
         End If
     End If
-    ПеренумероватьБлок h
+    ПеренумероватьБлок h, r
 done:
     Application.EnableEvents = priorEvents
     Exit Sub

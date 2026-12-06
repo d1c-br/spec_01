@@ -318,13 +318,13 @@ ws.Cells(r, col("Масса 1 ед")).Value = "нет в базе"
 ws.Cells(r, col("Статус")).Value = "НЕТ В БАЗЕ"
 End If
 If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
-ПеренумероватьБлок h
+ПеренумероватьБлок h, r
 fin:
 Application.EnableEvents = ev
 If Err.Number <> 0 Then
 On Error Resume Next
 ShSv().Cells(r, col("Статус")).Value = "ОШИБКА"
-ПеренумероватьБлок h
+ПеренумероватьБлок h, r
 On Error GoTo 0
 MsgBox "Ошибка записи: " & Err.Description, vbExclamation
 End If
@@ -381,13 +381,13 @@ End If
 If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
 ws.Cells(r, col("№ввода")).Value = NextInputNo()
 End If
-ПеренумероватьБлок h
+ПеренумероватьБлок h, r
 fin:
 Application.EnableEvents = ev
 If Err.Number <> 0 Then
 On Error Resume Next
 ShSv().Cells(r, col("Статус")).Value = "ОШИБКА"
-ПеренумероватьБлок h
+ПеренумероватьБлок h, r
 On Error GoTo 0
 MsgBox "Ошибка записи: " & Err.Description, vbExclamation
 End If
@@ -475,7 +475,7 @@ Public Sub WriteTee(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
     
-    ПеренумероватьБлок h
+    ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
     If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
@@ -595,7 +595,7 @@ Public Sub WriteTrans(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, 
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
     
-    ПеренумероватьБлок h
+    ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
     If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
@@ -685,7 +685,7 @@ Public Sub WriteFlange(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
     
-    ПеренумероватьБлок h
+    ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
     If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
@@ -775,13 +775,13 @@ End If
 If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
 ws.Cells(r, col("№ввода")).Value = NextInputNo()
 End If
-ПеренумероватьБлок h
+ПеренумероватьБлок h, r
 fin:
 Application.EnableEvents = ev
 If Err.Number <> 0 Then
 On Error Resume Next
 ShSv().Cells(r, col("Статус")).Value = "ОШИБКА"
-ПеренумероватьБлок h
+ПеренумероватьБлок h, r
 On Error GoTo 0
 MsgBox "Ошибка записи: " & Err.Description, vbExclamation
 End If
@@ -876,7 +876,7 @@ Public Sub WriteCap(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
     ws.Cells(r, col("Статус")).Value = "ОК"
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
     
-    ПеренумероватьБлок h
+    ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
     If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
@@ -944,7 +944,7 @@ Public Sub WriteBlindFl(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doub
     ws.Cells(r, col("Статус")).Value = "ОК"
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
     
-    ПеренумероватьБлок h
+    ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
     If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
@@ -1010,7 +1010,7 @@ Public Sub WriteBlindInt(ByVal tgt As Range, ByVal typ As Long, ByVal dn As Doub
     ws.Cells(r, col("Статус")).Value = "ОК"
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
     
-    ПеренумероватьБлок h
+    ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
     If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
@@ -1221,7 +1221,6 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
         .Value = ValveDes(code, dn, pn, kl, tFrom, tTo, korp, klim, sred, upl, paramsFull)
         .WrapText = True
     End With
-    ws.Cells(r, col("Наименование")).EntireRow.AutoFit
     ws.Cells(r, col("Ед.изм.")).Value = TypeField(code, 6)
     ws.Cells(r, col("Тип")).Value = code
     ws.Cells(r, col("DN")).Value = dn
@@ -1260,7 +1259,7 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
     
     On Error Resume Next
-    ПеренумероватьБлок h
+    ПеренумероватьБлок h, r
     On Error GoTo fin
 fin:
     Application.EnableEvents = ev
@@ -1312,7 +1311,6 @@ Public Sub WriteValveM(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
         .Value = ValveMDes(dn, pn, kl, tFrom, tTo, korp, klim, sred, paramsFull)
         .WrapText = True
     End With
-    ws.Cells(r, col("Наименование")).EntireRow.AutoFit
     ws.Cells(r, col("Ед.изм.")).Value = TypeField("VALVE_M", 6)
     ws.Cells(r, col("Тип")).Value = "VALVE_M"
     ws.Cells(r, col("DN")).Value = dn
@@ -1341,7 +1339,7 @@ Public Sub WriteValveM(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
     If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
     
     On Error Resume Next
-    ПеренумероватьБлок h
+    ПеренумероватьБлок h, r
     On Error GoTo fin
 fin:
     Application.EnableEvents = ev
@@ -1628,7 +1626,7 @@ Public Function WriteBoss(ByVal tgt As Range, ByVal bossExec As String, ByVal bo
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
     ws.Cells(r, col("Статус")).Value2 = "ОК"
     If VarType(ws.Cells(r, col("№ввода")).Value2) = vbEmpty Then ws.Cells(r, col("№ввода")).Value2 = NextInputNo()
-    If Not preserveName Then ПеренумероватьБлок h
+    If Not preserveName Then ПеренумероватьБлок h, r
     WriteBoss = True
 done:
     Application.EnableEvents = ev
