@@ -6,8 +6,10 @@ Option Explicit
 Private Sub Workbook_Open()
     On Error Resume Next
     modStampSync.CacheStampCodes
+    modLayout.UpdateValveNameTypography
     modLayout.ОбновитьГрафуСрокаСлужбы
     modLayout.ОбновитьПоляПаспортов
+    StoreRegisteredIdentities
     ЗагрузитьБазы
     modMenu.СоздатьКонтекстноеМеню
 End Sub

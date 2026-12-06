@@ -21,6 +21,17 @@ Public Sub SyncStampEdit(ByVal changedSheet As Worksheet, ByVal edited As Range)
     eventsBefore = Application.EnableEvents
     On Error GoTo failed
     Application.EnableEvents = False
+    If changedSheet Is Лист6 Then
+        Set sourceCell = changedSheet.Range("L2")
+        If Not Intersect(edited, sourceCell.MergeArea) Is Nothing Then
+            If StampNotesLineCount(CStr(sourceCell.Value2)) > 16 Then
+                Application.Undo
+                MsgBox "В примечаниях к СО допустимо не более 16 строк.", vbExclamation
+                GoTo restore
+            End If
+        End If
+    End If
+
     For Each fieldRef In Array("G3", "G6", "H7", "H9")
         Set sourceCell = changedSheet.Range(CStr(fieldRef))
         If Not Intersect(edited, sourceCell.MergeArea) Is Nothing Then
@@ -114,5 +125,12 @@ Private Sub SplitStampCode(ByVal stampCode As String, ByRef commonCode As String
         ending = Mid$(stampCode, dotAt)
     End If
 End Sub
+
+
+
+Private Function StampNotesLineCount(ByVal notesText As String) As Long
+    notesText = Replace(Replace(notesText, vbCrLf, vbLf), vbCr, vbLf)
+    StampNotesLineCount = Len(notesText) - Len(Replace(notesText, vbLf, "")) + 1
+End Function
 
 

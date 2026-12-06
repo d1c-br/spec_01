@@ -16,6 +16,9 @@ Public Sub СобратьВсеФормы()
 Собрать_frmValveM
 Собрать_frmSpecFormat
 Собрать_frmSettings
+Собрать_frmExportResult
+Собрать_frmNonstandard
+Собрать_frmBoss
 Собрать_frmPipe
 Собрать_frmTypePick
 Собрать_frmSupportVP
@@ -162,6 +165,7 @@ Public Sub Собрать_frmTee()
     AddCombo comp, "cboD1", 196, 38, 54, 20
     AddLabel comp, "lblX2", "х", 252, 42, 10, 16
     AddLabel comp, "lblT1", "", 264, 38, 40, 20, 1
+    AddCombo comp, "cboT1", 264, 38, 40, 20
     AddLabel comp, "lblDash2", "-", 306, 42, 8, 16
     AddCombo comp, "cboSteel", 316, 38, 72, 20
     AddLabel comp, "lblGost", "", 394, 42, 140, 16
@@ -278,6 +282,7 @@ Public Sub Собрать_frmTrans()
     AddCombo comp, "cboD1", 196, 38, 54, 20
     AddLabel comp, "lblX2", "х", 252, 42, 10, 16
     AddLabel comp, "lblT1", "", 264, 38, 40, 20, 1
+    AddCombo comp, "cboT1", 264, 38, 40, 20
     AddLabel comp, "lblDash2", "-", 306, 42, 8, 16
     AddCombo comp, "cboSteel", 316, 38, 72, 20
     AddLabel comp, "lblGost", "", 394, 42, 140, 16
@@ -766,6 +771,50 @@ Public Sub Собрать_frmSettings()
     comp.Designer.Controls("btnCancel").Cancel = True
 End Sub
 
+Public Sub Собрать_frmExportResult()
+    Dim comp As Object, reportText As Object
+    Set comp = GetForm("frmExportResult")
+    ClearControls comp
+    comp.Properties("Caption").Value = "Результат выпуска документа"
+    comp.Properties("Width").Value = 620
+    comp.Properties("Height").Value = 420
+    AddTextIn comp.Designer, "txtReport", 12, 12, 590, 342
+    Set reportText = comp.Designer.Controls("txtReport")
+    reportText.MultiLine = True
+    reportText.ScrollBars = 2
+    reportText.Locked = True
+    AddButton comp, "btnCopy", "Копировать", 390, 365, 100, 25
+    AddButton comp, "btnClose", "Закрыть", 500, 365, 100, 25
+    AddButton comp, "btnProceed", "Да", 440, 365, 75, 25
+    comp.Designer.Controls("btnProceed").Visible = False
+    comp.Designer.Controls("btnClose").Cancel = True
+End Sub
+
+Public Sub Собрать_frmNonstandard()
+    Dim comp As Object, cbo As Object
+    Set comp = GetForm("frmNonstandard")
+    ClearControls comp
+    comp.Properties("Caption").Value = "Нестандартный элемент"
+    comp.Properties("Width").Value = 510
+    comp.Properties("Height").Value = 285
+    AddLabel comp, "lblName", "Наименование", 12, 12, 460, 16
+    AddTextIn comp.Designer, "txtName", 12, 30, 470, 68
+    comp.Designer.Controls("txtName").MultiLine = True
+    comp.Designer.Controls("txtName").EnterKeyBehavior = True
+    AddLabel comp, "lblUnit", "Единица измерения", 12, 108, 175, 16
+    AddTextIn comp.Designer, "txtUnit", 12, 126, 160, 20
+    AddLabel comp, "lblMass", "Масса единицы, кг", 200, 108, 175, 16
+    AddTextIn comp.Designer, "txtMass", 200, 126, 160, 20
+    AddLabel comp, "lblKind", "Тип элемента", 12, 154, 460, 16
+    AddCombo comp, "cboKind", 12, 174, 470, 22
+    Set cbo = comp.Designer.Controls("cboKind")
+    cbo.ColumnCount = 2
+    cbo.ColumnWidths = "470 pt;0 pt"
+    AddButton comp, "btnSave", "Сохранить", 270, 218, 100, 25
+    AddButton comp, "btnCancel", "Отмена", 382, 218, 100, 25
+    comp.Designer.Controls("btnCancel").Cancel = True
+End Sub
+
 Public Sub Собрать_frmElbow()
 Dim comp As Object
 Set comp = GetForm("frmElbow")
@@ -809,5 +858,32 @@ Set b = comp.Designer.Controls.Add("Forms.CommandButton.1", "btnOK", True)
 b.Left = 200: b.Top = 246: b.Width = 80: b.Height = 22: b.Caption = "Экспорт"
 Set b = comp.Designer.Controls.Add("Forms.CommandButton.1", "btnCancel", True)
 b.Left = 286: b.Top = 246: b.Width = 80: b.Height = 22: b.Caption = "Отмена"
+End Sub
+
+
+Public Sub Собрать_frmBoss()
+    Dim bossForm As Object
+    Set bossForm = GetForm("frmBoss")
+    ClearControls bossForm
+    bossForm.Properties("Caption").Value = "Бобышка по ОСТ 26.260.460-99"
+    bossForm.Properties("Width").Value = 548
+    bossForm.Properties("Height").Value = 181
+    AddLabel bossForm, "lblExec", "Исполнение", 84, 12, 72, 15
+    AddLabel bossForm, "lblThread", "Резьба", 170, 12, 84, 15
+    AddLabel bossForm, "lblLength", "Длина", 268, 12, 60, 15
+    AddLabel bossForm, "lblSteel", "Сталь", 342, 12, 72, 15
+    AddLabel bossForm, "lblPrefix", "Бобышка 1-", 12, 34, 72, 15
+    AddCombo bossForm, "cboExec", 84, 30, 72, 20
+    AddLabel bossForm, "lblDash1", "-", 160, 34, 10, 15
+    AddCombo bossForm, "cboThread", 170, 30, 84, 20
+    AddLabel bossForm, "lblDash2", "-", 258, 34, 10, 15
+    AddCombo bossForm, "cboLength", 268, 30, 60, 20
+    AddLabel bossForm, "lblDash3", "-", 332, 34, 10, 15
+    AddCombo bossForm, "cboSteel", 342, 30, 72, 20
+    AddLabel bossForm, "lblSuffix", "ОСТ 26.260.460-99", 422, 34, 110, 15
+    AddLabel bossForm, "lblPreview", "", 12, 64, 520, 20
+    AddButton bossForm, "btnSave", "Сохранить", 330, 112, 94, 25
+    AddButton bossForm, "btnCancel", "Отмена", 436, 112, 94, 25
+    bossForm.Designer.Controls("btnCancel").Cancel = True
 End Sub
 

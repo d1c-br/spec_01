@@ -199,6 +199,7 @@ End Function
 
 ' ================== СБРОС / ЗАГРУЗКА ==================
 Public Sub СброситьКэшБаз()
+СброситьКэшВремБазы
 Set mData = Nothing
 Set mRows = Nothing
 Set mCols = Nothing
@@ -227,6 +228,7 @@ Public Sub ЗагрузитьБазы()
     On Error GoTo fin
     Application.EnableEvents = False
     СброситьКэшБаз
+    ЗагрузитьКэшВремБазы
     msg = "Папка баз: " & basePath() & vbCrLf & vbCrLf
 
     sn = Array("tTypes", "tD", "tGroups", "tSteels")

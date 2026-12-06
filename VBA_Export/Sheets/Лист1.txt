@@ -74,7 +74,9 @@ Private Sub Worksheet_BeforeDoubleClick(ByVal target As Range, Cancel As Boolean
     If h = 0 Then Exit Sub
     Cancel = True
     k = CStr(Cells(target.row, col("Тип")).Value)
-    If Len(k) = 0 Then
+    If Len(LocalNonstandardType(Me, target.row)) > 0 Then
+        frmNonstandard.ShowFor target.row, False
+    ElseIf Len(k) = 0 Then
         PickAndOpen target.Cells(1, 1)
     Else
         OpenByType k, target.Cells(1, 1)
@@ -86,7 +88,7 @@ End Sub
 Private Sub Worksheet_Change(ByVal target As Range)
     Dim cell As Range, r As Long, h As Long, s As Long
     Dim cB As Long, cQ As Long, cU As Long, cm As Long, cN As Long
-    Dim blk As Object, dupBlk As Object, k As Variant
+    Dim blk As Object, dupBlk As Object, tempChangedRows As Object, k As Variant
     Dim rng As Range, aMark As Variant, lastR As Long, oldHeight As Double
 
     If mChanging Then Exit Sub
@@ -118,6 +120,7 @@ Private Sub Worksheet_Change(ByVal target As Range)
 
     Set blk = CreateObject("Scripting.Dictionary")
     Set dupBlk = CreateObject("Scripting.Dictionary")
+    Set tempChangedRows = CreateObject("Scripting.Dictionary")
     mChanging = True
 
     For Each cell In rng.Cells
@@ -186,7 +189,8 @@ Private Sub Worksheet_Change(ByVal target As Range)
                 Else
                     Cells(r, col("№ввода")).ClearContents
                     If Not RecognizeAndWrite(Cells(r, cB), CStr(cell.Value)) Then
-                        ClearTechParams r
+                        If Not KeepRegisteredIdentity(Me, r) Then ClearTechParams r
+                        tempChangedRows(CStr(r)) = r
                     End If
                 End If
                 If Not blk.exists(CStr(h)) Then blk.Add CStr(h), h
@@ -210,11 +214,16 @@ Private Sub Worksheet_Change(ByVal target As Range)
             h = HdrFast(aMark, cell.row)
             If h > 0 Then
                 If cell.Column = cQ Then RefreshValvePositionKey Me, cell.row
+                If cell.Column = cU Or cell.Column = cm Then tempChangedRows(CStr(cell.row)) = cell.row
                 If Not dupBlk.exists(CStr(h)) Then dupBlk.Add CStr(h), h
             End If
         End If
 
     Next cell
+
+    For Each k In tempChangedRows.keys
+        RecognizeLocalNonstandard Me, CLng(tempChangedRows(k)), True
+    Next k
 
     ' наименование: перенумерация (внутри уже есть подсветка)
     For Each k In blk.keys

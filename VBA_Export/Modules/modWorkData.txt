@@ -22,7 +22,9 @@ Public Function LengthsOfPosition(ByVal r As Long, Optional ByVal includeTest As
     If Len(Trim$(CStr(ws.Cells(r, col("Наименование")).Value2))) = 0 Then Exit Function
     code = UCase$(Trim$(CStr(ws.Cells(r, col("Тип")).Value2)))
     If modSort.IsOutsideBase(code, CStr(ws.Cells(r, col("Статус")).Value2)) Then Exit Function
-    quantity = PositiveNumber(ws.Cells(r, col("Кол-во")).Value2)
+    If Len(LocalNonstandardType(ws, r)) > 0 Then Exit Function
+    quantity = PositiveCellValue(ws.Cells(r, col("Кол-во")).Value2)
+    If quantity <= 0 Then Exit Function
     storedMm = PositiveNumber(ws.Cells(r, col("Длина")).Value2)
     dn = PositiveNumber(ws.Cells(r, col("DN")).Value2)
     pn = PositiveNumber(ws.Cells(r, col("PN")).Value2)
@@ -36,8 +38,7 @@ Public Function LengthsOfPosition(ByVal r As Long, Optional ByVal includeTest As
             sizeMm = ElbowLengthMm(ws, r, code, dn)
             appliesToWork = True
         Case "TEE"
-            UseBase code
-            dimRow = CatalogKeyRow(CStr(ws.Cells(r, col("КлючБазы")).Value2), 10)
+            dimRow = TeePositionRow(ws, r)
             If dimRow > 0 Then sizeMm = 2# * PositiveNumber(BVal(dimRow, 6))
             appliesToWork = True
         Case "TRANS", "CAP"

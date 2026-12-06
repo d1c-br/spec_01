@@ -39,13 +39,13 @@ Public Sub CollectAKZAreas(ByRef coatingAreas As AKZAreas, ByRef missingRows As 
                 e = BlockEnd(h)
                 ins = LCase$(Trim$(CStr(ws.Cells(s + 3, 2).Value2)))
                 insulated = (Len(ins) > 0 And InStr(ins, "без изоляции") = 0)
-                underground = (StrComp(Trim$(CStr(ws.Cells(s + 3, 8).Value2)), "Подземная", vbTextCompare) = 0)
                 gas = IsGasFlow(CStr(ws.Cells(s, 2).Value2))
                 For r = h + 1 To e
                     missing = False
                     area = PaintAreaOfRow(r, missing)
                     If missing Then missingRows = missingRows + 1
                     If area > 0 Then
+                        underground = (StrComp(Trim$(CStr(ws.Cells(r, COL_HEIGHT).Value2)), "Подземная", vbTextCompare) = 0)
                         materialCode = UCase$(Trim$(CStr(ws.Cells(r, typeCol).Value2)))
                         If IsAKZCasing(materialCode, CStr(ws.Cells(r, noteCol).Value2), casingWord) Then
                             coatingAreas.Casing = coatingAreas.Casing + area

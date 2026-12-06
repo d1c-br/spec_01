@@ -1051,8 +1051,7 @@ If Len(nm) = 0 Then Exit Function
 typ = Trim$(CStr(ws.Cells(r, col("Тип")).Value))
 stt = UCase$(Trim$(CStr(ws.Cells(r, col("Статус")).Value)))
 If Not modSort.IsOutsideBase(typ, stt) Then Exit Function
-un = Trim$(CStr(ws.Cells(r, col("Ед.изм.")).Value))
-If modTemp.TempContains(nm, un) Then
+If stt = "НЕСТАНДАРТ ОТПРАВЛЕН" Then
 СостояниеВнеБазы = "SENT"
 Else
 СостояниеВнеБазы = "NEW"
@@ -1127,11 +1126,10 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
             ' Ключ подсветки включает отметку монтажа: одинаковые позиции
             ' на разной высоте дублями в Сводной не считаются.
             ' На экспорт это не влияет: там свой ключ без отметки.
-            k = DupKeyExport(nm, qz, CStr(aUnit(i, 1)), _
+            k = DupKeyExport(ValveTypography(nm, CStr(aType(i, 1))), qz, CStr(aUnit(i, 1)), _
                              CStr(aMass(i, 1)), CStr(aNote(i, 1))) & _
                 Chr$(2) & hVal
             quizMissing(i) = ValveDrivePowered(ValvePositionDrive(ws, h + i)) And Len(Trim$(qz)) = 0
-            If quizMissing(i) Then k = k & Chr$(2) & CStr(h + i)
             kArr(i) = k
             If cnt.exists(k) Then
                 cnt(k) = cnt(k) + 1
@@ -1152,7 +1150,7 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
         For i = 1 To n
             If outb(i) Then
                 nm = Trim$(CStr(aName(i, 1)))
-                sent(i) = modTemp.TempContains(nm, Trim$(CStr(aUnit(i, 1))))
+                sent(i) = (CStr(aStat(i, 1)) = "НЕСТАНДАРТ ОТПРАВЛЕН")
                 nOut = nOut + 1
             End If
         Next i
@@ -1538,4 +1536,28 @@ Private Function PaintDataMissing(ByVal r As Long, ByVal typ As String) As Boole
         If Not (IsNumeric(v) And Not isEmpty(v)) Then PaintDataMissing = True: Exit Function
     End If
 End Function
+
+
+Public Sub UpdateValveNameTypography()
+    Dim ws As Worksheet, r As Long, nameCol As Long, typeCol As Long, previous As String, revised As String
+    Dim priorEvents As Boolean
+    Set ws = ShSv()
+    nameCol = col("Наименование"): typeCol = col("Тип")
+    priorEvents = Application.EnableEvents
+    On Error GoTo finish
+    Application.EnableEvents = False
+    For r = 1 To LastUsedRow()
+        If IsValveType(CStr(ws.Cells(r, typeCol).Value2)) Then
+            With ws.Cells(r, nameCol)
+                If Not .HasFormula Then
+                    previous = CStr(.Value2)
+                    revised = ValveTypography(previous, CStr(ws.Cells(r, typeCol).Value2))
+                    If revised <> previous Then .Value2 = revised
+                End If
+            End With
+        End If
+    Next r
+finish:
+    Application.EnableEvents = priorEvents
+End Sub
 

@@ -26,7 +26,7 @@ Public Function IsGasFlow(ByVal flow As String) As Boolean
     Next i
 End Function
 
-Private Function PaintableCode(ByVal code As String) As Boolean
+Public Function PaintableCode(ByVal code As String) As Boolean
 Dim c As String
 c = UCase$(Trim$(code))
 If Left$(c, 4) = "PIPE" Then PaintableCode = True: Exit Function
@@ -73,19 +73,14 @@ End Function
 
 ' Длина магистрали тройника = 2*F из базы tTees, в метрах
 Private Function TeeMainLenM(ByVal r As Long, ByRef missing As Boolean) As Double
-    Dim key As String, rr As Long, f As Double
-    key = Trim$(CStr(ShSv().Cells(r, col("КлючБазы")).Value))
-    If Len(key) = 0 Then missing = True: Exit Function
-    UseBase "TEE"
-    For rr = 1 To BRows()
-        If CStr(BVal(rr, 10)) = key Then          ' колонка 10 = Ключ
-            If IsNumeric(BVal(rr, 6)) Then         ' колонка 6 = F
-                f = CDbl(BVal(rr, 6))
-                If f > 0 Then TeeMainLenM = 2# * f / 1000#: Exit Function
-            End If
-            missing = True: Exit Function
+    Dim rr As Long, f As Double
+    rr = TeePositionRow(ShSv(), r)
+    If rr > 0 Then
+        If IsNumeric(BVal(rr, 6)) Then
+            f = CDbl(BVal(rr, 6))
+            If f > 0 Then TeeMainLenM = 2# * f / 1000#: Exit Function
         End If
-    Next rr
+    End If
     missing = True
 End Function
 
@@ -105,9 +100,8 @@ Public Function PaintAreaOfRow(ByVal r As Long, ByRef missing As Boolean) As Dou
     Dim dM As Double, dnM As Double, L As Double, q As Double, ang As Double
     Set ws = ShSv()
     code = UCase$(Trim$(CStr(ws.Cells(r, col("Тип")).Value)))
-    If Not PaintableCode(code) Then Exit Function
-    q = 0
-    If IsNumeric(ws.Cells(r, col("Кол-во")).Value) Then q = CDbl(ws.Cells(r, col("Кол-во")).Value)
+    If Not PaintableCode(code) Or Len(LocalNonstandardType(ws, r)) > 0 Then Exit Function
+    q = PositiveCellValue(ws.Cells(r, col("Кол-во")).Value2)
     If q <= 0 Then Exit Function
     dM = OuterD(r) / 1000#
     If dM <= 0 Then Exit Function

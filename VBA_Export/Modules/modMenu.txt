@@ -263,55 +263,14 @@ modLayout.СортироватьВсеУчастки
 End Sub
 
 Public Sub MenuTempAdd()
-Dim ws As Worksheet, r As Long, h As Long, s As Long, cB As Long
-Dim nm As String, un As String, massV As Variant
-Dim miss As String, sec As String, newNm As String
-Set ws = modLayout.ShSv()
-r = ActiveCell.row
-h = modLayout.HdrOf(r)
-If h = 0 Then MsgBox "Курсор не на строке позиции.", vbExclamation: Exit Sub
-If Len(modLayout.СостояниеВнеБазы(r)) = 0 Then
-MsgBox "Эта позиция уже в базе — добавление во временную базу не требуется.", vbInformation
-Exit Sub
-End If
-cB = modLayout.col("Наименование")
-nm = Trim$(CStr(ws.Cells(r, cB).Value))
-un = Trim$(CStr(ws.Cells(r, modLayout.col("Ед.изм.")).Value))
-massV = ws.Cells(r, modLayout.col("Масса 1 ед")).Value
-If Len(nm) = 0 Then miss = miss & vbCrLf & "  - Наименование"
-If isEmpty(massV) Or Not IsNumeric(massV) Then
-miss = miss & vbCrLf & "  - Масса 1 ед (числом)"
-ElseIf CDbl(massV) <= 0 Then
-miss = miss & vbCrLf & "  - Масса 1 ед (больше нуля)"
-End If
-If Len(un) = 0 Then miss = miss & vbCrLf & "  - Ед.изм."
-If Len(miss) > 0 Then
-MsgBox "Заполните ячейки:" & miss, vbExclamation, "Не хватает данных"
-Exit Sub
-End If
-If modTemp.TempContains(nm, un) Then
-MsgBox "Это наименование уже есть во временной базе.", vbInformation
-modLayout.ПодсветитьДублиУчастка h
-Exit Sub
-End If
-newNm = InputBox("Проверьте наименование перед занесением во временную базу." & vbCrLf & _
-"При необходимости исправьте текст и нажмите ОК.", "Проверка наименования", nm)
-If StrPtr(newNm) = 0 Then Exit Sub
-If Len(Trim$(newNm)) = 0 Then Exit Sub
-If Trim$(newNm) <> nm Then
-ws.Cells(r, cB).Value = Trim$(newNm)
-MsgBox "Наименование исправлено. Во временную базу не добавляем." & vbCrLf & vbCrLf & _
-"Если это стандартный элемент — выберите его через форму (двойной клик по ячейке).", vbInformation
-Exit Sub
-End If
-s = modLayout.SecOfHdr(h)
-If s > 0 Then
-sec = Trim$(CStr(ws.Cells(s, 1).Value)) & " / " & Trim$(CStr(ws.Cells(s, 2).Value))
-End If
-If modTemp.ДобавитьВоВременнуюБазу(nm, CDbl(massV), un, sec) Then
-modLayout.ПодсветитьДублиУчастка h
-MsgBox "Добавлено во временную базу:" & vbCrLf & modTemp.TempFilePath(), vbInformation
-End If
+    Dim r As Long
+    r = ActiveCell.row
+    If HdrOf(r) = 0 Then MsgBox "Курсор не на строке позиции.", vbExclamation: Exit Sub
+    If Len(СостояниеВнеБазы(r)) = 0 Then
+        MsgBox "Эта позиция уже в базе.", vbInformation
+        Exit Sub
+    End If
+    frmNonstandard.ShowFor r, True
 End Sub
 
 

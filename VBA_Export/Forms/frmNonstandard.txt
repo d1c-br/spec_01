@@ -1,0 +1,58 @@
+==============================================================================
+COMPONENT: frmNonstandard   TYPE: Form
+==============================================================================
+Option Explicit
+
+Private mRow As Long, mEdit As Boolean, mSend As Boolean
+
+Public Sub ShowFor(ByVal r As Long, ByVal requestSend As Boolean)
+    Dim ws As Worksheet, i As Long, currentCode As String, sourceValue As Variant, nsLabels As Variant
+    Set ws = ShSv()
+    mRow = r
+    mSend = requestSend
+    currentCode = LocalNonstandardType(ws, r)
+    mEdit = (Len(currentCode) > 0)
+    Me.txtName.Value = CStr(ws.Cells(r, col("Наименование")).Value2)
+    Me.txtUnit.Value = CStr(ws.Cells(r, col("Ед.изм.")).Value2)
+    sourceValue = ws.Cells(r, col("Масса 1 ед")).Value2
+    If Not IsError(sourceValue) Then Me.txtMass.Value = CStr(sourceValue)
+    Me.txtName.Locked = mEdit
+    Me.txtUnit.Locked = mEdit
+    Me.txtMass.Locked = mEdit
+    Me.txtName.BackColor = IIf(Me.txtName.Locked, RGB(235, 235, 235), vbWhite)
+    Me.txtUnit.BackColor = IIf(Me.txtUnit.Locked, RGB(235, 235, 235), vbWhite)
+    Me.txtMass.BackColor = IIf(Me.txtMass.Locked, RGB(235, 235, 235), vbWhite)
+    Me.cboKind.BackColor = vbWhite
+    Me.lblMass.Caption = "Масса единицы, кг"
+    Me.cboKind.Clear
+    nsLabels = NonstandardCatalog()
+    For i = 0 To UBound(nsLabels)
+        Me.cboKind.AddItem nsLabels(i)
+        Me.cboKind.List(i, 1) = nsLabels(i)
+        If currentCode = nsLabels(i) Then Me.cboKind.ListIndex = i
+    Next i
+    Me.show vbModal
+End Sub
+
+Private Sub btnSave_Click()
+    Dim m As Double, ok As Boolean, selectedCode As String
+    If Me.cboKind.ListIndex < 0 Or ((Not mEdit Or mSend) And _
+       (Len(Trim$(Me.txtName.Value)) = 0 Or Len(Trim$(Me.txtUnit.Value)) = 0)) Then
+        MsgBox "Заполните наименование, единицу измерения и тип.", vbExclamation
+        Exit Sub
+    End If
+    m = modValveMass.ParseMass(CStr(Me.txtMass.Value), ok)
+    If (Not mEdit Or mSend) And (Not ok Or m <= 0) Then
+        MsgBox "Укажите положительную массу единицы.", vbExclamation
+        Exit Sub
+    End If
+    selectedCode = Me.cboKind.List(Me.cboKind.ListIndex, 1)
+    SaveLocalNonstandard mRow, Trim$(Me.txtName.Value), Trim$(Me.txtUnit.Value), m, selectedCode, mSend
+    Unload Me
+End Sub
+
+Private Sub btnCancel_Click()
+    Unload Me
+End Sub
+
+

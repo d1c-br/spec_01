@@ -63,33 +63,26 @@ mLoading = wasLoading
 End Sub
 
 Private Sub RefillAngle()
-Dim cur As String, dOk As Boolean, sOk As Boolean, wasLoading As Boolean
-cur = Me.cboAngle.Value
-dOk = (Me.cboD.ListIndex >= 0)
-sOk = (Me.cboS.ListIndex >= 0)
-wasLoading = mLoading
-mLoading = True
-If dOk And sOk Then
-FillList Me.cboAngle, BaseValues(mCode, 4, 2, CDbl(Me.cboD.Value), 3, CDbl(Me.cboS.Value))
-ElseIf dOk Then
-FillList Me.cboAngle, BaseValues(mCode, 4, 2, CDbl(Me.cboD.Value), 0, Empty)
-Else
-FillList Me.cboAngle, BaseValues(mCode, 4, 0, Empty, 0, Empty)
-End If
-SelIf Me.cboAngle, cur
-mLoading = wasLoading
+    FillList Me.cboAngle, ElbowAngles()
 End Sub
+
+Private Function ElbowAngles() As Collection
+    Dim angles As New Collection
+    angles.Add 30
+    angles.Add 45
+    angles.Add 60
+    angles.Add 90
+    Set ElbowAngles = angles
+End Function
 
 Private Sub cboD_Change()
 If mLoading Then Exit Sub
 RefillS
-RefillAngle
 Preview
 End Sub
 
 Private Sub cboS_Change()
 If mLoading Then Exit Sub
-RefillAngle
 Preview
 End Sub
 

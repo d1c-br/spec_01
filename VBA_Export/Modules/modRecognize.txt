@@ -5,7 +5,7 @@ Option Explicit
 
 Public Function RecognizeAndWrite(ByVal tgt As Range, ByVal txt As String) As Boolean
 Dim sFull As String, core As String, stl As String, podk As Boolean
-Dim parts() As String, segA As String, segB As String, segBr As String
+Dim parts() As String, segA As String, segB As String, segBr As String, branchWall As Double
 Dim dMain As Double, thk As Double, ang As Double, dBr As Double, lenMm As Double
 Dim grp As String, upl As String, grk As String, typ As String, exec As String
 Dim posA As Long, posB As Long, supCode As String, baseExec As String
@@ -27,6 +27,10 @@ sFull = Replace(Trim$(txt), vbCrLf, vbLf)
 sFull = Trim$(sFull)
 RecognizeAndWrite = False
 On Error GoTo fail
+If StrComp(Left$(sFull, 10), "Бобышка 1-", vbTextCompare) = 0 Then
+    RecognizeAndWrite = RecognizeBoss(tgt, sFull)
+    Exit Function
+End If
 ' === ТРУБА (три типа) ===
 If Left$(sFull, 6) = "Труба " Then
 If InStr(sFull, "ГОСТ 8734") > 0 Then
@@ -59,6 +63,10 @@ core = Left$(core, posB - 1)
 stl = SteelFromCore(core): core = StripSteel(core, stl)
 parts = Split(core, "-"): If UBound(parts) <> 1 Then Exit Function
 ang = ToNum(parts(0))
+Select Case ang
+    Case 30, 45, 60, 90
+    Case Else: Exit Function
+End Select
 parts = Split(parts(1), "х"): If UBound(parts) <> 1 Then Exit Function
 dMain = ToNum(parts(0)): thk = ToNum(parts(1))
 ' ищем номер ГОСТ без пробелов: ловит и "ГОСТ 30753", и "ГОСТ30753", и неразрывный пробел
@@ -81,13 +89,18 @@ parts = Split(core, "-"): If UBound(parts) <> 1 Then Exit Function
 segA = parts(0): segBr = parts(1)
 parts = Split(segBr, "х"): If UBound(parts) <> 1 Then Exit Function
 dBr = ToNum(parts(0))
+branchWall = ToNum(parts(1))
 Else
 segA = core: dBr = 0
 End If
 parts = Split(segA, "х"): If UBound(parts) <> 1 Then Exit Function
 dMain = ToNum(parts(0)): thk = ToNum(parts(1))
-If dBr = 0 Then dBr = dMain
-WriteTee tgt, dMain, thk, dBr, stl, podk
+If dBr = 0 Then
+    dBr = dMain
+    branchWall = thk
+End If
+If TeeRow(dMain, thk, dBr, branchWall) = 0 Then Exit Function
+WriteTee tgt, dMain, thk, dBr, branchWall, stl, podk
 RecognizeAndWrite = True
 ' === ПЕРЕХОД ===
 ElseIf Left$(sFull, 8) = "Переход " Then
@@ -115,12 +128,22 @@ parts = Split(segA, "х"): If UBound(parts) <> 1 Then Exit Function
 dMain = ToNum(parts(0)): thk = ToNum(parts(1))
 parts = Split(segBr, "х"): If UBound(parts) <> 1 Then Exit Function
 dBr = ToNum(parts(0))
+branchWall = ToNum(parts(1))
 If lenMm = 0 Then
-Set vals = TransValues(6, dMain, thk, dBr, TransAutoT1(dMain, thk, dBr))
-If vals.Count <> 1 Then Exit Function
-lenMm = CDbl(vals(1))
+    Set vals = TransValues(6, dMain, thk, dBr, branchWall)
+    If vals.Count = 0 Then Exit Function
+    If vals.Count = 1 Then
+        lenMm = CDbl(vals(1))
+    Else
+        lenMm = SavedTransitionLength(tgt, dMain, thk, dBr, branchWall)
+        If lenMm = 0 Then
+            RecognizeAndWrite = frmTrans.ShowFor(tgt, dMain, thk, dBr, branchWall, stl, podk, exec)
+            Exit Function
+        End If
+    End If
 End If
-WriteTransExec tgt, dMain, thk, dBr, TransAutoT1(dMain, thk, dBr), lenMm, stl, podk, exec
+If TransRow(dMain, thk, dBr, branchWall, lenMm) = 0 Then Exit Function
+WriteTransExec tgt, dMain, thk, dBr, branchWall, lenMm, stl, podk, exec
 RecognizeAndWrite = True
 ' === ФЛАНЕЦ ===
 ElseIf Left$(sFull, 7) = "Фланец " Then
@@ -328,7 +351,8 @@ If InStr(vSred, ".") > 0 Then vSred = Left$(vSred, InStr(vSred, ".") - 1)
 End If
 If InStr(1, vLines(li), "Уплотнительная поверхност", vbTextCompare) > 0 Or _
    InStr(1, vLines(li), "Уплотнительные поверхност", vbTextCompare) > 0 Then
-posA = InStr(vLines(li), " — ")
+posA = InStr(vLines(li), " – ")
+If posA = 0 Then posA = InStr(vLines(li), " — ")
 If posA = 0 Then posA = InStr(vLines(li), " - ")
 If posA > 0 Then
 vUpl = Replace(Trim$(Mid$(vLines(li), posA + 3)), " и ", "-")
@@ -455,7 +479,7 @@ Private Function DriveInDescription(ByRef lines() As String) As Long
     Dim i As Long
     If UBound(lines) < 1 Then Exit Function
     For i = 1 To 3
-        If StrComp(Trim$(lines(1)), "Тип управления — " & ValveDriveCaption(i) & ".", vbTextCompare) = 0 Then
+        If StrComp(Replace(Trim$(lines(1)), " — ", " – "), "Тип управления – " & ValveDriveCaption(i) & ".", vbTextCompare) = 0 Then
             DriveInDescription = i
             Exit Function
         End If
@@ -472,6 +496,37 @@ Private Function ExistingPoweredParams(ByVal tgt As Range, ByVal code As String,
     If ws.Cells(r, col("DN")).Value2 <> dn Or ws.Cells(r, col("PN")).Value2 <> pn Then Exit Function
     params = CStr(ws.Cells(r, col("ПарамАрм")).Value2)
     If ValveDriveFromParams(code, params) = driveMode Then ExistingPoweredParams = params
+End Function
+
+
+
+Private Function RecognizeBoss(ByVal tgt As Range, ByVal bossText As String) As Boolean
+    Const bossSuffix As String = " ОСТ 26.260.460-99"
+    Dim bossParts As Variant, bossSteel As String, i As Long
+    If StrComp(Right$(bossText, Len(bossSuffix)), bossSuffix, vbTextCompare) <> 0 Then Exit Function
+    bossParts = Split(Mid$(bossText, 11, Len(bossText) - 10 - Len(bossSuffix)), "-", 4)
+    If UBound(bossParts) <> 3 Then Exit Function
+    For i = 1 To SprRows("tSteels")
+        bossSteel = CStr(SprVal("tSteels", i, 1))
+        If StrComp(bossSteel, Trim$(bossParts(3)), vbTextCompare) = 0 Then
+            RecognizeBoss = WriteBoss(tgt, Trim$(bossParts(0)), Trim$(bossParts(1)), _
+                                      Trim$(bossParts(2)), bossSteel, True)
+            Exit Function
+        End If
+    Next i
+End Function
+
+Private Function SavedTransitionLength(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
+                                       ByVal d1 As Double, ByVal T1 As Double) As Double
+    Dim ws As Worksheet, r As Long, storedLength As Double
+    Set ws = tgt.Worksheet
+    r = tgt.row
+    If CStr(ws.Cells(r, col("Тип")).Value2) <> "TRANS" Then Exit Function
+    If ws.Cells(r, col("D")).Value2 <> d Or ws.Cells(r, col("S")).Value2 <> t Or _
+       ws.Cells(r, col("D2")).Value2 <> d1 Or ws.Cells(r, col("S2")).Value2 <> T1 Then Exit Function
+    If Not IsNumeric(ws.Cells(r, col("Длина")).Value2) Then Exit Function
+    storedLength = CDbl(ws.Cells(r, col("Длина")).Value2)
+    If TransRow(d, t, d1, T1, storedLength) > 0 Then SavedTransitionLength = storedLength
 End Function
 
 

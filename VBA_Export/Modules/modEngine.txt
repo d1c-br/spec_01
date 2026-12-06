@@ -234,6 +234,7 @@ Case "FLANGE": frmFlange.ShowFor tgt
 Case "CAP": frmCap.ShowFor tgt
 Case "BLIND_FL": frmBlindFl.ShowFor tgt
 Case "BLIND_INT": frmBlindInt.ShowFor tgt
+Case "BOSS": frmBoss.ShowFor tgt
 Case Else: MsgBox "Неизвестный код [" & code & "]" & vbCrLf & CharCodes(code), vbExclamation
 End Select
 End Sub
@@ -357,14 +358,14 @@ ws.Cells(r, col("S")).Value = s
 ws.Cells(r, col("Угол")).Value = ang
 ws.Cells(r, col("Сталь")).Value = st
 ws.Cells(r, col("Подк")).Value = IIf(podk, "П", "")
-ws.Cells(r, col("КлючБазы")).Value = code & "|" & NumKey(d) & "|" & NumKey(s) & "|" & NumKey(ang)
-ws.Cells(r, col("КлючПозиции")).Value = ws.Cells(r, col("КлючБазы")).Value & "|" & st & "|" & IIf(podk, "П", "-")
+ws.Cells(r, col("КлючБазы")).Value = code & "|" & NumKey(d) & "|" & NumKey(s) & "|90"
+ws.Cells(r, col("КлючПозиции")).Value = code & "|" & NumKey(d) & "|" & NumKey(s) & "|" & NumKey(ang) & "|" & st & "|" & IIf(podk, "П", "-")
 ws.Cells(r, col("ПорядокГруппы")).Value = TypeField(code, 10)
 For k = 1 To BRows()
 If Abs(BNum(k, 2, code) - d) < 0.001 _
 And Abs(BNum(k, 3, code) - s) < 0.001 _
-And Abs(BNum(k, 4, code) - ang) < 0.001 Then
-ws.Cells(r, col("Масса 1 ед")).Value = BVal(k, 6)
+And BNum(k, 4, code) = 90 Then
+ws.Cells(r, col("Масса 1 ед")).Value = Application.WorksheetFunction.Round(CDbl(BVal(k, 6)) * ang / 90#, 2)
 ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
 ws.Cells(r, col("DNсорт")).Value = BVal(k, 5)
 found = True
@@ -398,25 +399,29 @@ WriteElbowEx tgt, "ELBOW", d, s, ang, st, podk
 End Sub
 
 ' ==================== ТРОЙНИКИ ====================
-Public Function TeeRow(ByVal d As Double, ByVal t As Double, ByVal d1 As Double) As Long
+Public Function TeeRow(ByVal d As Double, ByVal t As Double, ByVal d1 As Double, ByVal T1 As Double) As Long
 Dim r As Long
 UseBase "TEE"
 For r = 1 To BRows()
 If Abs(BNum(r, 1, "tTees") - d) < 0.001 _
 And Abs(BNum(r, 2, "tTees") - t) < 0.001 _
-And Abs(BNum(r, 3, "tTees") - d1) < 0.001 Then
+And Abs(BNum(r, 3, "tTees") - d1) < 0.001 _
+And Abs(BNum(r, 4, "tTees") - T1) < 0.001 Then
 TeeRow = r: Exit Function
 End If
 Next r
 TeeRow = 0
 End Function
 
-Public Function TeeVal(ByVal d As Double, ByVal t As Double, ByVal d1 As Double, ByVal colNo As Long) As Variant
-    Dim k As Long
-    k = TeeRow(d, t, d1)
-    If k = 0 Then Err.Raise vbObjectError + 31, , "Нет такого тройника в базе tTees."
-    UseBase "TEE"
-    TeeVal = BVal(k, colNo)
+Public Function TeePositionRow(ByVal ws As Worksheet, ByVal r As Long) As Long
+    Dim d As Double, t As Double, d1 As Double, T1 As Double
+    d = CDbl(ws.Cells(r, col("D")).Value2)
+    t = CDbl(ws.Cells(r, col("S")).Value2)
+    d1 = CDbl(ws.Cells(r, col("D2")).Value2)
+    T1 = CDbl(ws.Cells(r, col("S2")).Value2)
+    If d1 = 0 Then d1 = d
+    If d = d1 Then T1 = t
+    If d > 0 And t > 0 And d1 > 0 And T1 > 0 Then TeePositionRow = TeeRow(d, t, d1, T1)
 End Function
 
 Public Function TeeDes(ByVal d As Variant, ByVal t As Variant, ByVal d1 As Variant, _
@@ -436,19 +441,18 @@ Public Function TeeDes(ByVal d As Variant, ByVal t As Variant, ByVal d1 As Varia
 End Function
 
 Public Sub WriteTee(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
-                    ByVal d1 As Double, ByVal st As String, ByVal podk As Boolean)
+                    ByVal d1 As Double, ByVal T1 As Double, ByVal st As String, ByVal podk As Boolean)
     Dim ws As Worksheet, r As Long, k As Long, h As Long
-    Dim ev As Boolean, T1 As Double
+    Dim ev As Boolean
     ev = Application.EnableEvents
     On Error GoTo fin
     Set ws = ShSv()
     r = tgt.row
     h = HdrOf(r)
     If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
-    k = TeeRow(d, t, d1)
+    k = TeeRow(d, t, d1, T1)
     If k = 0 Then Err.Raise vbObjectError + 31, , "Нет такого тройника в базе tTees."
     UseBase "TEE"
-    T1 = CDbl(BVal(k, 4))
     Application.EnableEvents = False
     ClearPosParams r
     ws.Cells(r, col("Наименование")).Value = TeeDes(d, t, d1, T1, st, podk)
@@ -460,7 +464,7 @@ Public Sub WriteTee(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
     ws.Cells(r, col("S2")).Value = T1
     ws.Cells(r, col("Сталь")).Value = st
     ws.Cells(r, col("Подк")).Value = IIf(podk, "П", "")
-    ws.Cells(r, col("КлючБазы")).Value = "TEE|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1)
+    ws.Cells(r, col("КлючБазы")).Value = "TEE|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1) & "|" & NumKey(T1)
     ws.Cells(r, col("КлючПозиции")).Value = ws.Cells(r, col("КлючБазы")).Value & "|" & st & "|" & IIf(podk, "П", "-")
     ws.Cells(r, col("ПорядокГруппы")).Value = TypeField("TEE", 10)
     ws.Cells(r, col("Масса 1 ед")).Value = BVal(k, 9)
@@ -478,24 +482,43 @@ fin:
 End Sub
 
 ' ==================== ПЕРЕХОДЫ ====================
+Public Function FittingValues(ByVal fittingCode As String, ByVal field As Long, _
+                              ByVal d As Variant, ByVal t As Variant, ByVal d1 As Variant, ByVal T1 As Variant, _
+                              Optional ByVal teeMode As Long = 0) As Collection
+    Dim r As Long, i As Long, filters As Variant, matching As Boolean, v As Variant
+    Dim result As New Collection
+    filters = Array(d, t, d1, T1)
+    UseBase fittingCode
+    For r = 1 To BRows()
+        matching = True
+        For i = 0 To 3
+            If Not isEmpty(filters(i)) Then
+                If Abs(CDbl(BVal(r, i + 1)) - CDbl(filters(i))) >= 0.001 Then
+                    matching = False
+                    Exit For
+                End If
+            End If
+        Next i
+        If matching And teeMode <> 0 Then
+            If teeMode = 1 Then
+                matching = (BVal(r, 1) = BVal(r, 3) And BVal(r, 2) = BVal(r, 4))
+            Else
+                matching = (BVal(r, 1) <> BVal(r, 3))
+            End If
+        End If
+        If matching Then
+            v = BVal(r, field)
+            On Error Resume Next
+            result.Add v, NumKey(v)
+            On Error GoTo 0
+        End If
+    Next r
+    Set FittingValues = result
+End Function
+
 Public Function TransValues(ByVal field As Long, ByVal d As Variant, ByVal t As Variant, _
-ByVal d1 As Variant, ByVal T1 As Variant) As Collection
-Dim r As Long, c As New Collection, v As Variant, ok As Boolean
-UseBase "TRANS"
-For r = 1 To BRows()
-ok = True
-If Not isEmpty(d) Then ok = (Abs(BNum(r, 1, "tTransitions") - CDbl(d)) < 0.001)
-If ok And Not isEmpty(t) Then ok = (Abs(BNum(r, 2, "tTransitions") - CDbl(t)) < 0.001)
-If ok And Not isEmpty(d1) Then ok = (Abs(BNum(r, 3, "tTransitions") - CDbl(d1)) < 0.001)
-If ok And Not isEmpty(T1) Then ok = (Abs(BNum(r, 4, "tTransitions") - CDbl(T1)) < 0.001)
-If ok Then
-v = BVal(r, field)
-On Error Resume Next
-c.Add v, CStr(v)
-On Error GoTo 0
-End If
-Next r
-Set TransValues = c
+                            ByVal d1 As Variant, ByVal T1 As Variant) As Collection
+    Set TransValues = FittingValues("TRANS", field, d, t, d1, T1)
 End Function
 
 Public Function TransRow(ByVal d As Double, ByVal t As Double, ByVal d1 As Double, _
@@ -512,20 +535,6 @@ TransRow = r: Exit Function
 End If
 Next r
 TransRow = 0
-End Function
-
-Public Function TransAutoT1(ByVal d As Double, ByVal t As Double, ByVal d1 As Double) As Double
-Dim r As Long
-UseBase "TRANS"
-For r = 1 To BRows()
-If Abs(BNum(r, 1, "tTransitions") - d) < 0.001 _
-And Abs(BNum(r, 2, "tTransitions") - t) < 0.001 _
-And Abs(BNum(r, 3, "tTransitions") - d1) < 0.001 Then
-TransAutoT1 = BNum(r, 4, "tTransitions")
-Exit Function
-End If
-Next r
-Err.Raise vbObjectError + 33, , "Нет такого перехода D=" & d & " T=" & t & " D1=" & d1 & " в базе."
 End Function
 
 Public Function TransDes(ByVal d As Variant, ByVal t As Variant, ByVal d1 As Variant, _
@@ -546,7 +555,7 @@ End Function
 
 Public Sub WriteTrans(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
                       ByVal d1 As Double, ByVal T1 As Double, ByVal L As Double, _
-                      ByVal st As String, ByVal podk As Boolean)
+                      ByVal st As String, ByVal podk As Boolean, Optional ByVal transExec As String = "К")
     Dim ws As Worksheet, r As Long, k As Long, h As Long
     Dim ev As Boolean, lMulti As Boolean
     ev = Application.EnableEvents
@@ -563,9 +572,10 @@ Public Sub WriteTrans(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, 
     UseBase "TRANS"
 
     ClearPosParams r
-    ws.Cells(r, col("Наименование")).Value = TransDes(d, t, d1, T1, st, podk, L, lMulti)
+    ws.Cells(r, col("Наименование")).Value = TransNameWithExec(TransDes(d, t, d1, T1, st, podk, L, lMulti), transExec)
     ws.Cells(r, col("Ед.изм.")).Value = TypeField("TRANS", 6)
     ws.Cells(r, col("Тип")).Value = "TRANS"
+    ws.Cells(r, col("Исполн")).Value = transExec
     ws.Cells(r, col("D")).Value = d
     ws.Cells(r, col("S")).Value = t
     ws.Cells(r, col("D2")).Value = d1
@@ -575,7 +585,7 @@ Public Sub WriteTrans(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, 
     ws.Cells(r, col("Подк")).Value = IIf(podk, "П", "")
     ws.Cells(r, col("КлючБазы")).Value = "TRANS|" & NumKey(d) & "|" & NumKey(t) & "|" & _
         NumKey(d1) & "|" & NumKey(T1) & "|" & NumKey(L)
-    ws.Cells(r, col("КлючПозиции")).Value = ws.Cells(r, col("КлючБазы")).Value & "|" & st & "|" & IIf(podk, "П", "-")
+    ws.Cells(r, col("КлючПозиции")).Value = ws.Cells(r, col("КлючБазы")).Value & "|" & st & "|" & IIf(podk, "П", "-") & "|" & transExec
     ws.Cells(r, col("ПорядокГруппы")).Value = TypeField("TRANS", 10)
     ws.Cells(r, col("Масса 1 ед")).Value = BVal(k, 7)
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
@@ -1037,22 +1047,22 @@ ReDim lines(0 To 20)
 lines(n) = TypeField(code, 2) & " DN " & NumTxt(dn) & " PN " & PnMpa(CDbl(pn)) & " МПа.": n = n + 1
 Dim driveMode As Long
 driveMode = ValveDriveFromParams(code, params)
-lines(n) = "Тип управления — " & ValveDriveCaption(driveMode) & ".": n = n + 1
+lines(n) = "Тип управления – " & ValveDriveCaption(driveMode) & ".": n = n + 1
 If ValveDrivePowered(driveMode) Then
     ValveDes = lines(0) & vbLf & lines(1)
     Exit Function
 End If
 lines(n) = "Класс герметичности " & kl & " по ГОСТ 9544-2015.": n = n + 1
 If Len(Trim$(tFrom)) = 0 Then
-lines(n) = "Температура рабочей среды — до " & ValveTemperature(tTo) & " °С."
+lines(n) = "Температура рабочей среды – до " & ValveTemperature(tTo) & " °С."
 Else
-lines(n) = "Температура рабочей среды — от " & ValveTemperature(tFrom) & " до " & ValveTemperature(tTo) & " °С."
+lines(n) = "Температура рабочей среды – от " & ValveTemperature(tFrom) & " до " & ValveTemperature(tTo) & " °С."
 End If
 n = n + 1
-lines(n) = "Материал корпуса — " & korp & ".": n = n + 1
+lines(n) = "Материал корпуса – " & korp & ".": n = n + 1
 lines(n) = "Климатическое исполнение " & klim & " по ГОСТ 15150-69.": n = n + 1
-lines(n) = "Рабочая среда — " & LCase$(sred) & ".": n = n + 1
-lines(n) = "Уплотнительные поверхности фланцев — " & Replace(upl, "-", " и ") & ".": n = n + 1
+lines(n) = "Рабочая среда – " & LCase$(sred) & ".": n = n + 1
+lines(n) = "Уплотнительные поверхности фланцев – " & Replace(upl, "-", " и ") & ".": n = n + 1
 If Len(params) > 0 Then
 Dim p() As String
 p = Split(params, "|")
@@ -1122,33 +1132,33 @@ ReDim lines(0 To 8)
 lines(n) = "Кран шаровой муфтовый DN " & NumTxt(dn) & " PN " & PnMpa(CDbl(pn)) & " МПа.": n = n + 1
 Dim driveMode As Long
 driveMode = ValveDriveFromParams("VALVE_M", params)
-lines(n) = "Тип управления — " & ValveDriveCaption(driveMode) & ".": n = n + 1
+lines(n) = "Тип управления – " & ValveDriveCaption(driveMode) & ".": n = n + 1
 If ValveDrivePowered(driveMode) Then
     ValveMDes = lines(0) & vbLf & lines(1)
     Exit Function
 End If
 If j = "под приварку" Then
-lines(n) = "Тип присоединения — под приварку."
+lines(n) = "Тип присоединения – под приварку."
 Else
-lines(n) = "Тип присоединения — резьбовой " & th & " (" & tD & " резьба)."
+lines(n) = "Тип присоединения – резьбовой " & th & " (" & tD & " резьба)."
 End If
 n = n + 1
 lines(n) = "Класс герметичности " & kl & " по ГОСТ 9544-2015.": n = n + 1
 If Len(Trim$(tFrom)) = 0 Then
-lines(n) = "Температура рабочей среды — до " & ValveTemperature(tTo) & " °С."
+lines(n) = "Температура рабочей среды – до " & ValveTemperature(tTo) & " °С."
 Else
-lines(n) = "Температура рабочей среды — от " & ValveTemperature(tFrom) & " до " & ValveTemperature(tTo) & " °С."
+lines(n) = "Температура рабочей среды – от " & ValveTemperature(tFrom) & " до " & ValveTemperature(tTo) & " °С."
 End If
 n = n + 1
-lines(n) = "Материал корпуса — " & korp & ".": n = n + 1
+lines(n) = "Материал корпуса – " & korp & ".": n = n + 1
 lines(n) = "Климатическое исполнение " & klim & " по ГОСТ 15150-69.": n = n + 1
-lines(n) = "Рабочая среда — " & LCase$(sred) & ".": n = n + 1
+lines(n) = "Рабочая среда – " & LCase$(sred) & ".": n = n + 1
 ReDim Preserve lines(0 To n - 1)
 ValveMDes = Join(lines, vbLf)
 End Function
 
 Private Function ValveTemperature(ByVal entered As String) As String
-    ValveTemperature = Replace(Replace(Trim$(entered), ".", ","), "-", ChrW(8722))
+    ValveTemperature = Replace(Replace(Trim$(entered), ".", ","), ChrW(8722), "-")
 End Function
 
 Public Sub WriteValve(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Double, _
@@ -1520,14 +1530,7 @@ End Function
 Public Sub WriteTransExec(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
                           ByVal d1 As Double, ByVal T1 As Double, ByVal L As Double, _
                           ByVal st As String, ByVal podk As Boolean, ByVal exec As String)
-    Dim ws As Worksheet, r As Long, letter As String
-    WriteTrans tgt, d, t, d1, T1, L, st, podk
-    letter = IIf(UCase$(Trim$(exec)) = "Э", "Э", "К")
-    Set ws = ShSv()
-    r = tgt.row
-    ws.Cells(r, col("Наименование")).Value = _
-        TransNameWithExec(CStr(ws.Cells(r, col("Наименование")).Value), letter)
-    ws.Cells(r, col("Исполн")).Value = letter
+    WriteTrans tgt, d, t, d1, T1, L, st, podk, IIf(UCase$(Trim$(exec)) = "Э", "Э", "К")
 End Sub
 
 ' Числовая ячейка базы. При нечисле - точное сообщение (база/строка/колонка), а не Type Mismatch.
@@ -1540,5 +1543,110 @@ Err.Raise vbObjectError + 60, , "База " & ctx & ": строка " & r & ", �
 End If
 BNum = CDbl(v)
 End Function
+
+
+
+Public Function IsValveType(ByVal typeCode As String) As Boolean
+    Select Case typeCode
+        Case "VALVE", "VALVE_M", "GATE_VALVE_FL": IsValveType = True
+    End Select
+End Function
+
+Public Function ValveTypography(ByVal valveCaptionText As String, ByVal typeCode As String) As String
+    Dim lines() As String, i As Long
+    ValveTypography = valveCaptionText
+    If Not IsValveType(typeCode) Then Exit Function
+    lines = Split(valveCaptionText, vbLf)
+    For i = LBound(lines) To UBound(lines)
+        Select Case True
+            Case Left$(lines(i), 17) = "Температура рабоч"
+                lines(i) = Replace(Replace(lines(i), " — ", " – ", 1, 1), ChrW(8722), "-")
+            Case InStr(1, lines(i), "Тип управления", vbTextCompare) = 1, _
+                 InStr(1, lines(i), "Тип присоединения", vbTextCompare) = 1, _
+                 InStr(1, lines(i), "Материал корпуса", vbTextCompare) = 1, _
+                 InStr(1, lines(i), "Рабочая среда", vbTextCompare) = 1, _
+                 InStr(1, lines(i), "Уплотнительн", vbTextCompare) = 1
+                lines(i) = Replace(lines(i), " — ", " – ", 1, 1)
+        End Select
+    Next i
+    ValveTypography = Join(lines, vbLf)
+End Function
+
+Public Function BossName(ByVal bossExec As String, ByVal bossThread As String, _
+                         ByVal bossLength As String, ByVal bossSteel As String) As String
+    Dim bossTokens As Object
+    Set bossTokens = CreateObject("Scripting.Dictionary")
+    bossTokens("EXEC") = bossExec
+    bossTokens("THREAD") = bossThread
+    bossTokens("L") = bossLength
+    bossTokens("ST") = bossSteel
+    BossName = BuildFromDict("BOSS", bossTokens)
+End Function
+
+Public Function WriteBoss(ByVal tgt As Range, ByVal bossExec As String, ByVal bossThread As String, _
+                          ByVal bossLength As String, ByVal bossSteel As String, _
+                          Optional ByVal preserveName As Boolean = False) As Boolean
+    Dim bossRow As Long, r As Long, h As Long, i As Long, ws As Worksheet
+    Dim bossDesignation As String, bossBaseKey As String, bossMass As Double, bossUnit As String
+    Dim bossGroup As String, bossPriority As Double, ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo failed
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h <= 0 Then Exit Function
+    UseBase "BOSS"
+    For i = 1 To BRows()
+        If CStr(BVal(i, 1)) = "1" And CStr(BVal(i, 2)) = bossExec And _
+           StrComp(CStr(BVal(i, 3)), bossThread, vbTextCompare) = 0 And CStr(BVal(i, 4)) = bossLength Then
+            bossRow = i
+            Exit For
+        End If
+    Next i
+    If bossRow = 0 Then Exit Function
+    bossThread = CStr(BVal(bossRow, 3))
+    bossBaseKey = CStr(BVal(bossRow, 6))
+    bossMass = CDbl(BVal(bossRow, 5))
+    bossDesignation = BossName(bossExec, bossThread, bossLength, bossSteel)
+    bossUnit = CStr(TypeField("BOSS", 6))
+    bossGroup = CStr(TypeField("BOSS", 11))
+    bossPriority = CDbl(TypeField("BOSS", 10))
+    Application.EnableEvents = False
+    ClearPosParams r
+    If Not preserveName Then ws.Cells(r, col("Наименование")).Value2 = bossDesignation
+    ws.Cells(r, col("Ед.изм.")).Value2 = bossUnit
+    ws.Cells(r, col("Тип")).Value2 = "BOSS"
+    ws.Cells(r, col("Исполн")).Value2 = bossExec
+    ws.Cells(r, col("ПарамАрм")).Value2 = bossThread
+    ws.Cells(r, col("Длина")).Value2 = CLng(bossLength)
+    ws.Cells(r, col("Сталь")).Value2 = bossSteel
+    ws.Cells(r, col("Группа")).Value2 = bossGroup
+    ws.Cells(r, col("КлючБазы")).Value2 = bossBaseKey
+    ws.Cells(r, col("КлючПозиции")).Value2 = bossBaseKey & "|" & bossSteel
+    ws.Cells(r, col("ПорядокГруппы")).Value2 = bossPriority
+    ws.Cells(r, col("Масса 1 ед")).Value2 = bossMass
+    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.Cells(r, col("Статус")).Value2 = "ОК"
+    If VarType(ws.Cells(r, col("№ввода")).Value2) = vbEmpty Then ws.Cells(r, col("№ввода")).Value2 = NextInputNo()
+    If Not preserveName Then ПеренумероватьБлок h
+    WriteBoss = True
+done:
+    Application.EnableEvents = ev
+    Exit Function
+failed:
+    If Not preserveName Then MsgBox "Не удалось записать бобышку: " & Err.Description, vbExclamation
+    Resume done
+End Function
+
+Public Sub SelectFittingValue(ByVal fittingCombo As Object, ByVal fittingValue As String)
+    Dim i As Long
+    For i = 0 To fittingCombo.ListCount - 1
+        If StrComp(CStr(fittingCombo.List(i)), fittingValue, vbTextCompare) = 0 Then
+            fittingCombo.ListIndex = i
+            Exit Sub
+        End If
+    Next i
+    fittingCombo.ListIndex = -1
+End Sub
 
 

@@ -8,10 +8,12 @@ Public Type ElementSortKey
     ValvePriority As Long
     TypePriority As Double
     TypeSequence As Long
+    NonstandardLast As Long
     NumberKey(1 To 8) As Double
     TextKey(1 To 8) As String
 End Type
 
+Private mNonstandardAnchor(1 To 15) As ElementSortKey
 Private mType As Object
 Private mTypeSequence As Object
 Private mSteels As Object
@@ -34,6 +36,44 @@ Public Sub PrepareElementSort()
     Next i
     Set mSteels = CatalogOrder("tSteels")
     Set mGroups = CatalogOrder("tGroups")
+    PrepareNonstandardAnchors
+End Sub
+
+Private Sub PrepareNonstandardAnchors()
+    Dim nsCode As Variant, nsGroup As Long, nsMode As Long, nsCandidate As ElementSortKey
+    Dim nsIndex As Long, nsFirstGroup As Long, nsLastGroup As Long
+    Erase mNonstandardAnchor
+    For Each nsCode In mType.keys
+        nsGroup = NonstandardGroup(CStr(nsCode))
+        nsCandidate.TypePriority = mType(nsCode)
+        nsCandidate.TypeSequence = mTypeSequence(nsCode)
+        nsCandidate.ValvePriority = 12
+        If IsValveType(CStr(nsCode)) Then
+            nsCandidate.ValvePriority = 0
+            For nsMode = 0 To 3
+                If ValveSortPriority(CStr(nsCode), nsMode) > nsCandidate.ValvePriority Then
+                    nsCandidate.ValvePriority = ValveSortPriority(CStr(nsCode), nsMode)
+                End If
+            Next nsMode
+        End If
+        If KeyComesBefore(mNonstandardAnchor(nsGroup), nsCandidate) Then mNonstandardAnchor(nsGroup) = nsCandidate
+    Next nsCode
+    ' Прочая арматура замыкает всю арматуру. Для групп без каталога используем
+    ' последнюю предшествующую группу, даже если на листе нет её элементов.
+    For nsGroup = 1 To UBound(mNonstandardAnchor)
+        nsFirstGroup = nsGroup
+        nsLastGroup = nsGroup - 1
+        If nsGroup = 3 Then nsFirstGroup = 1
+        If nsGroup = 14 Then nsFirstGroup = 13
+        If nsGroup = 15 Then nsFirstGroup = 1
+        If mNonstandardAnchor(nsGroup).TypeSequence = 0 Then nsFirstGroup = 1
+        For nsIndex = nsFirstGroup To nsLastGroup
+            nsCandidate = mNonstandardAnchor(nsIndex)
+            nsCandidate.NonstandardLast = 0
+            If KeyComesBefore(mNonstandardAnchor(nsGroup), nsCandidate) Then mNonstandardAnchor(nsGroup) = nsCandidate
+        Next nsIndex
+        mNonstandardAnchor(nsGroup).NonstandardLast = nsGroup
+    Next nsGroup
 End Sub
 
 Private Function CatalogOrder(ByVal tableName As String) As Object
@@ -53,7 +93,7 @@ End Function
 
 Public Sub FillElementSortKey(ByVal ws As Worksheet, ByVal r As Long, ByRef result As ElementSortKey)
     Dim data As Variant, code As String, steelCode As String, execCode As String
-    Dim d As Double, d2 As Double, wall As Double, wall2 As Double
+    Dim d As Double, d2 As Double, wall As Double, wall2 As Double, nsKind As String
     Dim dn As Double, pn As Double, checkedRank As Long
 
     data = ws.Range(ws.Cells(r, 1), ws.Cells(r, SVC_FIRST + UBound(SvcNames()))).Value2
@@ -62,6 +102,12 @@ Public Sub FillElementSortKey(ByVal ws As Worksheet, ByVal r As Long, ByRef resu
         Exit Sub
     End If
     code = UCase$(Trim$(SortFieldText(data, "Тип")))
+    nsKind = LocalNonstandardType(ws, r)
+    If Len(nsKind) > 0 Then
+        result = mNonstandardAnchor(NonstandardGroup(nsKind))
+        result.TextKey(1) = SortFieldText(data, "Наименование")
+        Exit Sub
+    End If
     If IsOutsideBase(code, SortFieldText(data, "Статус")) Then
         result.Bucket = 1
         Exit Sub
@@ -132,6 +178,11 @@ Public Sub FillElementSortKey(ByVal ws As Worksheet, ByVal r As Long, ByRef resu
                 .NumberKey(5) = FixedOrder(UCase$(SortFieldText(data, "УплПов")), Array("F", "E", "B"))
                 AddCatalogKey result, 6, mSteels, steelCode
                 .NumberKey(7) = FixedOrder(UCase$(SortFieldText(data, "ГрК")), Array("I", "II", "III", "IV", "V"))
+            Case "BOSS"
+                .NumberKey(1) = SortFieldNumber(data, "Исполн")
+                .TextKey(2) = SortFieldText(data, "ПарамАрм")
+                .NumberKey(3) = SortFieldNumber(data, "Длина")
+                AddCatalogKey result, 4, mSteels, steelCode
             Case "BLIND_INT"
                 .NumberKey(1) = FixedOrder(SortFieldText(data, "ТипФ"), Array("2", "1"))
                 .NumberKey(2) = -dn
@@ -233,6 +284,10 @@ Private Function KeyComesBefore(ByRef a As ElementSortKey, ByRef b As ElementSor
     End If
     If a.TypeSequence <> b.TypeSequence Then
         KeyComesBefore = (a.TypeSequence < b.TypeSequence)
+        Exit Function
+    End If
+    If a.NonstandardLast <> b.NonstandardLast Then
+        KeyComesBefore = (a.NonstandardLast < b.NonstandardLast)
         Exit Function
     End If
     For i = 1 To 8
