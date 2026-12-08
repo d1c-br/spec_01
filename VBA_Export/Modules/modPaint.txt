@@ -47,17 +47,17 @@ End Function
 Private Function OuterD(ByVal r As Long) As Double   ' мм
     Dim v As Variant
     v = ShSv().Cells(r, col("D")).Value
-    If IsNumeric(v) And Not isEmpty(v) Then OuterD = CDbl(v)
+    If IsNumeric(v) And Not IsEmpty(v) Then OuterD = CDbl(v)
 End Function
 
 Private Function NomDN(ByVal r As Long) As Double    ' мм
 Dim v As Variant
 v = ShSv().Cells(r, col("DN")).Value
-If IsNumeric(v) And Not isEmpty(v) Then
+If IsNumeric(v) And Not IsEmpty(v) Then
 If CDbl(v) > 0 Then NomDN = CDbl(v): Exit Function
 End If
 v = ShSv().Cells(r, col("DNсорт")).Value
-If IsNumeric(v) And Not isEmpty(v) Then
+If IsNumeric(v) And Not IsEmpty(v) Then
 If CDbl(v) > 0 Then NomDN = CDbl(v): Exit Function
 End If
 NomDN = modCategory.DnFromD(OuterD(r))
@@ -66,7 +66,7 @@ End Function
 Private Function StoredLenM(ByVal r As Long) As Double   ' м (в базе хранится мм)
     Dim v As Variant
     v = ShSv().Cells(r, col("Длина")).Value
-    If IsNumeric(v) And Not isEmpty(v) Then
+    If IsNumeric(v) And Not IsEmpty(v) Then
         If CDbl(v) > 0 Then StoredLenM = CDbl(v) / 1000#
     End If
 End Function
@@ -87,7 +87,7 @@ End Function
 Private Function ElbowAngle(ByVal r As Long, ByRef missing As Boolean) As Double
     Dim v As Variant
     v = ShSv().Cells(r, col("Угол")).Value
-    If IsNumeric(v) And Not isEmpty(v) Then
+    If IsNumeric(v) And Not IsEmpty(v) Then
         If CDbl(v) > 0 Then ElbowAngle = CDbl(v): Exit Function
     End If
     missing = True

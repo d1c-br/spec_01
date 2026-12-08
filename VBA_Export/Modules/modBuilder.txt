@@ -752,7 +752,7 @@ Public Sub Собрать_frmSpecFormat()
 End Sub
 
 Public Sub Собрать_frmSettings()
-    Dim comp As Object, settingsTabs As Object, pathsPage As Object, displayPage As Object, previewBox As Object
+    Dim comp As Object, settingsTabs As Object, pathsPage As Object, displayPage As Object, previewBox As Object, releasePage As Object
     Dim labelText As Variant, suffix As Variant, i As Long, topEdge As Single
     Set comp = GetForm("frmSettings")
     ClearControls comp
@@ -766,6 +766,16 @@ Public Sub Собрать_frmSettings()
     Set displayPage = settingsTabs.Pages(1)
     pathsPage.Caption = "Расположение файлов"
     displayPage.Caption = "Оформление документов"
+    Set releasePage = settingsTabs.Pages.Add
+    releasePage.Caption = "Режим выпуска"
+    AddLabelIn releasePage, "lblReleaseSignatures", "Графические подписи", 14, 18, 220, 16
+    AddSettingsSegment releasePage, "btnReleaseSignatures", "С подписями", 14, 41, 140
+    AddLabelIn releasePage, "lblReleaseHelp", "Режим применяется при выпуске СО и ВТ.", 14, 75, 414, 16
+    AddLabelIn releasePage, "lblReleaseProtection", "Редактирование Word", 14, 166, 220, 16
+    With releasePage.Controls.Add("Forms.CheckBox.1", "chkReleaseProtection", True)
+        .Caption = "Защита документа от редактирования"
+        .Left = 14: .Top = 188: .Width = 350: .Height = 20
+    End With
 
     labelText = Array("Папка справочных баз", "Папка шаблонов документов", "Папка изображений подписей")
     suffix = Array("Bases", "Templates", "Signatures")

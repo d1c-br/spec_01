@@ -169,3 +169,27 @@ Me.Hide
 End If
 End Sub
 
+
+
+' Тот же список с кнопками ОК и Отмена служит выбору однофамильца
+' в отдельном экземпляре формы, без загрузки групп изделий.
+Public Sub InitSignatures(ByVal surname As String, ByVal filenames As Variant)
+    Dim leaf As Variant, tokens As Variant, labelText As String
+    Picked = ""
+    mLoading = True
+    Me.Caption = "Выбор подписи — " & surname
+    LstG.Visible = False
+    LstI.Left = 12
+    LstI.Width = Me.InsideWidth - 24
+    LstI.ColumnCount = 2
+    LstI.ColumnWidths = "0 pt;" & CStr(LstI.Width - 16) & " pt"
+    For Each leaf In filenames
+        tokens = Split(Left$(CStr(leaf), InStrRev(CStr(leaf), ".") - 1), "_")
+        labelText = CStr(leaf)
+        If UBound(tokens) = 2 Then labelText = tokens(0) & " — " & tokens(1) & " " & Replace(tokens(2), "-", " ")
+        LstI.AddItem CStr(leaf)
+        LstI.List(LstI.ListCount - 1, 1) = labelText
+    Next leaf
+    LstI.ListIndex = -1
+End Sub
+

@@ -113,7 +113,9 @@ Optional ByVal compactNames As Boolean = False)
     On Error GoTo EH
     BeginExportResult
     ReviewStampRows Лист6
-    If Not PrepareStampSignatures(Лист6, signatures) Then Exit Sub
+    If ReleaseUsesSignatures() Then
+        If Not PrepareStampSignatures(Лист6, signatures) Then Exit Sub
+    End If
     Tick "проверка подписей"
 
     If withTable Then
@@ -149,7 +151,7 @@ Optional ByVal compactNames As Boolean = False)
 
     mStep = "переменные штампа + поля"
     ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt
-    InsertStampSignatures wdDoc, signatures
+    If Not signatures Is Nothing Then InsertStampSignatures wdDoc, signatures
     Tick "вставка подписей"
 
     mStep = "поиск таблицы спецификации"
@@ -704,7 +706,7 @@ Private Function CompleteSpecTemplate(ByVal wdDoc As Object, ByVal tbl As Object
     wdDoc.Repaginate
     If Abs(specNotesShape.Top - originalNotesTop) > 0.01 Then specNotesShape.Top = originalNotesTop
     CompleteSpecTemplate = specNotesShape.TextFrame.Overflowing
-    wdDoc.Protect PROTECT_READING, True, ""
+    If ReleaseProtectsDocuments() Then wdDoc.Protect PROTECT_READING, True, ""
 End Function
 
 Private Sub FormatSpecTable(ByVal tbl As Object, ByVal wdApp As Object)
@@ -757,7 +759,7 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
             h = 0          ' начался новый участок: позиции предыдущего закончились
         ElseIf mk <> "GAP" And h > 0 And r > h Then
             If cName > 0 Then
-                nm = CStr(ws.Cells(r, cName).Value)
+                nm = CanonicalPositionCaption(ws, r, CStr(ws.Cells(r, cName).Value))
                 If Len(nm) > 0 Then
                     qz = ReadColStr(ws, r, cQuiz)
                     un = ReadColStr(ws, r, cUnit)
@@ -1070,7 +1072,9 @@ Public Sub ExportVtToWord()
     mStep = "проверка подписей"
     BeginExportResult
     ReviewStampRows Лист7
-    If Not PrepareStampSignatures(Лист7, signatures) Then Exit Sub
+    If ReleaseUsesSignatures() Then
+        If Not PrepareStampSignatures(Лист7, signatures) Then Exit Sub
+    End If
     Tick mStep
 
     mStep = "запуск Word"
@@ -1089,7 +1093,7 @@ Public Sub ExportVtToWord()
     mStep = "штамп и подписи"
     BuildStampPairs namesArr, tagsArr, cnt
     ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt, "Штамп_ВТ_"
-    InsertStampSignatures wdDoc, signatures
+    If Not signatures Is Nothing Then InsertStampSignatures wdDoc, signatures
     Tick mStep
     mStep = "пагинация"
     NormalizeReportEnd wdDoc, wdDoc.Tables(wdDoc.Tables.Count)
@@ -1100,7 +1104,7 @@ Public Sub ExportVtToWord()
     Tick mStep
     mStep = "финальное обновление полей и сохранение"
     UpdateFieldsEverywhere wdDoc
-    wdDoc.Protect 3, True, ""
+    If ReleaseProtectsDocuments() Then wdDoc.Protect 3, True, ""
     WordSpeedOff wdApp
     wordSettingsChanged = False
     SaveDocWithRetry wdDoc, outPath
@@ -1368,7 +1372,7 @@ Private Sub CollectVtItems(ByVal ws As Worksheet, ByVal h As Long, ByRef items()
     Set foundItems = CreateObject("Scripting.Dictionary")
     FindSpecColumns ws, h, cName, cQuiz, cUnit, cQty, cMass, cNote, cType
     For r = h + 1 To e
-        nm = ReadColStr(ws, r, cName)
+        nm = CanonicalPositionCaption(ws, r, ReadColStr(ws, r, cName))
         If Len(nm) > 0 Then
             quiz = ReadColStr(ws, r, cQuiz)
             service = ReadColStr(ws, r, COL_SERVICE_LIFE)

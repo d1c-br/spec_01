@@ -119,7 +119,7 @@ Private Sub Worksheet_Change(ByVal target As Range)
     Set rng = Intersect(rng, Me.Range(Me.Cells(1, 1), Me.Cells(lastR + 1, lastServiceColumn)))
     If rng Is Nothing Then Exit Sub
     ReDim formatFlags(1 To lastR + 1)
-    Set formatCells = Intersect(rng, Union(Me.Columns("A:J"), _
+    Set formatCells = Intersect(rng, Union(Me.Columns("A:J"), Me.Columns("L:O"), _
                   Me.Range(Me.Columns(SVC_FIRST), Me.Columns(lastServiceColumn))))
     If Not formatCells Is Nothing Then
         firstChanged = lastR + 1
@@ -189,7 +189,9 @@ Private Sub Worksheet_Change(ByVal target As Range)
         ' колонка D: температуры/давления участка -> пересчёт категорий
         If cell.Column = 4 Then
             s = SecOfRow(cell.row)
-            If s > 0 And cell.row <= s + 3 Then modCategory.RecalcCategories s
+            If s > 0 And cell.row <= s + 3 Then
+                modCategory.RecalcCategories s
+            End If
         End If
 
         ' маска высоты: проставить всем позициям участка и перекрасить дубли
@@ -219,9 +221,10 @@ Private Sub Worksheet_Change(ByVal target As Range)
                     ClearPosRow r
                 Else
                     Cells(r, col("№ввода")).ClearContents
-                    If IsCopiedCheckValve(rng, r) Then
+                    If IsCopiedCheckValve(rng, r) Or HasCopiedCanonicalValve(target, r) Then
                         Cells(r, col("№ввода")).Value2 = NextInputNo()
-                    ElseIf Not RecognizeAndWrite(Cells(r, cB), CStr(cell.Value)) Then
+                        RefreshValveDisplayRow Me, r
+                    ElseIf Not RecognizeAndWrite(Cells(r, cB), CanonicalPositionCaption(Me, r, CStr(cell.Value))) Then
                         If Not KeepRegisteredIdentity(Me, r) Then ClearTechParams r
                         tempChangedRows(CStr(r)) = r
                     End If
@@ -320,6 +323,18 @@ Private Function IsCopiedCheckValve(ByVal changed As Range, ByVal r As Long) As 
     IsCopiedCheckValve = Not Intersect(changed, Me.Cells(r, col("ПарамАрм"))) Is Nothing _
                          And Not Intersect(changed, Me.Cells(r, col("Тип"))) Is Nothing _
                          And Not Intersect(changed, Me.Cells(r, col("Масса 1 ед"))) Is Nothing
+End Function
+
+
+
+
+Private Function HasCopiedCanonicalValve(ByVal changed As Range, ByVal r As Long) As Boolean
+    If Not IsValveType(CStr(Me.Cells(r, col("Тип")).Value2)) Then Exit Function
+    If Intersect(changed, Me.Cells(r, VALVE_CANONICAL_COL)) Is Nothing Then Exit Function
+    If Intersect(changed, Me.Cells(r, col("Тип"))) Is Nothing Then Exit Function
+    If Intersect(changed, Me.Cells(r, col("ПарамАрм"))) Is Nothing Then Exit Function
+    If Intersect(changed, Me.Cells(r, col("Масса 1 ед"))) Is Nothing Then Exit Function
+    HasCopiedCanonicalValve = Len(CStr(Me.Cells(r, VALVE_CANONICAL_COL).Value2)) > 0
 End Function
 
 

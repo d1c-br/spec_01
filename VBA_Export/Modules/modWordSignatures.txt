@@ -4,47 +4,94 @@ COMPONENT: modWordSignatures   TYPE: Module
 Option Explicit
 
 Public Function PrepareStampSignatures(ByVal stampSheet As Worksheet, ByRef signatures As Object) As Boolean
-    Dim fs As Object, folderPath As String, available As Object, missing As Object
-    Dim fileEntry As Object, signatureStem As String, ext As String, surname As String, n As Long, names As Variant
+    Dim fs As Object, folderPath As String, missing As Object, resolved As Object
+    Dim surname As String, selectedPath As String, n As Long, names As Variant, missingName As Variant
+    Dim signatureFiles As Object
     Set fs = CreateObject("Scripting.FileSystemObject")
     Set signatures = CreateObject("Scripting.Dictionary")
-    signatures.CompareMode = vbTextCompare
-    Set available = CreateObject("Scripting.Dictionary")
-    available.CompareMode = vbTextCompare
     Set missing = CreateObject("Scripting.Dictionary")
+    Set resolved = CreateObject("Scripting.Dictionary")
     missing.CompareMode = vbTextCompare
+    resolved.CompareMode = vbTextCompare
     folderPath = StampSignatureFolder()
-    Dim signatureFiles As Object
     On Error Resume Next
     Set signatureFiles = fs.GetFolder(folderPath).Files
     On Error GoTo 0
-    If Not signatureFiles Is Nothing Then
-        For Each fileEntry In signatureFiles
-            ext = LCase$(fs.GetExtensionName(fileEntry.Path))
-            If ext = "png" Or ext = "jpg" Or ext = "jpeg" Then
-                signatureStem = Trim$(fs.GetBaseName(fileEntry.Path))
-                If ext = "png" Or Not available.exists(signatureStem) Then
-                    If ReadableSignature(CStr(fileEntry.Path), ext) Then available(signatureStem) = fileEntry.Path
-                End If
-            End If
-        Next fileEntry
-    End If
     names = Array("разраб", "пров", "глав_спец", "нач_отд", "н_контр", "гип")
     For n = 0 To 5
         surname = Trim$(CStr(stampSheet.Cells(6 + n, 3).Value2))
         If Len(surname) > 0 Then
-            If available.exists(surname) Then
-                signatures.Add "Штамп_" & names(n) & "_ф", available(surname)
+            If Not resolved.exists(surname) Then resolved(surname) = ResolveSignature(fs, signatureFiles, surname)
+            selectedPath = CStr(resolved(surname))
+            If Len(selectedPath) > 0 Then
+                signatures.Add "Штамп_" & names(n) & "_ф", selectedPath
             Else
                 missing(surname) = True
             End If
         End If
     Next n
-    PrepareStampSignatures = True
-    Dim missingName As Variant
     For Each missingName In missing.keys
-        AddExportIssue "Нет изображений подписей", CStr(missingName)
+        AddExportIssue "Нет выбранных изображений подписей", CStr(missingName)
     Next missingName
+    PrepareStampSignatures = True
+End Function
+
+' Сопоставляем отдельный компонент имени файла, чтобы не спутать похожие фамилии.
+Private Function ResolveSignature(ByVal fs As Object, ByVal signatureFiles As Object, ByVal surname As String) As String
+    Dim candidates As Object, fileEntry As Object, tokens As Variant, ext As String, leaf As String
+    Dim previousFile As String, bindingCell As Range, searchCell As Range, bindingRow As Long
+    Dim picker As frmTypePick, selectedKey As Variant, isCandidate As Boolean
+    If signatureFiles Is Nothing Then Exit Function
+    Set candidates = CreateObject("Scripting.Dictionary")
+    candidates.CompareMode = vbTextCompare
+    For Each fileEntry In signatureFiles
+        leaf = CStr(fileEntry.name)
+        ext = LCase$(fs.GetExtensionName(leaf))
+        tokens = Split(fs.GetBaseName(leaf), "_")
+        isCandidate = False
+        If UBound(tokens) = 2 And ext = "png" Then
+            isCandidate = (StrComp(CStr(tokens(1)), surname, vbTextCompare) = 0)
+        ElseIf ext = "png" Or ext = "jpg" Or ext = "jpeg" Then
+            isCandidate = (StrComp(fs.GetBaseName(leaf), surname, vbTextCompare) = 0)
+        End If
+        If isCandidate Then
+            If ReadableSignature(CStr(fileEntry.Path), ext) Then candidates(leaf) = fileEntry.Path
+        End If
+    Next fileEntry
+    If candidates.Count = 0 Then Exit Function
+
+    ' D:E листа «Настройки» хранит фамилию и имя файла, независимо от папки.
+    With Лист3
+        bindingRow = .Cells(.Rows.Count, 4).End(xlUp).row
+        For Each searchCell In .Range(.Cells(2, 4), .Cells(Application.Max(2, bindingRow), 4))
+            If StrComp(CStr(searchCell.Value2), surname, vbTextCompare) = 0 Then
+                Set bindingCell = searchCell
+                previousFile = CStr(searchCell.Offset(0, 1).Value2)
+                Exit For
+            End If
+        Next searchCell
+    End With
+    If candidates.exists(previousFile) Then
+        ResolveSignature = CStr(candidates(previousFile))
+        Exit Function
+    End If
+    If candidates.Count = 1 And Len(previousFile) = 0 Then
+        For Each selectedKey In candidates.keys
+            ResolveSignature = CStr(candidates(selectedKey))
+        Next selectedKey
+        Exit Function
+    End If
+    Set picker = New frmTypePick
+    picker.InitSignatures surname, candidates.keys
+    picker.show vbModal
+    leaf = picker.Picked
+    Unload picker
+    If Len(leaf) = 0 Then Exit Function
+    ResolveSignature = CStr(candidates(leaf))
+    If bindingCell Is Nothing Then Set bindingCell = Лист3.Cells(Application.Max(2, bindingRow + 1), 4)
+    bindingCell.Resize(1, 2).NumberFormat = "@"
+    bindingCell.Value2 = surname
+    bindingCell.Offset(0, 1).Value2 = leaf
 End Function
 
 Private Function ReadableSignature(ByVal signaturePath As String, ByVal ext As String) As Boolean
@@ -145,7 +192,7 @@ Private Sub InsertShapeSignatures(ByVal shp As Object, ByVal ownerShapes As Obje
                         pic.LockAspectRatio = -1
                         If pic.Width > maxWidth Then pic.Width = maxWidth
                         If pic.Height > maxHeight Then pic.Height = maxHeight
-                        pic.Width = pic.Width * 1.25
+                        pic.Width = pic.Width * 1.5
                         pic.LayoutInCell = False
                         pic.RelativeHorizontalPosition = 1
                         pic.RelativeVerticalPosition = 1

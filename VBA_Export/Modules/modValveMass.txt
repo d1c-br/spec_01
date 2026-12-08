@@ -122,16 +122,16 @@ Public Function AppendMassEdits(ByVal code As String, ByVal params As String, By
     fieldStart = MassEditStart(code)
     ReDim Preserve massParts(0 To fieldStart + 2)
     For i = 0 To 2
-        If Not isEmpty(edits(i)) Then massParts(fieldStart + i) = NumKey(edits(i))
+        If Not IsEmpty(edits(i)) Then massParts(fieldStart + i) = NumKey(edits(i))
     Next i
     AppendMassEdits = Join(massParts, "|")
 End Function
 
 Public Function FinalValveMass(ByVal bodyMass As Double, ByVal driveMass As Double, ByVal edits As Variant) As Double
     If IsArray(edits) Then
-        If Not isEmpty(edits(0)) Then bodyMass = edits(0)
-        If driveMass > 0 And Not isEmpty(edits(1)) Then driveMass = edits(1)
-        If Not isEmpty(edits(2)) Then
+        If Not IsEmpty(edits(0)) Then bodyMass = edits(0)
+        If driveMass > 0 And Not IsEmpty(edits(1)) Then driveMass = edits(1)
+        If Not IsEmpty(edits(2)) Then
             FinalValveMass = edits(2)
             Exit Function
         End If
@@ -157,7 +157,7 @@ Public Sub MassInit(ByVal f As Object, ByVal code As String, ByVal paramsFromShe
     mMassBusy = True
     On Error GoTo finish
     For i = 0 To 2
-        If Not isEmpty(edits(i)) Then
+        If Not IsEmpty(edits(i)) Then
             With MassControl(f, i)
                 .tag = "manual"
                 .Text = CStr(edits(i))

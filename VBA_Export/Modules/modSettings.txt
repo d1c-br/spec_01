@@ -53,3 +53,32 @@ Public Sub StoreDocumentNameFormats(ByVal compactSo As Boolean, ByVal compactVt 
 End Sub
 
 
+
+' Пустые параметры совместимы со старыми книгами: подписи включены, защита выключена.
+Public Function ReleaseUsesSignatures() As Boolean
+    ReleaseUsesSignatures = (CStr(Лист3.Range("B6").Value2) <> "0")
+End Function
+
+Public Function ReleaseProtectsDocuments() As Boolean
+    ReleaseProtectsDocuments = (CStr(Лист3.Range("B7").Value2) = "1")
+End Function
+
+Public Sub StoreReleaseMode(ByVal useSignatures As Boolean, ByVal protectDocuments As Boolean)
+    Лист3.Range("B6").Value2 = IIf(useSignatures, 1, 0)
+    Лист3.Range("B7").Value2 = IIf(protectDocuments, 1, 0)
+End Sub
+
+Public Function CompactValveDisplay() As Boolean
+    CompactValveDisplay = (CStr(Лист3.Range("B8").Value2) = "1")
+End Function
+
+Public Sub RibbonCompactValvesPressed(ByVal ribbonControl As Office.IRibbonControl, ByRef returnedValue As Variant)
+    returnedValue = CompactValveDisplay()
+End Sub
+
+Public Sub RibbonToggleCompactValves(ByVal ribbonControl As Office.IRibbonControl, ByVal pressed As Boolean)
+    Лист3.Range("B8").Value2 = IIf(pressed, 1, 0)
+    RefreshValveDisplay
+End Sub
+
+

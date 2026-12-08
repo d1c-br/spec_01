@@ -120,7 +120,7 @@ If c.Count = 0 Then Exit Sub
 ReDim arr(1 To c.Count)
 n = 0
 For Each v In c
-If IsNumeric(v) And Not isEmpty(v) Then
+If IsNumeric(v) And Not IsEmpty(v) Then
 n = n + 1
 arr(n) = CDbl(v)
 End If
@@ -197,6 +197,7 @@ End Sub
 Public Sub ClearPosParams(ByVal r As Long)
     Dim nm As Variant, i As Long, ws As Worksheet
     Set ws = ShSv()
+    ws.Cells(r, VALVE_CANONICAL_COL).ClearContents
         nm = Array("Тип", "D", "S", "Угол", "D2", "S2", "DN", "PN", "ТипФ", "Ряд", _
                "Исполн", "ГрК", "Группа", "Сталь", "Сталь2", "ТипО", "Высота", _
                "КлючБазы", "КлючПозиции", "Площадь", "Объём", "Длина", "ПарамАрм", _
@@ -322,7 +323,7 @@ Else
 ws.Cells(r, col("Масса 1 ед")).Value = "нет в базе"
 ws.Cells(r, col("Статус")).Value = "НЕТ В БАЗЕ"
 End If
-If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
+If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
 ПеренумероватьБлок h, r
 fin:
 Application.EnableEvents = ev
@@ -383,7 +384,7 @@ Else
 ws.Cells(r, col("Масса 1 ед")).Value = "нет в базе"
 ws.Cells(r, col("Статус")).Value = "НЕТ В БАЗЕ"
 End If
-If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
+If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then
 ws.Cells(r, col("№ввода")).Value = NextInputNo()
 End If
 ПеренумероватьБлок h, r
@@ -476,7 +477,7 @@ Public Sub WriteTee(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
     ws.Cells(r, col("DNсорт")).Value = BVal(k, 5)
     ws.Cells(r, col("Статус")).Value = "ОК"
-    If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
+    If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
     
@@ -497,7 +498,7 @@ Public Function FittingValues(ByVal fittingCode As String, ByVal field As Long, 
     For r = 1 To BRows()
         matching = True
         For i = 0 To 3
-            If Not isEmpty(filters(i)) Then
+            If Not IsEmpty(filters(i)) Then
                 If Abs(CDbl(BVal(r, i + 1)) - CDbl(filters(i))) >= 0.001 Then
                     matching = False
                     Exit For
@@ -554,7 +555,7 @@ Public Function TransDes(ByVal d As Variant, ByVal t As Variant, ByVal d1 As Var
     tk("T1") = NumTxt(T1)
     tk("STSEG") = TokSteelSeg(st)
     s = BuildFromDict("TRANS", tk)
-    If lMulti And Not isEmpty(L) Then s = s & ", L=" & NumTxt(L) & "мм"
+    If lMulti And Not IsEmpty(L) Then s = s & ", L=" & NumTxt(L) & "мм"
     TransDes = s
 End Function
 
@@ -596,7 +597,7 @@ Public Sub WriteTrans(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, 
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
     ws.Cells(r, col("DNсорт")).Value = BVal(k, 5)
     ws.Cells(r, col("Статус")).Value = "ОК"
-    If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
+    If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
     
@@ -613,9 +614,9 @@ Dim r As Long, c As New Collection, v As Variant, ok As Boolean
 UseBase "FLANGE"
 For r = 1 To BRows()
 ok = True
-If Not isEmpty(dn) Then ok = (Abs(BNum(r, 1, "tFlanges") - CDbl(dn)) < 0.001)
-If ok And Not isEmpty(pn) Then ok = (Abs(BNum(r, 2, "tFlanges") - CDbl(pn)) < 0.001)
-If ok And Not isEmpty(typ) Then ok = (Abs(BNum(r, 3, "tFlanges") - CDbl(typ)) < 0.001)
+If Not IsEmpty(dn) Then ok = (Abs(BNum(r, 1, "tFlanges") - CDbl(dn)) < 0.001)
+If ok And Not IsEmpty(pn) Then ok = (Abs(BNum(r, 2, "tFlanges") - CDbl(pn)) < 0.001)
+If ok And Not IsEmpty(typ) Then ok = (Abs(BNum(r, 3, "tFlanges") - CDbl(typ)) < 0.001)
 If ok Then
 v = BVal(r, field)
 On Error Resume Next
@@ -686,7 +687,7 @@ Public Sub WriteFlange(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
     ws.Cells(r, col("DNсорт")).Value = dn
     ws.Cells(r, col("Статус")).Value = "ОК"
-    If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
+    If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then
         ws.Cells(r, col("№ввода")).Value = NextInputNo()
     End If
     
@@ -723,18 +724,18 @@ Public Function SupportKey(ByVal sCode As String, ByVal d As Variant, _
 End Function
 
 Public Function SupportDes(ByVal sCode As String, ByVal d As Variant, ByVal exec As String, _
-                           ByVal Steel As String, ByVal fixed As Boolean) As String
+                           ByVal steel As String, ByVal fixed As Boolean) As String
     Dim tk As Object
     Set tk = CreateObject("Scripting.Dictionary")
     tk("D") = NumTxt(d)
     tk("EXEC") = exec
-    tk("ST") = Steel
+    tk("ST") = steel
     tk("FIX") = IIf(fixed, " (в комплекте с упором)", "")
     SupportDes = BuildFromDict(sCode, tk)
 End Function
 
 Public Sub WriteSupport(ByVal tgt As Range, ByVal sCode As String, ByVal d As Variant, _
-ByVal baseExec As String, ByVal Steel As String, _
+ByVal baseExec As String, ByVal steel As String, _
 ByVal welded As Boolean, ByVal holes As Boolean, _
 ByVal waste As Boolean, ByVal fixed As Boolean)
 Dim ws As Worksheet, r As Long, k As Long, h As Long
@@ -748,7 +749,7 @@ h = HdrOf(r)
 If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
 exec = SupportExec(baseExec, welded, holes, waste)
 dbKey = SupportKey(sCode, d, exec, fixed)
-desc = SupportDes(sCode, d, exec, Steel, fixed)
+desc = SupportDes(sCode, d, exec, steel, fixed)
 UseBase sCode
 Application.EnableEvents = False
 ClearPosParams r
@@ -765,9 +766,9 @@ ws.Cells(r, col("Ед.изм.")).Value = TypeField(sCode, 6)
 ws.Cells(r, col("Тип")).Value = sCode
 ws.Cells(r, col("D")).Value = d
 ws.Cells(r, col("Исполн")).Value = exec
-ws.Cells(r, col("Сталь")).Value = Steel
+ws.Cells(r, col("Сталь")).Value = steel
 ws.Cells(r, col("КлючБазы")).Value = dbKey
-ws.Cells(r, col("КлючПозиции")).Value = dbKey & "|" & exec & "|" & Steel
+ws.Cells(r, col("КлючПозиции")).Value = dbKey & "|" & exec & "|" & steel
 ws.Cells(r, col("ПорядокГруппы")).Value = TypeField(sCode, 10)
 If found Then
 ws.Cells(r, col("Масса 1 ед")).Value = mass
@@ -777,7 +778,7 @@ Else
 ws.Cells(r, col("Масса 1 ед")).Value = "нет в базе"
 ws.Cells(r, col("Статус")).Value = "НЕТ В БАЗЕ"
 End If
-If isEmpty(ws.Cells(r, col("№ввода")).Value) Then
+If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then
 ws.Cells(r, col("№ввода")).Value = NextInputNo()
 End If
 ПеренумероватьБлок h, r
@@ -879,7 +880,7 @@ Public Sub WriteCap(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
     ws.Cells(r, col("DNсорт")).Value = BVal(k, 1)
     ws.Cells(r, col("Статус")).Value = "ОК"
-    If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
+    If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
     
     ПеренумероватьБлок h, r
 fin:
@@ -947,7 +948,7 @@ Public Sub WriteBlindFl(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doub
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
     ws.Cells(r, col("DNсорт")).Value = dn
     ws.Cells(r, col("Статус")).Value = "ОК"
-    If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
+    If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
     
     ПеренумероватьБлок h, r
 fin:
@@ -1013,7 +1014,7 @@ Public Sub WriteBlindInt(ByVal tgt As Range, ByVal typ As Long, ByVal dn As Doub
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
     ws.Cells(r, col("DNсорт")).Value = dn
     ws.Cells(r, col("Статус")).Value = "ОК"
-    If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
+    If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
     
     ПеренумероватьБлок h, r
 fin:
@@ -1204,7 +1205,7 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
 
     mBase = ValveBaseMass(code, dn, pn)
     hasBase = (mBase > 0)
-    If Not isEmpty(baseMassOverride) Then
+    If Not IsEmpty(baseMassOverride) Then
         If IsNumeric(baseMassOverride) Then
             If CDbl(baseMassOverride) > 0 Then
                 mBase = CDbl(baseMassOverride)
@@ -1225,16 +1226,13 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
 
     paramsFull = AppendMassEdits(code, paramsFull, massEdits)
     If IsArray(massEdits) Then
-        If Not isEmpty(massEdits(0)) Then hasBase = True
+        If Not IsEmpty(massEdits(0)) Then hasBase = True
     End If
 
     Application.EnableEvents = False
     ClearPosParams r
 
-    With ws.Cells(r, col("Наименование"))
-        .Value = ValveDes(code, dn, pn, kl, tFrom, tTo, korp, klim, sred, upl, paramsFull)
-        .WrapText = True
-    End With
+    WriteValveDisplay ws, r, ValveDes(code, dn, pn, kl, tFrom, tTo, korp, klim, sred, upl, paramsFull)
     ws.Cells(r, col("Ед.изм.")).Value = TypeField(code, 6)
     ws.Cells(r, col("Тип")).Value = code
     ws.Cells(r, col("DN")).Value = dn
@@ -1270,7 +1268,7 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
                "Строка помечена «НЕТ В БАЗЕ».", vbExclamation, "Комплект не найден"
     End If
     
-    If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
+    If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
     
     On Error Resume Next
     ПеренумероватьБлок h, r
@@ -1299,7 +1297,7 @@ Public Sub WriteValveM(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
 
     mBase = ValveBaseMass("VALVE_M", dn, pn)
     hasBase = (mBase > 0)
-    If Not isEmpty(baseMassOverride) Then
+    If Not IsEmpty(baseMassOverride) Then
         If IsNumeric(baseMassOverride) Then
             If CDbl(baseMassOverride) > 0 Then
                 mBase = CDbl(baseMassOverride)
@@ -1315,16 +1313,13 @@ Public Sub WriteValveM(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
 
     paramsFull = AppendMassEdits("VALVE_M", paramsFull, massEdits)
     If IsArray(massEdits) Then
-        If Not isEmpty(massEdits(0)) Then hasBase = True
+        If Not IsEmpty(massEdits(0)) Then hasBase = True
     End If
 
     Application.EnableEvents = False
     ClearPosParams r
 
-    With ws.Cells(r, col("Наименование"))
-        .Value = ValveMDes(dn, pn, kl, tFrom, tTo, korp, klim, sred, paramsFull)
-        .WrapText = True
-    End With
+    WriteValveDisplay ws, r, ValveMDes(dn, pn, kl, tFrom, tTo, korp, klim, sred, paramsFull)
     ws.Cells(r, col("Ед.изм.")).Value = TypeField("VALVE_M", 6)
     ws.Cells(r, col("Тип")).Value = "VALVE_M"
     ws.Cells(r, col("DN")).Value = dn
@@ -1350,7 +1345,7 @@ Public Sub WriteValveM(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
         ws.Cells(r, col("Статус")).Value = "НЕТ В БАЗЕ"
     End If
 
-    If isEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
+    If IsEmpty(ws.Cells(r, col("№ввода")).Value) Then ws.Cells(r, col("№ввода")).Value = NextInputNo()
     
     On Error Resume Next
     ПеренумероватьБлок h, r
@@ -1512,6 +1507,7 @@ End Function
 Public Sub ClearTechParams(ByVal r As Long)
 Dim nm As Variant, i As Long, ws As Worksheet
 Set ws = ShSv()
+ws.Cells(r, VALVE_CANONICAL_COL).ClearContents
 nm = Array("Тип", "D", "S", "Угол", "D2", "S2", "DN", "PN", "ТипФ", "УплПов", "Ряд", _
 "Исполн", "ГрК", "Группа", "Сталь", "Сталь2", "ТипО", "Высота", _
 "КлючБазы", "КлючПозиции", "Площадь", "Объём", "Длина", "ПарамАрм", _
@@ -1549,7 +1545,7 @@ End Sub
 Public Function BNum(ByVal r As Long, ByVal c As Long, ByVal ctx As String) As Double
 Dim v As Variant
 v = BVal(r, c)
-If Not (IsNumeric(v) And Not isEmpty(v)) Then
+If Not (IsNumeric(v) And Not IsEmpty(v)) Then
 Err.Raise vbObjectError + 60, , "База " & ctx & ": строка " & r & ", колонка " & c & _
 " — не число («" & CStr(v) & "»). Исправьте базу."
 End If

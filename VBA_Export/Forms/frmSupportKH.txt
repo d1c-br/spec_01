@@ -40,7 +40,7 @@ fail:
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
-    If IsNumeric(v) And Not isEmpty(v) Then NumTxt0 = NumTxt(v)
+    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
 End Function
 
 Private Sub SelIf(ByVal cbo As Object, ByVal v As String)

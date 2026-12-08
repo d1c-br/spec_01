@@ -13,6 +13,9 @@ Private Sub UserForm_Initialize()
     mCompactSo = CompactDocumentNames(False)
     mCompactVt = CompactDocumentNames(True)
     mPreviewVt = False
+    Me.btnReleaseSignatures.Value = ReleaseUsesSignatures()
+    Me.chkReleaseProtection.Value = ReleaseProtectsDocuments()
+    btnReleaseSignatures_Click
     Me.mpSettings.Value = 0
     RefreshSettingsPreview
 End Sub
@@ -64,6 +67,7 @@ Private Sub btnSave_Click()
     End If
     StoreProjectFolders CStr(pathList(0)), CStr(pathList(1)), CStr(pathList(2))
     StoreDocumentNameFormats mCompactSo, mCompactVt
+    StoreReleaseMode Me.btnReleaseSignatures.Value, Me.chkReleaseProtection.Value
     Unload Me
     Exit Sub
 failed:
@@ -145,6 +149,12 @@ Private Sub SetSettingsSegment(ByVal segment As Object, ByVal activeSegment As B
     segment.Value = activeSegment
     segment.BackColor = IIf(activeSegment, RGB(214, 230, 245), RGB(245, 246, 248))
     segment.ForeColor = IIf(activeSegment, RGB(32, 63, 91), RGB(65, 73, 82))
+End Sub
+
+
+
+Private Sub btnReleaseSignatures_Click()
+    Me.btnReleaseSignatures.Caption = IIf(Me.btnReleaseSignatures.Value, "С подписями", "Без подписей")
 End Sub
 
 

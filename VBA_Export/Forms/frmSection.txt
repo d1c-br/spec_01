@@ -120,7 +120,7 @@ cbo.ListIndex = -1
 End Sub
 
 Private Function NumStr(ByVal v As Variant) As String
-If IsNumeric(v) And Not isEmpty(v) Then NumStr = CStr(CDbl(v)) Else NumStr = ""
+If IsNumeric(v) And Not IsEmpty(v) Then NumStr = CStr(CDbl(v)) Else NumStr = ""
 End Function
 
 Private Function TightFromCell(ByVal v As Variant) As String
@@ -187,7 +187,7 @@ Private Sub UpdatePLabels()
         If tightOk Then Me.lblP3.Caption = Format(VAC_TIGHTNESS, "0.00")
     Else
         If medOk And Len(pd) > 0 And IsNumeric(pd) Then _
-            Me.lblP1.Caption = Format(PreviewTestPressure(Application.Max(VAC_STRENGTH_DENSITY, CDbl(pd) * 1.43)), "0.00")
+            Me.lblP1.Caption = Format(PreviewTestPressure(Application.Max(0.2, 1.43 * CDbl(pd))), "0.00")
         If Len(pw) > 0 And IsNumeric(pw) Then
             If medOk Then Me.lblP2.Caption = Format(PreviewTestPressure(CDbl(pw)), "0.00")
             If tightOk Then Me.lblP3.Caption = Format(PreviewTestPressure(CDbl(pw)), "0.00")
