@@ -17,12 +17,11 @@ FillFromTable Me.cboSteel, "tSteels", 1
 Me.cboGrK.Clear
 Me.cboGrK.AddItem "I": Me.cboGrK.AddItem "II": Me.cboGrK.AddItem "III"
 Me.cboGrK.AddItem "IV": Me.cboGrK.AddItem "V"
-Me.cboUpl.Clear
-Me.cboUpl.AddItem "B": Me.cboUpl.AddItem "E": Me.cboUpl.AddItem "F"
 FillList Me.cboDN, BaseValues("BLIND_FL", 1, 0, Empty, 0, Empty)
 SelIf Me.cboDN, NumTxt0(ws.Cells(r, col("DN")).Value)
 RefillPN
 SelIf Me.cboPN, NumTxt0(ws.Cells(r, col("PN")).Value)
+RefillBlindSurfaces
 SelIf Me.cboUpl, CStr(ws.Cells(r, col("УплПов")).Value)
 SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value)
 SelIf Me.cboGrK, CStr(ws.Cells(r, col("ГрК")).Value)
@@ -35,7 +34,7 @@ MsgBox "Не удалось открыть форму: " & Err.Description, vbEx
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
-    If IsNumeric(v) And Not isEmpty(v) Then NumTxt0 = NumTxt(v)
+    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
 End Function
 
 Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
@@ -60,12 +59,27 @@ SelIf Me.cboPN, cur
 mLoading = wasLoading
 End Sub
 
+Private Sub RefillBlindSurfaces()
+    Dim previousSurface As String, wasLoading As Boolean, surface As Variant
+    If Me.cboUpl.ListIndex >= 0 Then previousSurface = Me.cboUpl.Value
+    wasLoading = mLoading
+    mLoading = True
+    Me.cboUpl.Clear
+    If Me.cboDN.ListIndex >= 0 And Me.cboPN.ListIndex >= 0 Then
+        For Each surface In BaseValues("BLIND_FL", 4, 1, CDbl(Me.cboDN.Value), 2, CDbl(Me.cboPN.Value))
+            Me.cboUpl.AddItem CStr(surface)
+        Next surface
+        SelIf Me.cboUpl, previousSurface
+    End If
+    mLoading = wasLoading
+End Sub
+
 Private Sub cboDN_Change()
-    If Not mLoading Then RefillPN: Preview
+    If Not mLoading Then RefillPN: RefillBlindSurfaces: Preview
 End Sub
 
 Private Sub cboPN_Change()
-    If Not mLoading Then Preview
+    If Not mLoading Then RefillBlindSurfaces: Preview
 End Sub
 
 Private Sub cboUpl_Change()

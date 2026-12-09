@@ -5,8 +5,20 @@ Option Explicit
 
 Private Sub Workbook_Open()
     On Error Resume Next
+    modStampSync.CacheStampCodes
+    modLayout.InitializeWorkComments
+    modLayout.RefreshValveDisplay
+    modLayout.ОбновитьГрафуСрокаСлужбы
+    modLayout.ОбновитьПоляПаспортов
+    StoreRegisteredIdentities
     ЗагрузитьБазы
     modMenu.СоздатьКонтекстноеМеню
+End Sub
+
+Private Sub Workbook_SheetChange(ByVal changedSheet As Object, ByVal edited As Range)
+    If TypeOf changedSheet Is Worksheet Then
+        modStampSync.SyncStampEdit changedSheet, edited
+    End If
 End Sub
 
 Private Sub Workbook_BeforeClose(Cancel As Boolean)

@@ -4,8 +4,8 @@ COMPONENT: modWordStamp   TYPE: Module
 Option Explicit
 
 Private Const TEMPLATE_SUBFOLDER As String = "Шаблоны_конечных_файлов"
-Private Const TEMPLATE_NAME As String = "Шаблон.С.dotx"
-Private Const TEMPLATE_NAME_FALLBACK As String = "Шаблон.С.docx"
+Private Const TEMPLATE_NAME As String = "Шаблон.СО.dotx"
+Private Const TEMPLATE_NAME_FALLBACK As String = ""
 
 #If VBA7 Then
     Private Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal dwMilliseconds As LongPtr)
@@ -21,11 +21,19 @@ Type SpecItem
     HasQty As Boolean
     UnitMassText As String
     NoteText As String
-    SortWeight As Double
-    SortDia As Double
-    SortThk As Double
-    SortPn As Double
-    OrigIndex As Long
+    SpecSection As Long
+    MassIsValid As Boolean
+    NonstandardGroup As String
+    FittingVariant As String
+    Ordering As ElementSortKey
+End Type
+
+Private Const VT_TEMPLATE_NAME As String = "Шаблон.ВТ.dotx"
+Private Const VT_WORD_NS As String = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+Private Type VtItem
+    Order As SpecItem
+    ServiceLife As String
 End Type
 
 ' ==================== СОСТОЯНИЕ ====================
@@ -40,19 +48,25 @@ Private mFldDoc As Long, mFldHF As Long, mFldShp As Long
 Public Sub ExportSpecToWord()
     Dim n() As String, t() As String, c As Long
     Dim percentInput As String, pct As Double, coeff As Double
-    
+    If Not PrecheckExportQuantities() Then Exit Sub
     ' Запрос запаса в процентах для трубопроводов
-    percentInput = InputBox("Введите запас на трубопроводы в процентах:" & vbCrLf & vbCrLf & _
-                            "Обычно используется 2 (%) или 10 (%)." & vbCrLf & _
-                            "Введите 0, если запас не нужен.", _
-                            "Запас для труб, %", "2")
-    
+    percentInput = InputBox("Введите величину запаса труб в процентах." & vbCrLf & vbCrLf & _
+                            "Рекомендуемые значения:" & vbCrLf & vbCrLf & _
+                            "3,8 % — для трубопроводов на межцеховых эстакадах;" & vbCrLf & vbCrLf & _
+                            "10 % — для внутрицеховых трубопроводов." & vbCrLf & vbCrLf & _
+                            "При отсутствии необходимости в запасе введите 0.", "Запас труб, %", "10")
+
     If StrPtr(percentInput) = 0 Then Exit Sub  ' Пользователь нажал Отмена
     
     If Len(Trim$(percentInput)) = 0 Then
         pct = 0
     Else
-        pct = val(Replace(Trim$(percentInput), ",", "."))
+        percentInput = Replace(Replace(Trim$(percentInput), ",", "."), ".", Application.International(xlDecimalSeparator))
+        If Not IsNumeric(percentInput) Then
+            MsgBox "Введите числовое значение запаса.", vbExclamation
+            Exit Sub
+        End If
+        pct = CDbl(percentInput)
         If pct < 0 Then
             MsgBox "Процент не может быть отрицательным.", vbExclamation
             Exit Sub
@@ -62,7 +76,7 @@ Public Sub ExportSpecToWord()
     coeff = 1 + pct / 100
     
     BuildStampPairs n, t, c
-    RunExport n, t, c, True, coeff
+    RunExport n, t, c, True, coeff, CompactDocumentNames(False)
 End Sub
 
 Public Sub ExportStampOnlyToWord()
@@ -77,26 +91,32 @@ End Sub
 
 ' ==================== ДВИЖОК ====================
 Private Sub RunExport(ByRef namesArr() As String, ByRef tagsArr() As String, _
-ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Double = 1#)
+ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Double = 1#, _
+Optional ByVal compactNames As Boolean = False)
     Dim tplPath As String, outPath As String, cipher As String
     Dim wdApp As Object, wdDoc As Object, tbl As Object
     Dim items() As SpecItem, itemCnt As Long
-    Dim errNum As Long, errDesc As String
-    Dim tAll As Double
+    Dim errNum As Long, errDesc As String, signatures As Object
+    Dim tAll As Double, templateProblem As String, notesText As String, notesOverflow As Boolean
+    Dim specNotesShape As Object, originalNotesTop As Single, headingRows As Variant
 
     mLog = "": mT = Timer: tAll = Timer
     mStep = "старт"
 
-    tplPath = GetTemplatePath()
+    tplPath = GetTemplatePath(templateProblem)
     If Len(tplPath) = 0 Then
-        MsgBox "Не найден шаблон:" & vbCrLf & _
-               ThisWorkbook.Path & "\" & TEMPLATE_SUBFOLDER & "\" & vbCrLf & _
-               TEMPLATE_NAME & "  или  " & TEMPLATE_NAME_FALLBACK, vbExclamation
+        MsgBox templateProblem, vbExclamation
         Exit Sub
     End If
     Tick "проверка шаблона"
 
     On Error GoTo EH
+    BeginExportResult
+    ReviewStampRows Лист6
+    If ReleaseUsesSignatures() Then
+        If Not PrepareStampSignatures(Лист6, signatures) Then Exit Sub
+    End If
+    Tick "проверка подписей"
 
     If withTable Then
         mStep = "сбор позиций"
@@ -107,6 +127,8 @@ ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Doubl
             SortSpecItems items, itemCnt
             Tick "сортировка"
         End If
+        AppendAKZSpecItems items, itemCnt
+        Tick "расчёт АКЗ"
     End If
 
     mStep = "шифр / имя файла"
@@ -122,34 +144,48 @@ ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Doubl
 
     mStep = "документ из шаблона"
     Set wdDoc = NewDocFromTemplate(wdApp, tplPath)
+    If wdDoc.ProtectionType <> -1 Then wdDoc.Unprotect ""
+    Set specNotesShape = wdDoc.Shapes("SpecNotes")
+    originalNotesTop = specNotesShape.Top
     Tick "открытие шаблона"
 
     mStep = "переменные штампа + поля"
     ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt
+    If Not signatures Is Nothing Then InsertStampSignatures wdDoc, signatures
+    Tick "вставка подписей"
+
+    mStep = "поиск таблицы спецификации"
+    Set tbl = FindSpecTable(wdDoc)
+    If tbl Is Nothing Then
+        Err.Raise vbObjectError + 101, "RunExport", _
+                  "Не найдена таблица спецификации (9 колонок с заголовком «Наименование»)."
+    End If
 
     If withTable Then
-        mStep = "поиск таблицы спецификации"
-        Set tbl = FindSpecTable(wdDoc)
-        If tbl Is Nothing Then
-            Err.Raise vbObjectError + 101, "RunExport", _
-                      "Не найдена таблица спецификации (9 колонок с заголовком «Наименование»)."
-        End If
-
         mStep = "заполнение таблицы"
-        FillWordSpecTable tbl, items, itemCnt
+        PrepareExportText
+        tbl.AllowAutoFit = False
+        tbl.AutoFitBehavior 0
+        FillWordSpecTable tbl, items, itemCnt, compactNames, headingRows
         Tick "таблица: строки + ячейки"
 
-        mStep = "окрасочные поверхности"
-        AppendPaintRows tbl
-        Tick "окраска: строки"
+        mStep = "нумерация позиций"
+        NumberSpecRows tbl, headingRows
+        Tick mStep
         mStep = "оформление таблицы"
         FormatSpecTable tbl, wdApp
+        FormatSpecHeadings tbl, wdApp, headingRows
         Tick "таблица: оформление"
 
         mStep = "финальное обновление полей"
         UpdateFieldsEverywhere wdDoc
         Tick "поля: финальное обновление"
     End If
+
+    mStep = "примечания и защита СО"
+    If withTable Then notesText = CStr(Лист6.Range("L2").Value2)
+    NormalizeReportEnd wdDoc, tbl
+    notesOverflow = CompleteSpecTemplate(wdDoc, tbl, notesText, originalNotesTop)
 
     mStep = "возврат настроек Word"
     WordSpeedOff wdApp
@@ -162,12 +198,14 @@ ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Doubl
            "Позиций: " & itemCnt
     DumpTiming
 
-    wdApp.Visible = True
     On Error Resume Next
+    wdApp.Visible = True
     wdDoc.Activate
     On Error GoTo 0
 
-    MsgBox "Готово: " & outPath & vbCrLf & vbCrLf & mLog, vbInformation
+    If notesOverflow Then AddExportIssue "Переполнение примечаний", "Полный текст сохранён в поле Word."
+    ShowExportResult outPath
+    If Len(mLog) > 0 Then MsgBox mLog, vbInformation, "Диагностика производительности"
     Exit Sub
 
 EH:
@@ -179,7 +217,7 @@ EH:
     mLog = mLog & "СБОЙ НА ШАГЕ: " & mStep
     DumpTiming
     On Error GoTo 0
-    MsgBox "Ошибка " & errNum & vbCrLf & "ШАГ: " & mStep & vbCrLf & vbCrLf & errDesc, vbExclamation
+    MsgBox "Документ не сохранён." & vbCrLf & "Ошибка " & errNum & vbCrLf & "ШАГ: " & mStep & vbCrLf & vbCrLf & errDesc, vbExclamation
 End Sub
 
 ' ==================== ПАРЫ: ДИАПАЗОН -> МЕТКА ====================
@@ -219,16 +257,20 @@ End Sub
 
 ' ==================== ШТАМП: ПЕРЕМЕННЫЕ + ПОЛЯ ====================
 Private Sub ApplyStampTagsToWord(ByVal wdDoc As Object, ByRef namesArr() As String, _
-                                 ByRef tagsArr() As String, ByVal cnt As Long)
+                                 ByRef tagsArr() As String, ByVal cnt As Long, _
+                                 Optional ByVal sheetNamePrefix As String = "")
     Dim i As Long, v As String, nSet As Long, nMiss As Long
-    Dim miss As String
+    Dim miss As String, rangeName As String
 
     For i = 1 To cnt
         If Len(namesArr(i)) > 0 Then
-            If TryReadRangeText(namesArr(i), v) Then
+            rangeName = namesArr(i)
+            If Len(sheetNamePrefix) > 0 Then rangeName = sheetNamePrefix & Mid$(rangeName, Len("Штамп_") + 1)
+            If TryReadRangeText(rangeName, v) Then
                 SetDocVar wdDoc, namesArr(i), v
                 nSet = nSet + 1
             Else
+                SetDocVar wdDoc, namesArr(i), ""
                 nMiss = nMiss + 1
                 miss = miss & namesArr(i) & " "
             End If
@@ -243,6 +285,8 @@ Private Sub ApplyStampTagsToWord(ByVal wdDoc As Object, ByRef namesArr() As Stri
 End Sub
 
 Private Sub SetDocVar(ByVal wdDoc As Object, ByVal nm As String, ByVal val As String)
+    val = Replace(val, vbLf, Chr(11))
+    If Len(val) = 0 Then val = ChrW(160)
     On Error Resume Next
     wdDoc.Variables.Add nm, val
     If Err.Number <> 0 Then
@@ -348,16 +392,34 @@ Private Sub WordSpeedOff(ByVal wdApp As Object)
 End Sub
 
 ' ==================== ШАБЛОН / WORD ====================
-Private Function GetTemplatePath() As String
-    Dim base As String, p As String
-    base = ThisWorkbook.Path & "\" & TEMPLATE_SUBFOLDER & "\"
-    p = base & TEMPLATE_NAME
+Private Function GetTemplatePath(ByRef templateProblem As String, _
+                                 Optional ByVal firstFile As String = TEMPLATE_NAME, _
+                                 Optional ByVal fallbackFile As String = TEMPLATE_NAME_FALLBACK) As String
+    Dim templateFolder As String, p As String
+    On Error GoTo unavailable
+    templateFolder = ResolveProjectFolder(CStr(Лист3.Range("B2").Value2), TEMPLATE_SUBFOLDER)
+    If Right$(templateFolder, 1) <> "\" Then templateFolder = templateFolder & "\"
+    If (GetAttr(templateFolder & ".") And vbDirectory) = 0 Then GoTo unavailable
+
+    p = templateFolder & firstFile
     If Len(Dir$(p)) > 0 Then
         GetTemplatePath = p
         Exit Function
     End If
-    p = base & TEMPLATE_NAME_FALLBACK
-    If Len(Dir$(p)) > 0 Then GetTemplatePath = p
+    If Len(fallbackFile) > 0 Then
+        p = templateFolder & fallbackFile
+        If Len(Dir$(p)) > 0 Then
+            GetTemplatePath = p
+            Exit Function
+        End If
+    End If
+    templateProblem = "В папке шаблонов Word не найден шаблон:" & vbCrLf & templateFolder & firstFile
+    If Len(fallbackFile) > 0 Then templateProblem = templateProblem & " или " & fallbackFile
+    Exit Function
+
+unavailable:
+    templateProblem = "Папка шаблонов Word недоступна: " & templateFolder & vbCrLf & _
+                      "Проверьте путь в ячейке B2 листа «Настройки» и доступ к папке."
 End Function
 
 Private Function NewDocFromTemplate(ByVal wdApp As Object, ByVal tplPath As String) As Object
@@ -411,26 +473,68 @@ Private Function CreateWordWithRetry() As Object
     Err.Raise -2147418110, "CreateWordWithRetry", "Не удалось запустить Word."
 End Function
 
-Private Sub SaveDocWithRetry(ByVal wdDoc As Object, ByVal outPath As String)
-    Dim attempt As Long
-    For attempt = 1 To 10
-        Err.Clear
+Private Sub SaveDocWithRetry(ByVal wdDoc As Object, ByRef outPath As String)
+    Dim fs As Object, desiredDocPath As String, stem As String, extension As String, targetFolder As String
+    Dim candidate As String, suffixNo As Long, newFile As Boolean, reservation As Object
+    Dim attempt As Long, saveError As Long, saveMessage As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    targetFolder = fs.GetParentFolderName(outPath)
+    If Not fs.FolderExists(targetFolder) Then
+        Err.Raise vbObjectError + 141, , "Папка сохранения недоступна: " & targetFolder
+    End If
+    desiredDocPath = outPath
+    candidate = desiredDocPath
+    stem = Left$(desiredDocPath, InStrRev(desiredDocPath, ".") - 1)
+    extension = Mid$(desiredDocPath, Len(stem) + 1)
+    If fs.FileExists(desiredDocPath) Then
+        If Not CanOverwriteWordFile(desiredDocPath) Then
+            Do
+                suffixNo = suffixNo + 1
+                candidate = stem & " (" & suffixNo & ")" & extension
+            Loop While fs.FileExists(candidate) Or fs.FolderExists(candidate)
+        End If
+    End If
+    newFile = Not fs.FileExists(candidate)
+    If newFile Then
         On Error Resume Next
-        wdDoc.SaveAs2 fileName:=outPath, FileFormat:=12, AddToRecentFiles:=False
-        If Err.Number = 0 Then
-            On Error GoTo 0
+        Set reservation = fs.CreateTextFile(candidate, False)
+        On Error GoTo 0
+        If reservation Is Nothing Then
+            Err.Raise vbObjectError + 141, , "Не удалось создать файл в папке сохранения: " & targetFolder
+        End If
+        reservation.Close
+    End If
+    For attempt = 1 To 2
+        On Error Resume Next
+        Err.Clear
+        wdDoc.SaveAs2 fileName:=candidate, FileFormat:=12, AddToRecentFiles:=False
+        saveError = Err.Number: saveMessage = Err.Description
+        On Error GoTo 0
+        If saveError = 0 Then
+            outPath = candidate
             Exit Sub
         End If
-        If Err.Number <> -2147418110 Then
-            On Error GoTo 0
-            Err.Raise Err.Number, Err.Source, Err.Description
-        End If
-        On Error GoTo 0
+        If saveError <> -2147418110 Then Exit For
         DoEvents
         Sleep 60
     Next attempt
-    Err.Raise -2147418110, "SaveDocWithRetry", "Не удалось сохранить документ Word."
+    If newFile Then
+        On Error Resume Next
+        If fs.GetFile(candidate).Size = 0 Then fs.DeleteFile candidate
+        On Error GoTo 0
+    End If
+    Err.Raise saveError, "SaveDocWithRetry", "Не удалось сохранить документ: " & candidate & vbCrLf & saveMessage
 End Sub
+
+Private Function CanOverwriteWordFile(ByVal filePath As String) As Boolean
+    Dim fileNo As Integer
+    fileNo = FreeFile
+    On Error GoTo unavailable
+    Open filePath For Binary Access Read Write Lock Read Write As #fileNo
+    Close #fileNo
+    CanOverwriteWordFile = True
+unavailable:
+End Function
 
 ' ==================== ТАБЛИЦА СПЕЦИФИКАЦИИ ====================
 Private Function FindSpecTable(ByVal wdDoc As Object) As Object
@@ -453,27 +557,33 @@ Private Function FindSpecTable(ByVal wdDoc As Object) As Object
     Next tbl
 End Function
 
-Private Sub FillWordSpecTable(ByVal tbl As Object, ByRef items() As SpecItem, ByVal itemCnt As Long)
-    Const FIRST_DATA_ROW As Long = 2
-    Dim nRows As Long, keep As Long, i As Long, rowIdx As Long
+Private Sub FillWordSpecTable(ByVal tbl As Object, ByRef items() As SpecItem, ByVal itemCnt As Long, _
+                              ByVal compactNames As Boolean, ByRef headingRows As Variant)
+    Dim nRows As Long, keep As Long, i As Long, rowIdx As Long, sectionIndex As Long
+    Dim sectionHasItems(1 To 7) As Boolean, headings() As Boolean
     Dim rng As Object
 
-    nRows = tbl.Rows.Count
-    keep = FIRST_DATA_ROW + itemCnt - 1
-    If keep < FIRST_DATA_ROW Then keep = FIRST_DATA_ROW
+    For i = 1 To itemCnt
+        sectionHasItems(items(i).SpecSection) = True
+    Next i
+    keep = 1 + itemCnt
+    For sectionIndex = 1 To 7
+        If sectionHasItems(sectionIndex) Then keep = keep + 1
+    Next sectionIndex
+    If keep < 2 Then keep = 2
+    ReDim headings(1 To keep)
 
+    nRows = tbl.Rows.Count
     Do While nRows < keep
         tbl.Rows.Add
         nRows = nRows + 1
     Loop
-
     If nRows > keep Then
         On Error Resume Next
         Set rng = tbl.Rows(keep + 1).Range
         rng.End = tbl.Range.End
         rng.Rows.Delete
         On Error GoTo 0
-
         nRows = tbl.Rows.Count
         Do While nRows > keep
             tbl.Rows(nRows).Delete
@@ -481,15 +591,61 @@ Private Sub FillWordSpecTable(ByVal tbl As Object, ByRef items() As SpecItem, By
         Loop
     End If
 
-    For i = 1 To itemCnt
-        rowIdx = FIRST_DATA_ROW + i - 1
-        SetCell tbl, rowIdx, 2, items(i).NameText
-        SetCell tbl, rowIdx, 3, items(i).QuizSheet
-        SetCell tbl, rowIdx, 6, items(i).UnitText
-        If items(i).HasQty Then SetCell tbl, rowIdx, 7, FormatNumberClean(items(i).QtySum)
-        SetCell tbl, rowIdx, 8, items(i).UnitMassText
-        SetCell tbl, rowIdx, 9, items(i).NoteText
-    Next i
+    rowIdx = 1
+    For sectionIndex = 1 To 7
+        If sectionHasItems(sectionIndex) Then
+            rowIdx = rowIdx + 1
+            headings(rowIdx) = True
+            SetCell tbl, rowIdx, 2, SpecSectionLabel(sectionIndex)
+            For i = 1 To itemCnt
+                If items(i).SpecSection = sectionIndex Then
+                    rowIdx = rowIdx + 1
+                    With items(i)
+                        If compactNames Then
+                            SetCell tbl, rowIdx, 2, CompactSpecName(.NameText)
+                        Else
+                            SetCell tbl, rowIdx, 2, .NameText
+                        End If
+                        SetCell tbl, rowIdx, 3, .QuizSheet
+                        SetCell tbl, rowIdx, 6, .UnitText
+                        If .HasQty Then SetCell tbl, rowIdx, 7, FormatNumberClean(.QtySum)
+                        If .HasQty And .MassIsValid Then SetCell tbl, rowIdx, 8, .UnitMassText
+                        SetCell tbl, rowIdx, 9, .NoteText
+                    End With
+                End If
+            Next i
+        End If
+    Next sectionIndex
+    headingRows = headings
+End Sub
+
+Private Function SpecSectionFor(ByVal typeCode As String) As Long
+    SpecSectionFor = NonstandardReportSection(NonstandardGroup(typeCode))
+End Function
+
+Private Function SpecSectionLabel(ByVal sectionIndex As Long) As String
+    SpecSectionLabel = Choose(sectionIndex, "Трубопроводная арматура", "Трубы и детали трубопроводов", _
+        "Опоры трубопроводов", "Фланцы и фланцевые заглушки", "Закладные детали", "Прочее", "Антикоррозионное покрытие")
+End Function
+
+Private Sub FormatSpecHeadings(ByVal tbl As Object, ByVal wdApp As Object, ByVal headingRows As Variant)
+    Dim r As Long
+    For r = LBound(headingRows) To UBound(headingRows)
+        If headingRows(r) Then
+            With tbl.Rows(r)
+                .HeightRule = 2
+                .Height = wdApp.CentimetersToPoints(0.8)
+                .Range.ParagraphFormat.Alignment = 1
+                .Range.ParagraphFormat.KeepWithNext = True
+            End With
+            With tbl.cell(r, 2).Range.Font
+                .name = "Times New Roman"
+                .Size = 11
+                .Bold = False
+                .Underline = 1
+            End With
+        End If
+    Next r
 End Sub
 
 Private Sub SetCell(ByVal tbl As Object, ByVal r As Long, ByVal c As Long, ByVal s As String)
@@ -499,49 +655,87 @@ Private Sub SetCell(ByVal tbl As Object, ByVal r As Long, ByVal c As Long, ByVal
     Set clRng = tbl.cell(r, c).Range
     If clRng Is Nothing Then Exit Sub
     clRng.MoveEnd 1, -1
-    clRng.Text = s
+    clRng.Text = FormatExportText(s)
 End Sub
 
-Private Sub FormatSpecTable(ByVal tbl As Object, ByVal wdApp As Object, _
-                            Optional ByVal applyAlign As Boolean = False)
-    On Error Resume Next
-    With tbl
-        .Rows.HeightRule = 1
-        .Rows.Height = wdApp.CentimetersToPoints(0.8)
-        .Rows.AllowBreakAcrossPages = False
-        .Rows(1).HeadingFormat = True
-    End With
+Public Function CompactSpecName(ByVal sourceText As String) As String
+    sourceText = Replace(Replace(sourceText, vbCrLf, vbLf), vbCr, vbLf)
+    CompactSpecName = Replace(sourceText, vbLf, " ")
+End Function
 
-    If applyAlign Then
-        With tbl
-            .Range.ParagraphFormat.SpaceBefore = 0
-            .Range.ParagraphFormat.SpaceAfter = 0
-            .Range.ParagraphFormat.LineSpacingRule = 0
-            .Columns(2).Range.ParagraphFormat.Alignment = 0
-            .Columns(2).Cells.VerticalAlignment = 1
-            .Columns(3).Range.ParagraphFormat.Alignment = 0
-            .Columns(3).Cells.VerticalAlignment = 1
-            .Columns(6).Range.ParagraphFormat.Alignment = 1
-            .Columns(6).Cells.VerticalAlignment = 1
-            .Columns(7).Range.ParagraphFormat.Alignment = 1
-            .Columns(7).Cells.VerticalAlignment = 1
-            .Columns(8).Range.ParagraphFormat.Alignment = 2
-            .Columns(8).Cells.VerticalAlignment = 1
-            .Columns(9).Range.ParagraphFormat.Alignment = 0
-            .Columns(9).Cells.VerticalAlignment = 1
-        End With
+Private Sub NumberSpecRows(ByVal tbl As Object, ByVal headingRows As Variant)
+    Dim r As Long, specNumber As Long
+    For r = 3 To tbl.Rows.Count
+        If Not headingRows(r) Then
+            specNumber = specNumber + 1
+            SetCell tbl, r, 1, CStr(specNumber)
+        End If
+    Next r
+End Sub
+
+Private Function CompleteSpecTemplate(ByVal wdDoc As Object, ByVal tbl As Object, ByVal notesText As String, ByVal originalNotesTop As Single) As Boolean
+    Const EDITOR_EVERYONE As Long = -1
+    Const PROTECT_READING As Long = 3
+    Dim controlsByTag As Object, specControl As Object, specNotesShape As Object, drawing As Object
+    Dim editRegion As Object, anchorCell As Object
+
+    Set controlsByTag = wdDoc.SelectContentControlsByTag("SpecNotes")
+    For Each drawing In wdDoc.Shapes
+        If drawing.name = "SpecNotes" Then
+            Set specNotesShape = drawing
+            Exit For
+        End If
+    Next drawing
+    If controlsByTag.Count <> 1 Or specNotesShape Is Nothing Then
+        Err.Raise vbObjectError + 131, "CompleteSpecTemplate", "В шаблоне СО отсутствует единственное поле SpecNotes."
     End If
+    Set specControl = controlsByTag(1)
+    If Len(notesText) = 0 Then notesText = " "
+    specControl.Range.Text = Replace(Replace(Replace(notesText, vbCrLf, vbLf), vbCr, vbLf), vbLf, vbCr)
+    specControl.Range.Editors.Add EDITOR_EVERYONE
+
+    ' Leave the drawing's anchor cell protected. All other table cells remain editable.
+    Set anchorCell = tbl.cell(2, 1).Range
+    If specNotesShape.Anchor.Start < anchorCell.Start Or specNotesShape.Anchor.Start >= anchorCell.End Then
+        Err.Raise vbObjectError + 132, "CompleteSpecTemplate", "Якорь SpecNotes должен находиться в первой неповторяемой строке."
+    End If
+    Set editRegion = wdDoc.Range(tbl.Range.Start, anchorCell.Start - 1)
+    editRegion.Editors.Add EDITOR_EVERYONE
+    Set editRegion = wdDoc.Range(tbl.cell(2, 2).Range.Start, tbl.Range.End - 1)
+    editRegion.Editors.Add EDITOR_EVERYONE
+    wdDoc.Repaginate
+    If Abs(specNotesShape.Top - originalNotesTop) > 0.01 Then specNotesShape.Top = originalNotesTop
+    CompleteSpecTemplate = specNotesShape.TextFrame.Overflowing
+    If ReleaseProtectsDocuments() Then wdDoc.Protect PROTECT_READING, True, ""
+End Function
+
+Private Sub FormatSpecTable(ByVal tbl As Object, ByVal wdApp As Object)
+    Dim r As Long
+    With tbl
+        .Rows.WrapAroundText = False
+        .Rows.AllowBreakAcrossPages = False
+        .Rows.HeightRule = 1 ' wdRowHeightAtLeast
+        .Rows.Height = wdApp.CentimetersToPoints(0.8)
+        .Rows(1).HeightRule = 2 ' wdRowHeightExactly
+        .Rows(1).Height = wdApp.CentimetersToPoints(3.2)
+        .Rows(1).HeadingFormat = True
+        .Range.Cells.VerticalAlignment = 1
+        .Range.ParagraphFormat.Alignment = 1
+        For r = 2 To .Rows.Count
+            .cell(r, 2).Range.ParagraphFormat.Alignment = 0
+        Next r
+    End With
 End Sub
 
 ' ==================== СБОР ПОЗИЦИЙ ====================
 Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As Long, _
                                     Optional ByVal pipeCoeff As Double = 1#)
     Dim ws As Worksheet
-    Dim r As Long, lastR As Long, h As Long, mk As String
+    Dim r As Long, lastR As Long, h As Long, mk As String, demolition As Boolean
     Dim cName As Long, cQuiz As Long, cUnit As Long, cQty As Long, cMass1 As Long, cNote As Long, cType As Long
     Dim nm As String, qz As String, un As String, m1 As String, nt As String, typ As String
     Dim qtyVal As Double, hasQ As Boolean
-    Dim idx As Long, foundIdx As Long
+    Dim idx As Long, foundIdx As Long, massOK As Boolean, classifiedCode As String, localCode As String, variantKey As String
     Dim f As Range
 
     itemCnt = 0
@@ -552,31 +746,46 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
     lastR = f.row
     If lastR < 1 Then Exit Sub
 
+    modSort.PrepareElementSort
     For r = 1 To lastR
         mk = UCase$(Trim$(CStr(ws.Cells(r, modLayout.MARKCOL).Value)))
         If mk = "HDR" Then
-            h = r
-            FindSpecColumns ws, h, cName, cQuiz, cUnit, cQty, cMass1, cNote, cType
+            If Not demolition Then
+                h = r
+                FindSpecColumns ws, h, cName, cQuiz, cUnit, cQty, cMass1, cNote, cType
+            End If
         ElseIf mk = "SEC" Then
+            demolition = IsDemolitionSection(r)
             h = 0          ' начался новый участок: позиции предыдущего закончились
         ElseIf mk <> "GAP" And h > 0 And r > h Then
             If cName > 0 Then
-                nm = CStr(ws.Cells(r, cName).Value)
+                nm = CanonicalPositionCaption(ws, r, CStr(ws.Cells(r, cName).Value))
                 If Len(nm) > 0 Then
                     qz = ReadColStr(ws, r, cQuiz)
                     un = ReadColStr(ws, r, cUnit)
                     m1 = ReadColStr(ws, r, cMass1)
                     nt = ReadColStr(ws, r, cNote)
                     typ = UCase$(Trim$(ReadColStr(ws, r, cType)))
+                    nm = ValveTypography(nm, typ)
                     ReadColQty ws, r, cQty, qtyVal, hasQ
+                    massOK = MassCanPrint(ws, r, cMass1)
+                    ReviewReportPosition ws, r, h, nm, QuantityIssue(ReadQuantityValue(ws, r, cQty)), massOK, cMass1, qz, True
+                    localCode = LocalNonstandardType(ws, r)
+                    variantKey = ReportFittingVariant(ws, r)
+                    classifiedCode = typ
+                    If Len(localCode) > 0 Then classifiedCode = localCode
 
                     ' Применяем коэффициент к трубам
                     If hasQ And Left$(typ, 4) = "PIPE" And pipeCoeff <> 1# Then
                         qtyVal = qtyVal * pipeCoeff
                     End If
 
-                    foundIdx = FindMatchingSpecItem(items, itemCnt, nm, qz, un, m1, nt)
+                    foundIdx = 0
+                    If Not ValveDrivePowered(ValvePositionDrive(ws, r)) Or Len(Trim$(qz)) > 0 Then
+                        foundIdx = FindMatchingSpecItem(items, itemCnt, nm, qz, un, m1, nt, localCode, variantKey)
+                    End If
                     If foundIdx > 0 Then
+                        If massOK Then items(foundIdx).MassIsValid = True
                         If hasQ Then
                             items(foundIdx).QtySum = items(foundIdx).QtySum + qtyVal
                             items(foundIdx).HasQty = True
@@ -591,16 +800,16 @@ Private Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As 
                         idx = itemCnt
                         items(idx).NameText = nm
                         items(idx).QuizSheet = qz
+                        items(idx).SpecSection = SpecSectionFor(classifiedCode)
+                        items(idx).NonstandardGroup = localCode
+                        items(idx).FittingVariant = variantKey
+                        items(idx).MassIsValid = massOK
                         items(idx).UnitText = un
                         items(idx).QtySum = IIf(hasQ, qtyVal, 0#)
                         items(idx).HasQty = hasQ
                         items(idx).UnitMassText = m1
                         items(idx).NoteText = nt
-                        items(idx).SortWeight = GetWeightSafe(r)
-                        items(idx).SortDia = GetDiaSafe(r)
-                        items(idx).SortThk = GetThkSafe(r)
-                        items(idx).SortPn = GetPnSafe(r)
-                        items(idx).OrigIndex = idx
+                        modSort.FillElementSortKey ws, r, items(idx).Ordering
                     End If
                 End If
             End If
@@ -641,35 +850,73 @@ Private Function ReadColStr(ByVal ws As Worksheet, ByVal r As Long, ByVal c As L
     ReadColStr = CStr(ws.Cells(r, c).Value)
 End Function
 
+Private Function ReadQuantityValue(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long) As Variant
+    If c > 0 Then ReadQuantityValue = ws.Cells(r, c).Value2
+End Function
+
+Private Function PrecheckExportQuantities() As Boolean
+    Dim ws As Worksheet, sectionRow As Long, hdrRow As Long, r As Long, issueCount As Long
+    Dim nameCol As Long, qtyCol As Long, quizCol As Long, unitCol As Long, massCol As Long, notesCol As Long, typeCol As Long
+    Dim issueGroups As Object, areaLabel As Variant, issueText As String, positionText As String, reportDetails As String
+    Set ws = ShSv()
+    Set issueGroups = CreateObject("Scripting.Dictionary")
+    For sectionRow = 1 To LastUsedRow()
+        If CStr(ws.Cells(sectionRow, MARKCOL).Value2) = "SEC" Then
+            If Not IsDemolitionSection(sectionRow) Then
+                hdrRow = sectionRow + 4
+                If CStr(ws.Cells(hdrRow, MARKCOL).Value2) = "HDR" Then
+                    FindSpecColumns ws, hdrRow, nameCol, quizCol, unitCol, qtyCol, massCol, notesCol, typeCol
+                    areaLabel = ReportAreaLabel(ws, sectionRow)
+                    For r = hdrRow + 1 To BlockEnd(hdrRow)
+                        positionText = ReadColStr(ws, r, nameCol)
+                        If Len(positionText) > 0 Then
+                            issueText = QuantityIssue(ReadQuantityValue(ws, r, qtyCol))
+                            If Len(issueText) > 0 Then
+                                issueCount = issueCount + 1
+                                issueGroups(areaLabel) = issueGroups(areaLabel) & vbCrLf & _
+                                    "Строка " & r & " — " & positionText & " — " & issueText & "."
+                            End If
+                        End If
+                    Next r
+                End If
+            End If
+        End If
+    Next sectionRow
+    If issueCount = 0 Then
+        PrecheckExportQuantities = True
+        Exit Function
+    End If
+    reportDetails = "Позиций с отсутствующим или некорректным количеством: " & issueCount
+    For Each areaLabel In issueGroups.keys
+        reportDetails = reportDetails & vbCrLf & vbCrLf & areaLabel & issueGroups(areaLabel)
+    Next areaLabel
+    PrecheckExportQuantities = frmExportResult.ConfirmInput(reportDetails)
+    Unload frmExportResult
+End Function
+
 Private Sub ReadColQty(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long, _
                        ByRef outQty As Double, ByRef outHasQty As Boolean)
-    Dim v As Variant, s As String
-    outQty = 0#
-    outHasQty = False
-    If c <= 0 Then Exit Sub
-
-    v = ws.Cells(r, c).Value
-    If isEmpty(v) Then Exit Sub
-    If IsNumeric(v) Then
-        outQty = CDbl(v)
-        outHasQty = True
-        Exit Sub
-    End If
-
-    s = Trim$(Replace(CStr(v), ",", "."))
-    If Len(s) > 0 And IsNumeric(s) Then
-        outQty = CDbl(s)
-        outHasQty = True
-    End If
+    outQty = 0
+    If c > 0 Then outQty = PositiveCellValue(ws.Cells(r, c).Value2)
+    outHasQty = (outQty > 0)
 End Sub
+
+Private Function MassCanPrint(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long) As Boolean
+    If c > 0 Then MassCanPrint = (PositiveCellValue(ws.Cells(r, c).Value2) > 0)
+End Function
+
+Private Function ReportMassText(ByRef item As SpecItem) As String
+    If item.HasQty And item.MassIsValid Then ReportMassText = VtNumber(item.UnitMassText)
+End Function
 
 Private Function FindMatchingSpecItem(ByRef items() As SpecItem, ByVal itemCnt As Long, _
                                       ByVal nm As String, ByVal qz As String, _
                                       ByVal un As String, ByVal m1 As String, _
-                                      ByVal nt As String) As Long
+                                      ByVal nt As String, ByVal localCode As String, ByVal variantKey As String) As Long
     Dim i As Long
     For i = 1 To itemCnt
-        If StrComp(items(i).NameText, nm, vbBinaryCompare) = 0 Then
+        If StrComp(items(i).NameText, nm, vbBinaryCompare) = 0 And _
+           items(i).NonstandardGroup = localCode And items(i).FittingVariant = variantKey Then
             If StrComp(items(i).QuizSheet, qz, vbBinaryCompare) = 0 Then
                 If StrComp(items(i).UnitText, un, vbBinaryCompare) = 0 Then
                     If StrComp(items(i).UnitMassText, m1, vbBinaryCompare) = 0 Then
@@ -686,68 +933,19 @@ Private Function FindMatchingSpecItem(ByRef items() As SpecItem, ByVal itemCnt A
 End Function
 
 ' ==================== СОРТИРОВКА ====================
-Private Function GetWeightSafe(ByVal r As Long) As Double
-    GetWeightSafe = 999999#
-    On Error Resume Next
-    GetWeightSafe = modLayout.GetSortWeight(r)
-    If Err.Number <> 0 Then Err.Clear: GetWeightSafe = 999999#
-    On Error GoTo 0
-End Function
-
-Private Function GetDiaSafe(ByVal r As Long) As Double
-    GetDiaSafe = 0#
-    On Error Resume Next
-    GetDiaSafe = modLayout.GetSortDia(r)
-    If Err.Number <> 0 Then Err.Clear: GetDiaSafe = 0#
-    On Error GoTo 0
-End Function
-
-Private Function GetThkSafe(ByVal r As Long) As Double
-    GetThkSafe = 0#
-    On Error Resume Next
-    GetThkSafe = modLayout.GetSortThk(r)
-    If Err.Number <> 0 Then Err.Clear: GetThkSafe = 0#
-    On Error GoTo 0
-End Function
-
-Private Function GetPnSafe(ByVal r As Long) As Double
-    GetPnSafe = 0#
-    On Error Resume Next
-    GetPnSafe = modLayout.GetSortPn(r)
-    If Err.Number <> 0 Then Err.Clear: GetPnSafe = 0#
-    On Error GoTo 0
-End Function
-
-Private Function SpecItemComesBefore(ByRef a As SpecItem, ByRef b As SpecItem) As Boolean
-    If a.SortWeight <> b.SortWeight Then
-        SpecItemComesBefore = (a.SortWeight < b.SortWeight)
-        Exit Function
-    End If
-    If a.SortDia <> b.SortDia Then
-        SpecItemComesBefore = (a.SortDia > b.SortDia)
-        Exit Function
-    End If
-    If a.SortThk <> b.SortThk Then
-        SpecItemComesBefore = (a.SortThk > b.SortThk)
-        Exit Function
-    End If
-    If a.SortPn <> b.SortPn Then
-        SpecItemComesBefore = (a.SortPn > b.SortPn)
-        Exit Function
-    End If
-    SpecItemComesBefore = (a.OrigIndex < b.OrigIndex)
-End Function
-
 Private Sub SortSpecItems(ByRef items() As SpecItem, ByVal itemCnt As Long)
-    Dim i As Long, j As Long, tmp As SpecItem
-    For i = 1 To itemCnt - 1
-        For j = i + 1 To itemCnt
-            If SpecItemComesBefore(items(j), items(i)) Then
-                tmp = items(i)
-                items(i) = items(j)
-                items(j) = tmp
-            End If
-        Next j
+    Dim keys() As ElementSortKey, sortedIndex() As Long, sortedItems() As SpecItem, i As Long
+    ReDim keys(1 To itemCnt)
+    ReDim sortedItems(1 To itemCnt)
+    For i = 1 To itemCnt
+        keys(i) = items(i).Ordering
+    Next i
+    modSort.SortElementOrder keys, itemCnt, sortedIndex
+    For i = 1 To itemCnt
+        sortedItems(i) = items(sortedIndex(i))
+    Next i
+    For i = 1 To itemCnt
+        items(i) = sortedItems(i)
     Next i
 End Sub
 
@@ -795,11 +993,7 @@ End Function
 
 ' ==================== ПРОЧЕЕ ====================
 Private Function FormatNumberClean(ByVal d As Double) As String
-    If Abs(d - Round(d, 0)) < 0.00000001 Then
-        FormatNumberClean = CStr(CLng(Round(d, 0)))
-    Else
-        FormatNumberClean = CStr(Round(d, 4))
-    End If
+    FormatNumberClean = Replace(CStr(Application.WorksheetFunction.Round(d, 2)), ".", ",")
 End Function
 
 Private Function OutFolder() As String
@@ -822,18 +1016,519 @@ Private Function SafeFileName(ByVal s As String) As String
     SafeFileName = s
 End Function
 
-Private Sub AppendPaintRows(ByVal tbl As Object)
-    Dim a As Variant, miss As Long, i As Long, nm As String
-    a = modPaint.TotalPaintAreas(miss)
-    For i = 1 To 3
-        If Round(a(i), 2) > 0 Then
-            nm = Choose(i, modPaint.PAINT_NAME_1, modPaint.PAINT_NAME_2, modPaint.PAINT_NAME_3)
-            tbl.Rows.Add
-            SetCell tbl, tbl.Rows.Count, 2, nm
-            SetCell tbl, tbl.Rows.Count, 6, "м2"
-            SetCell tbl, tbl.Rows.Count, 7, Format$(Round(a(i), 2), "0.00")
-        End If
+Private Sub AppendAKZSpecItems(ByRef items() As SpecItem, ByRef itemCnt As Long)
+    Dim coatingAreas As AKZAreas, akzItems() As AKZLine, n As Long, i As Long, missingRows As Long
+    CollectAKZAreas coatingAreas, missingRows
+    CalculateAKZ coatingAreas, akzItems, n
+    If missingRows > 0 Then Tick "ВНИМАНИЕ: строк с недостающими данными окраски: " & missingRows
+    If n = 0 Then Exit Sub
+    If itemCnt = 0 Then
+        ReDim items(1 To n)
+    Else
+        ReDim Preserve items(1 To itemCnt + n)
+    End If
+    For i = 1 To n
+        itemCnt = itemCnt + 1
+        With items(itemCnt)
+            .NameText = akzItems(i).Description
+            .QuizSheet = akzItems(i).StandardRef
+            .SpecSection = 7
+            .UnitText = akzItems(i).UnitLabel
+            .QtySum = akzItems(i).RequiredQty
+            .HasQty = True
+        End With
     Next i
-    If miss > 0 Then Tick "ВНИМАНИЕ: строк с недостающими данными окраски: " & miss
 End Sub
+
+
+' ==================== ВЕДОМОСТЬ ТРУБОПРОВОДОВ ====================
+Public Sub ВыбратьВыходнойДокумент()
+    Select Case Trim$(InputBox("1 — спецификация (СО)" & vbCrLf & _
+                              "2 — ведомость трубопроводов (ВТ)", "Выходной документ"))
+        Case "1": ExportSpecToWord
+        Case "2": ExportVtToWord
+        Case vbNullString
+        Case Else: MsgBox "Введите 1 для СО или 2 для ВТ.", vbExclamation
+    End Select
+End Sub
+
+Public Sub ExportVtToWord()
+    Dim wdApp As Object, wdDoc As Object, ws As Worksheet, signatures As Object
+    Dim namesArr() As String, tagsArr() As String, cnt As Long
+    Dim templateFile As String, problem As String, cipher As String, outPath As String
+    Dim errorText As String, started As Double, wordSettingsChanged As Boolean
+
+    If Not PrecheckExportQuantities() Then Exit Sub
+    started = Timer: mLog = "": mT = started: mStep = "проверка шаблона и шифра"
+    On Error GoTo failed
+    Set ws = modLayout.ShSv()
+    templateFile = GetTemplatePath(problem, VT_TEMPLATE_NAME, vbNullString)
+    If Len(templateFile) = 0 Then Err.Raise vbObjectError + 120, , problem
+    If Not TryReadRangeText("Штамп_ВТ_Шифр", cipher) Or Len(cipher) = 0 Then
+        Err.Raise vbObjectError + 121, , "Заполните шифр на листе «Штамп ВТ для Word»."
+    End If
+    outPath = OutFolder() & SafeFileName(cipher) & ".docx"
+    Tick mStep
+    mStep = "проверка подписей"
+    BeginExportResult
+    ReviewStampRows Лист7
+    If ReleaseUsesSignatures() Then
+        If Not PrepareStampSignatures(Лист7, signatures) Then Exit Sub
+    End If
+    Tick mStep
+
+    mStep = "запуск Word"
+    Set wdApp = CreateWordWithRetry()
+    WordSpeedOn wdApp
+    wordSettingsChanged = True
+    Tick mStep
+    mStep = "открытие шаблона"
+    Set wdDoc = NewDocFromTemplate(wdApp, templateFile)
+    If wdDoc.ProtectionType <> -1 Then wdDoc.Unprotect ""
+    Tick mStep
+    mStep = "сбор позиций и построение таблиц"
+    PrepareExportText
+    BuildVtBody wdDoc, ws, CompactDocumentNames(True)
+    Tick mStep
+    mStep = "штамп и подписи"
+    BuildStampPairs namesArr, tagsArr, cnt
+    ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt, "Штамп_ВТ_"
+    If Not signatures Is Nothing Then InsertStampSignatures wdDoc, signatures
+    Tick mStep
+    mStep = "пагинация"
+    NormalizeReportEnd wdDoc, wdDoc.Tables(wdDoc.Tables.Count)
+    wdDoc.Repaginate
+    Tick mStep
+    mStep = "проверка целостности строк"
+    ValidateVtPages wdDoc
+    Tick mStep
+    mStep = "финальное обновление полей и сохранение"
+    UpdateFieldsEverywhere wdDoc
+    If ReleaseProtectsDocuments() Then wdDoc.Protect 3, True, ""
+    WordSpeedOff wdApp
+    wordSettingsChanged = False
+    SaveDocWithRetry wdDoc, outPath
+    Tick mStep
+    mLog = mLog & "ИТОГО: " & Format$(Timer - started, "0.00") & " s"
+    DumpTiming
+    On Error Resume Next
+    wdApp.Visible = True
+    wdDoc.Activate
+    On Error GoTo 0
+    ShowExportResult outPath
+    If Len(mLog) > 0 Then MsgBox mLog, vbInformation, "Диагностика производительности"
+    Exit Sub
+failed:
+    errorText = Err.Description
+    On Error Resume Next
+    If wordSettingsChanged Then WordSpeedOff wdApp
+    If Not wdDoc Is Nothing Then wdDoc.Close False
+    If Not wdApp Is Nothing Then wdApp.Quit
+    mLog = mLog & "СБОЙ НА ШАГЕ: " & mStep
+    DumpTiming
+    MsgBox "ВТ не сохранена." & vbCrLf & errorText, vbExclamation
+End Sub
+
+Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet, Optional ByVal compactNames As Boolean = False)
+    Dim package As Object, body As Object, model As Object, itemRow As Object
+    Dim tableNode As Object, node As Object, separator As Object, sectionsMade As Long
+    Dim firstItemRow As Object
+    Dim s As Long, h As Long, i As Long, j As Long, items() As VtItem, itemCount As Long
+    Dim rowNodes As Object, values As Variant, firstFooter As Object, vtPermissionId As Long
+
+    Set package = CreateObject("MSXML2.DOMDocument.6.0")
+    package.async = False
+    package.preserveWhiteSpace = True
+    package.SetProperty "SelectionNamespaces", "xmlns:w='" & VT_WORD_NS & "'"
+    If Not package.LoadXML(wdDoc.Content.WordOpenXML) Then
+        Err.Raise vbObjectError + 122, , "Не удалось прочитать структуру шаблона ВТ."
+    End If
+    Set body = package.SelectSingleNode("//w:document/w:body")
+    Set model = body.SelectSingleNode("w:tbl")
+    If model Is Nothing Then Err.Raise vbObjectError + 122, , "В шаблоне ВТ нет таблицы."
+    For Each node In model.SelectNodes(".//w:permStart | .//w:permEnd")
+        node.ParentNode.RemoveChild node
+    Next node
+    vtPermissionId = 10000
+    Set firstItemRow = model.SelectSingleNode("w:tr[6]")
+    Set itemRow = model.SelectSingleNode("w:tr[7]")
+    If firstItemRow Is Nothing Or itemRow Is Nothing Then
+        Err.Raise vbObjectError + 122, , "В шаблоне ВТ нужны первая и рядовая строки элементов."
+    End If
+    Set firstItemRow = firstItemRow.CloneNode(True)
+    Set itemRow = itemRow.CloneNode(True)
+    For Each node In model.SelectNodes("w:tr[position() > 5]")
+        model.RemoveChild node
+    Next node
+    ' Таблица в потоке документа позволяет Word повторять шапку и переносить целые строки.
+    Set node = model.SelectSingleNode("w:tblPr/w:tblpPr")
+    If Not node Is Nothing Then node.ParentNode.RemoveChild node
+    Set model = model.CloneNode(True)
+    For Each node In model.SelectNodes("w:tr[5]/w:tc")
+        FormatVtItemCell package, node, "center"
+    Next node
+    FormatVtItemRow package, firstItemRow
+    FormatVtItemRow package, itemRow
+    Do While body.HasChildNodes
+        body.RemoveChild body.FirstChild
+    Loop
+
+    modSort.PrepareElementSort
+    For s = 1 To LastUsedRow()
+        If CStr(ws.Cells(s, MARKCOL).Value2) = "SEC" Then
+            If Not IsDemolitionSection(s) Then
+                h = s + 4
+                If CStr(ws.Cells(h, MARKCOL).Value2) = "HDR" Then
+                    If sectionsMade > 0 Then
+                        Set separator = VtElement(package, "p")
+                        Set node = VtElement(package, "pPr")
+                        node.appendChild VtElement(package, "pageBreakBefore")
+                        node.appendChild VtElement(package, "keepNext")
+                        VtProperty package, node, "spacing", "before", "0"
+                        node.LastChild.setAttribute "w:after", "0"
+                        node.LastChild.setAttribute "w:line", "20"
+                        node.LastChild.setAttribute "w:lineRule", "exact"
+                        separator.appendChild node
+                        body.appendChild separator
+                    End If
+                    Set tableNode = model.CloneNode(True)
+                    FillVtPassport package, tableNode, ws, s, vtPermissionId
+                    CollectVtItems ws, h, items, itemCount
+                    For i = 1 To itemCount
+                        If i = 1 Then
+                            Set node = firstItemRow.CloneNode(True)
+                        Else
+                            Set node = itemRow.CloneNode(True)
+                        End If
+                        Set rowNodes = node.SelectNodes("w:tc")
+                        With items(i)
+                            values = Array(CStr(i), .Order.NameText, .Order.QuizSheet, .ServiceLife, _
+                                           .Order.UnitText, VtQuantity(items(i)), ReportMassText(.Order), .Order.NoteText)
+                        End With
+                        If compactNames Then values(1) = CompactSpecName(CStr(values(1)))
+                        For j = 0 To 7
+                            SetVtCell package, rowNodes.item(j), CStr(values(j)), vtPermissionId
+                        Next j
+                        tableNode.appendChild node
+                    Next i
+                    body.appendChild tableNode
+                    sectionsMade = sectionsMade + 1
+                End If
+            End If
+        End If
+    Next s
+    If sectionsMade = 0 Then Err.Raise vbObjectError + 123, , "В книге нет монтажных участков."
+    wdDoc.Range(0, wdDoc.Content.End - 1).InsertXML package.XML
+
+    ' Первый нижний колонтитул резервирует 100 мм от края листа.
+    ' На остальных листах остаётся нижнее поле шаблона под малый штамп.
+    Set firstFooter = wdDoc.Sections(1).Footers(2).Range
+    With firstFooter.ParagraphFormat
+        .SpaceBefore = 0
+        .SpaceAfter = 0
+        .LineSpacingRule = 4
+        .LineSpacing = wdDoc.Application.CentimetersToPoints(10) - wdDoc.Sections(1).PageSetup.FooterDistance
+    End With
+End Sub
+
+Private Sub FormatVtItemRow(ByVal package As Object, ByVal itemNode As Object)
+    Dim props As Object, entry As Object, cellIndex As Long
+    Set props = itemNode.SelectSingleNode("w:trPr")
+    For Each entry In props.SelectNodes("w:cantSplit|w:trHeight")
+        props.RemoveChild entry
+    Next entry
+    props.InsertBefore VtElement(package, "cantSplit"), props.FirstChild
+    VtProperty package, props, "trHeight", "val", CStr(454)
+    props.LastChild.setAttribute "w:hRule", "atLeast"
+    For Each entry In itemNode.SelectNodes("w:tc")
+        cellIndex = cellIndex + 1
+        FormatVtItemCell package, entry, IIf(cellIndex = 2, "left", "center")
+    Next entry
+End Sub
+
+Private Sub FormatVtItemCell(ByVal package As Object, ByVal cellNode As Object, ByVal cellAlignmentValue As String)
+    Dim props As Object, entry As Object, margin As Object, side As Variant, paraProps As Object
+    Set props = cellNode.SelectSingleNode("w:tcPr")
+    For Each entry In props.SelectNodes("w:tcMar|w:vAlign")
+        props.RemoveChild entry
+    Next entry
+    Set margin = VtElement(package, "tcMar")
+    For Each side In Array("top", "left", "bottom", "right")
+        VtProperty package, margin, CStr(side), "w", "0"
+        margin.LastChild.setAttribute "w:type", "dxa"
+    Next side
+    props.appendChild margin
+    VtProperty package, props, "vAlign", "val", "center"
+    For Each paraProps In cellNode.SelectNodes("w:p/w:pPr")
+        For Each entry In paraProps.SelectNodes("w:spacing|w:jc")
+            paraProps.RemoveChild entry
+        Next entry
+        VtProperty package, paraProps, "spacing", "before", "0"
+        With paraProps.LastChild
+            .setAttribute "w:after", "0"
+            .setAttribute "w:line", "240"
+            .setAttribute "w:lineRule", "auto"
+        End With
+        VtProperty package, paraProps, "jc", "val", cellAlignmentValue
+    Next paraProps
+End Sub
+
+Private Function VtElement(ByVal package As Object, ByVal localName As String) As Object
+    Set VtElement = package.createNode(1, "w:" & localName, VT_WORD_NS)
+End Function
+
+Private Sub VtProperty(ByVal package As Object, ByVal owner As Object, _
+                       ByVal localName As String, ByVal key As String, ByVal fieldValue As String)
+    Dim node As Object
+    Set node = VtElement(package, localName)
+    node.setAttribute "w:" & key, fieldValue
+    owner.appendChild node
+End Sub
+
+Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal fieldValue As String, _
+                      ByRef vtPermissionId As Long)
+    Dim para As Object, run As Object, runFormatting As Object, node As Object
+    Dim lines As Variant, i As Long
+    Set para = cellNode.SelectSingleNode("w:p")
+    Set runFormatting = para.SelectSingleNode(".//w:rPr")
+    For Each node In para.SelectNodes("*[not(self::w:pPr)]")
+        para.RemoveChild node
+    Next node
+    Set run = VtElement(package, "r")
+    If Not runFormatting Is Nothing Then run.appendChild runFormatting.CloneNode(True)
+    lines = Split(Replace(Replace(FormatExportText(fieldValue), vbCrLf, vbLf), vbCr, vbLf), vbLf)
+    If Len(fieldValue) > 0 Then
+        For i = LBound(lines) To UBound(lines)
+            If i > LBound(lines) Then run.appendChild VtElement(package, "br")
+            Set node = VtElement(package, "t")
+            node.setAttribute "xml:space", "preserve"
+            node.Text = CStr(lines(i))
+            run.appendChild node
+        Next i
+    End If
+    vtPermissionId = vtPermissionId + 1
+    Set node = VtElement(package, "permStart")
+    node.setAttribute "w:id", CStr(vtPermissionId)
+    node.setAttribute "w:edGrp", "everyone"
+    para.appendChild node
+    para.appendChild run
+    VtProperty package, para, "permEnd", "id", CStr(vtPermissionId)
+End Sub
+
+Private Sub FillVtPassport(ByVal package As Object, ByVal tableNode As Object, _
+                           ByVal ws As Worksheet, ByVal s As Long, ByRef vtPermissionId As Long)
+    Dim tags As Variant, values As Variant, cellNode As Object, node As Object
+    Dim i As Long, replaced As Long, txt As String, klass As String, groupCode As String
+    klass = ReadColStr(ws, s + 1, SVC_FIRST)
+    groupCode = ReadColStr(ws, s + 2, SVC_FIRST)
+    tags = Array("Продукт", "Участок", "Среда", "Начало", "Конец", "Изоляция", _
+                 "ГГОСТ", "КГОСТ", "ГТРТС", "КТРТС", "РД", "РДР", "РТ", "РТР", "ИП", "ИГ", "ДПр", "ДПл", "ДГ")
+    values = Array(ReadColStr(ws, s, 2), ReadColStr(ws, s, 1), ReadColStr(ws, s, 9), _
+                   ReadColStr(ws, s + 1, 2), ReadColStr(ws, s + 2, 2), ReadColStr(ws, s + 3, 2), _
+                   klass, VtCategory(ReadColStr(ws, s + 1, 9), klass, " "), _
+                   groupCode, VtCategory(ReadColStr(ws, s + 2, 9), groupCode, "-"), _
+                   VtNumber(ReadColStr(ws, s + 2, 4)), VtNumber(ReadColStr(ws, s + 3, 4)), _
+                   VtNumber(ReadColStr(ws, s, 4)), VtNumber(ReadColStr(ws, s + 1, 4)), _
+                   ReadColStr(ws, s + 2, 5), ReadColStr(ws, s + 2, 7), _
+                   VtNumber(ReadColStr(ws, s + 3, 5)), VtNumber(ReadColStr(ws, s + 3, 6)), _
+                   VtNumber(ReadColStr(ws, s + 3, 7)))
+    For Each cellNode In tableNode.SelectNodes("w:tr[position() > 1]/w:tc")
+        txt = ""
+        For Each node In cellNode.SelectNodes(".//w:t")
+            txt = txt & node.Text
+        Next node
+        For i = 0 To UBound(tags)
+            If txt = "[ВТ_" & tags(i) & "]" Then
+                SetVtCell package, cellNode, CStr(values(i)), vtPermissionId
+                replaced = replaced + 1
+                Exit For
+            End If
+        Next i
+    Next cellNode
+    If replaced <> 19 Then Err.Raise vbObjectError + 124, , "В таблице шаблона ВТ ожидается 19 тегов паспорта."
+End Sub
+
+Private Function VtCategory(ByVal shown As String, ByVal prefix As String, ByVal separator As String) As String
+    If Len(prefix) = 0 Then
+        VtCategory = shown
+    ElseIf Left$(shown, Len(prefix & separator)) = prefix & separator Then
+        VtCategory = Mid$(shown, Len(prefix & separator) + 1)
+    ElseIf shown <> prefix Then
+        VtCategory = shown
+    End If
+End Function
+
+Private Sub CollectVtItems(ByVal ws As Worksheet, ByVal h As Long, ByRef items() As VtItem, ByRef itemCount As Long)
+    Dim r As Long, e As Long, idx As Long, i As Long
+    Dim nm As String, quiz As String, service As String, unitValue As String, mass As String, note As String
+    Dim qty As Double, hasNumericQty As Boolean, key As String, part As Variant, massOK As Boolean, localCode As String
+    Dim foundItems As Object
+    Dim keys() As ElementSortKey, sortedIndex() As Long, sortedItems() As VtItem
+    Dim cName As Long, cQuiz As Long, cUnit As Long, cQty As Long, cMass As Long, cNote As Long, cType As Long
+    itemCount = 0
+    e = BlockEnd(h)
+    If e <= h Then Exit Sub
+    ReDim items(1 To e - h)
+    Set foundItems = CreateObject("Scripting.Dictionary")
+    FindSpecColumns ws, h, cName, cQuiz, cUnit, cQty, cMass, cNote, cType
+    For r = h + 1 To e
+        nm = CanonicalPositionCaption(ws, r, ReadColStr(ws, r, cName))
+        If Len(nm) > 0 Then
+            quiz = ReadColStr(ws, r, cQuiz)
+            service = ReadColStr(ws, r, COL_SERVICE_LIFE)
+            unitValue = ReadColStr(ws, r, cUnit)
+            mass = ReadColStr(ws, r, cMass)
+            note = ReadColStr(ws, r, cNote)
+            ReadColQty ws, r, cQty, qty, hasNumericQty
+            massOK = MassCanPrint(ws, r, cMass)
+            ReviewReportPosition ws, r, h, nm, QuantityIssue(ReadQuantityValue(ws, r, cQty)), massOK, cMass, quiz, False
+            localCode = LocalNonstandardType(ws, r)
+            key = ""
+            For Each part In Array(nm, quiz, service, unitValue, mass, note, localCode, ReportFittingVariant(ws, r))
+                key = key & Len(part) & ":" & part
+            Next part
+            If ValveDrivePowered(ValvePositionDrive(ws, r)) And Len(Trim$(quiz)) = 0 Then key = key & "|" & r
+            If foundItems.exists(key) Then
+                idx = foundItems(key)
+                items(idx).Order.QtySum = items(idx).Order.QtySum + qty
+                If hasNumericQty Then items(idx).Order.HasQty = True
+                If massOK Then items(idx).Order.MassIsValid = True
+            Else
+                itemCount = itemCount + 1
+                foundItems.Add key, itemCount
+                With items(itemCount)
+                    .ServiceLife = service
+                    .Order.MassIsValid = massOK
+                    .Order.NameText = ValveTypography(nm, ReadColStr(ws, r, cType))
+                    .Order.QuizSheet = quiz
+                    .Order.UnitText = unitValue
+                    .Order.UnitMassText = mass
+                    .Order.NoteText = note
+                    .Order.HasQty = hasNumericQty
+                    .Order.QtySum = qty
+                End With
+                modSort.FillElementSortKey ws, r, items(itemCount).Order.Ordering
+            End If
+        End If
+    Next r
+    If itemCount < 2 Then Exit Sub
+    ReDim keys(1 To itemCount)
+    ReDim sortedItems(1 To itemCount)
+    For i = 1 To itemCount
+        keys(i) = items(i).Order.Ordering
+    Next i
+    modSort.SortElementOrder keys, itemCount, sortedIndex
+    For i = 1 To itemCount
+        sortedItems(i) = items(sortedIndex(i))
+    Next i
+    For i = 1 To itemCount
+        items(i) = sortedItems(i)
+    Next i
+End Sub
+
+Private Function VtQuantity(ByRef item As VtItem) As String
+    If item.Order.HasQty Then
+        VtQuantity = VtNumber(item.Order.QtySum)
+    Else
+        VtQuantity = ""
+    End If
+End Function
+
+Private Function VtNumber(ByVal fieldValue As Variant) As String
+    Dim numericText As String
+    VtNumber = CStr(fieldValue)
+    If Len(Trim$(VtNumber)) = 0 Then Exit Function
+    numericText = VtNumber
+    If Not IsNumeric(numericText) Then
+        If InStr(numericText, ",") > 0 And InStr(numericText, ".") > 0 Then Exit Function
+        numericText = Replace(Replace(numericText, ",", "."), ".", Mid$(CStr(0.5), 2, 1))
+        If Not IsNumeric(numericText) Then Exit Function
+    End If
+    VtNumber = Replace(CStr(Application.WorksheetFunction.Round(CDbl(numericText), 2)), ".", ",")
+End Function
+
+Private Sub ValidateVtPages(ByVal wdDoc As Object)
+    Dim tbl As Object, cellObj As Object, rowCursor As Object
+    Dim sectionNo As Long, rowNo As Long, prevRow As Long, rowStart As Long, rowEnd As Long
+    For Each tbl In wdDoc.Tables
+        sectionNo = sectionNo + 1
+        prevRow = 0
+        Set rowCursor = tbl.Range.Duplicate
+        For Each cellObj In tbl.Range.Cells
+            rowNo = cellObj.RowIndex
+            If rowNo > 5 Then
+                If rowNo <> prevRow Then
+                    If prevRow > 0 Then CheckVtRowPages rowCursor, rowStart, rowEnd, sectionNo, prevRow
+                    rowStart = cellObj.Range.Start
+                    prevRow = rowNo
+                End If
+                rowEnd = cellObj.Range.End - 2
+            End If
+        Next cellObj
+        If prevRow > 0 Then CheckVtRowPages rowCursor, rowStart, rowEnd, sectionNo, prevRow
+    Next tbl
+End Sub
+
+Private Sub CheckVtRowPages(ByVal rowCursor As Object, ByVal rowStart As Long, ByVal rowEnd As Long, _
+                            ByVal sectionNo As Long, ByVal rowNo As Long)
+    Dim firstPage As Long
+    rowCursor.SetRange rowStart, rowStart
+    firstPage = rowCursor.Information(3)
+    rowCursor.SetRange rowEnd, rowEnd
+    If firstPage <> rowCursor.Information(3) Then
+        Err.Raise vbObjectError + 125, , "Участок " & sectionNo & ", позиция " & (rowNo - 5) & _
+            ": строка не помещается целиком на странице ВТ."
+    End If
+End Sub
+
+
+Public Sub RibbonExportSpec(ByVal ribbonControl As Office.IRibbonControl)
+    ExportSpecToWord
+End Sub
+
+Public Sub RibbonExportVt(ByVal ribbonControl As Office.IRibbonControl)
+    ExportVtToWord
+End Sub
+
+
+Private Sub NormalizeReportEnd(ByVal wdDoc As Object, ByVal lastTable As Object)
+    Dim lastPara As Object, testPara As Object, drawing As Object, i As Long
+    Set lastPara = wdDoc.Paragraphs.last.Range
+    If lastPara.Start < lastTable.Range.End Or lastPara.Text <> vbCr Then Exit Sub
+    If lastPara.InlineShapes.Count > 0 Or lastPara.Bookmarks.Count > 0 Or lastPara.Fields.Count > 0 Then Exit Sub
+    For i = wdDoc.Paragraphs.Count - 1 To 1 Step -1
+        Set testPara = wdDoc.Paragraphs(i).Range
+        If testPara.Start < lastTable.Range.End Or testPara.Text <> vbCr Then Exit For
+        If testPara.InlineShapes.Count > 0 Or testPara.Bookmarks.Count > 0 Or testPara.Fields.Count > 0 Then Exit For
+        For Each drawing In wdDoc.Shapes
+            If drawing.Anchor.Start >= testPara.Start And drawing.Anchor.Start < testPara.End Then GoTo retainLast
+        Next drawing
+        testPara.Delete
+    Next i
+retainLast:
+    Set lastPara = wdDoc.Paragraphs.last.Range
+    lastPara.Font.Size = 1
+    With lastPara.ParagraphFormat
+        .SpaceBefore = 0
+        .SpaceAfter = 0
+        .LineSpacingRule = 4
+        .LineSpacing = 1
+        .KeepWithNext = False
+        .KeepTogether = False
+        .PageBreakBefore = False
+        .WidowControl = False
+    End With
+End Sub
+
+Private Function ReportFittingVariant(ByVal ws As Worksheet, ByVal r As Long) As String
+    Dim sizeField As String
+    Select Case CStr(ws.Cells(r, col("Тип")).Value2)
+        Case "ELBOW", "ELBOW_1DN": sizeField = "Угол"
+        Case "TEE": sizeField = "S2"
+        Case "TRANS": sizeField = "Длина"
+        Case Else: Exit Function
+    End Select
+    ReportFittingVariant = CStr(ws.Cells(r, col(sizeField)).Value2)
+End Function
+
 

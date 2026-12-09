@@ -1,0 +1,240 @@
+==============================================================================
+COMPONENT: modWorkData   TYPE: Module
+==============================================================================
+Option Explicit
+
+Public Type ConstructionLengths
+    UnitM As Double
+    PositionM As Double
+    ValveAssemblyM As Double
+    workM As Double
+    testM As Double
+    blindFlangeOmitted As Boolean
+End Type
+
+' Для трубы единица учёта — один метр, а количество уже выражено в метрах.
+Public Function LengthsOfPosition(ByVal r As Long, Optional ByVal includeTest As Boolean = True) As ConstructionLengths
+    Dim ws As Worksheet, code As String, quantity As Double, sizeMm As Double
+    Dim storedMm As Double, result As ConstructionLengths, dn As Double, pn As Double
+    Dim dimRow As Long, appliesToWork As Boolean, blindSurface As String
+
+    Set ws = ShSv()
+    If Len(Trim$(CStr(ws.Cells(r, col("Наименование")).Value2))) = 0 Then Exit Function
+    code = UCase$(Trim$(CStr(ws.Cells(r, col("Тип")).Value2)))
+    If modSort.IsOutsideBase(code, CStr(ws.Cells(r, col("Статус")).Value2)) Then Exit Function
+    If Len(LocalNonstandardType(ws, r)) > 0 Then Exit Function
+    quantity = PositiveCellValue(ws.Cells(r, col("Кол-во")).Value2)
+    If quantity <= 0 Then Exit Function
+    storedMm = PositiveNumber(ws.Cells(r, col("Длина")).Value2)
+    dn = PositiveNumber(ws.Cells(r, col("DN")).Value2)
+    pn = PositiveNumber(ws.Cells(r, col("PN")).Value2)
+
+    Select Case code
+        Case "PIPE_SMLS", "PIPE_SMLS_CD", "PIPE_WELD"
+            If Trim$(CStr(ws.Cells(r, col("Ед.изм.")).Value2)) <> "м" Then Err.Raise vbObjectError + 160, , "Строка " & r & ": длина трубы должна быть в метрах."
+            sizeMm = 1000#
+            appliesToWork = True
+        Case "ELBOW", "ELBOW_1DN"
+            sizeMm = ElbowLengthMm(ws, r, code, dn)
+            appliesToWork = True
+        Case "TEE"
+            dimRow = TeePositionRow(ws, r)
+            If dimRow > 0 Then sizeMm = 2# * PositiveNumber(BVal(dimRow, 6))
+            appliesToWork = True
+        Case "TRANS", "CAP"
+            sizeMm = storedMm
+            If code = "CAP" And sizeMm = 0 Then
+                UseBase code
+                dimRow = CatalogKeyRow(CStr(ws.Cells(r, col("КлючБазы")).Value2), 6)
+                If dimRow > 0 Then sizeMm = PositiveNumber(BVal(dimRow, 5))
+            End If
+            appliesToWork = True
+        Case "FLANGE"
+            If Not includeTest Then Exit Function
+            sizeMm = FlangeLengthMm(dn, pn, CStr(ws.Cells(r, col("ТипФ")).Value2), _
+                CStr(ws.Cells(r, col("УплПов")).Value2), PositiveNumber(ws.Cells(r, col("Ряд")).Value2))
+        Case "BLIND_INT"
+            If Not includeTest Then Exit Function
+            UseBase code
+            dimRow = CatalogKeyRow(CStr(ws.Cells(r, col("КлючБазы")).Value2), 6)
+            If dimRow > 0 Then sizeMm = PositiveNumber(BVal(dimRow, 7))
+        Case "BLIND_FL"
+            If Not includeTest Then Exit Function
+            blindSurface = Trim$(CStr(ws.Cells(r, col("УплПов")).Value2))
+            If Len(blindSurface) > 0 Then
+                dimRow = BlindFlRow(dn, pn, blindSurface, CLng(PositiveNumber(ws.Cells(r, col("Ряд")).Value2)))
+                If dimRow > 0 Then sizeMm = PositiveNumber(BVal(dimRow, 7))
+            End If
+            If sizeMm <= 0 Then Err.Raise vbObjectError + 165, , _
+                "Строка " & r & ": в tBlindsFl нет длины для сохранённой комбинации DN, PN, ряда и поверхности."
+        Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F"
+            If Not includeTest Then Exit Function
+            sizeMm = storedMm
+            If sizeMm = 0 Then
+                dimRow = ArmRow(code, dn, pn)
+                If dimRow > 0 Then sizeMm = PositiveNumber(BVal(dimRow, 5))
+            End If
+            If sizeMm > 0 Then
+                result.ValveAssemblyM = sizeMm / 1000#
+                If code <> "VALVE_M" Then
+                    result.ValveAssemblyM = result.ValveAssemblyM + ValveAccessoriesMm(dn, pn, _
+                        CStr(ws.Cells(r, col("ПарамАрм")).Value2), r, result.blindFlangeOmitted) / 1000#
+                End If
+            End If
+        Case Else
+            Exit Function
+    End Select
+    If sizeMm <= 0 Then Err.Raise vbObjectError + 161, , "Строка " & r & ": не найдена строительная длина для " & code & "."
+    result.UnitM = sizeMm / 1000#
+    result.PositionM = result.UnitM * quantity
+    If appliesToWork Then result.workM = result.PositionM
+    If includeTest Then
+        If result.ValveAssemblyM > 0 Then
+            result.testM = result.ValveAssemblyM * quantity
+        Else
+            result.testM = result.PositionM
+        End If
+    End If
+    LengthsOfPosition = result
+End Function
+
+Public Sub SectionConstructionLengths(ByVal s As Long, ByRef workM As Double, ByRef testM As Double, _
+                                      ByRef blindFlangeOmitted As Boolean)
+    Dim r As Long, h As Long, item As ConstructionLengths, includeTest As Boolean
+    workM = 0
+    testM = 0
+    blindFlangeOmitted = False
+    h = s + 4
+    If CStr(ShSv().Cells(h, MARKCOL).Value2) <> "HDR" Then Exit Sub
+    includeTest = Not IsDemolitionSection(s)
+    For r = h + 1 To BlockEnd(h)
+        item = LengthsOfPosition(r, includeTest)
+        workM = workM + item.workM
+        testM = testM + item.testM
+        blindFlangeOmitted = blindFlangeOmitted Or item.blindFlangeOmitted
+    Next r
+End Sub
+
+Private Function ElbowLengthMm(ByVal ws As Worksheet, ByVal r As Long, ByVal code As String, ByVal dn As Double) As Double
+    Dim i As Long, outerMm As Double, angle As Double, n As Long
+    If dn = 0 Then dn = PositiveNumber(ws.Cells(r, col("DNсорт")).Value2)
+    If dn = 0 Then
+        outerMm = PositiveNumber(ws.Cells(r, col("D")).Value2)
+        n = SprRows("tD")
+        For i = 1 To n
+            If PositiveNumber(SprVal("tD", i, 1)) = outerMm And outerMm > 0 Then
+                dn = PositiveNumber(SprVal("tD", i, 2))
+                Exit For
+            End If
+        Next i
+    End If
+    angle = PositiveNumber(ws.Cells(r, col("Угол")).Value2)
+    ElbowLengthMm = ElbowRadiusFactor(code) * dn * angle * (4# * Atn(1#) / 180#)
+End Function
+
+Private Function CatalogKeyRow(ByVal keyText As String, ByVal keyCol As Long) As Long
+    Dim i As Long
+    If Len(keyText) = 0 Then Exit Function
+    For i = 1 To BRows()
+        If CStr(BVal(i, keyCol)) = keyText Then
+            CatalogKeyRow = i
+            Exit Function
+        End If
+    Next i
+End Function
+
+Private Function FlangeLengthMm(ByVal dn As Double, ByVal pn As Double, ByVal flangeType As String, _
+                                ByVal surfaceCode As String, ByVal flangeSeries As Double) As Double
+    Dim i As Long
+    If flangeType = "1" Then flangeType = "01"
+    UseBase "FLANGE"
+    For i = 1 To BRows()
+        If Abs(BNum(i, 1, "tFlanges") - dn) < 0.001 And Abs(BNum(i, 2, "tFlanges") - pn) < 0.001 And _
+           CStr(BVal(i, 3)) = flangeType And CStr(BVal(i, 4)) = surfaceCode And _
+           PositiveNumber(BVal(i, 5)) = flangeSeries Then
+            FlangeLengthMm = PositiveNumber(BVal(i, 8))
+            Exit Function
+        End If
+    Next i
+End Function
+
+Private Function ValveAccessoriesMm(ByVal dn As Double, ByVal pn As Double, ByVal params As String, _
+                                    ByVal r As Long, ByRef blindFlangeOmitted As Boolean) As Double
+    Dim parts() As String, flangeType As String, surfaceCode As String, flangeCount As Long
+    Dim ownMm As Double, dimRow As Long, assemblyBlindSurface As String
+    parts = Split(params, "|")
+    If UBound(parts) < 17 Then Err.Raise vbObjectError + 162, , "Строка " & r & ": не сохранена монтажная комплектность арматуры."
+    flangeType = "11"
+    If parts(12) = "1" Then flangeType = parts(13)
+    surfaceCode = IIf(Left$(parts(6), 1) = "E", "E", "B")
+    flangeCount = IIf(parts(10) = "1", 1, 2)
+    ownMm = FlangeLengthMm(dn, pn, flangeType, surfaceCode, 1)
+    If ownMm <= 0 Then Err.Raise vbObjectError + 163, , "Строка " & r & ": не найдена длина ответного фланца " & flangeType & ", DN " & dn & ", PN " & pn & "."
+    ValveAccessoriesMm = ownMm * flangeCount
+    If parts(10) = "1" Then
+        Select Case UCase$(Trim$(parts(6)))
+            Case "B-B"
+                assemblyBlindSurface = "B"
+            Case "E-F"
+                If UBound(parts) >= 19 Then assemblyBlindSurface = parts(19)
+                If assemblyBlindSurface <> "E" And assemblyBlindSurface <> "F" Then assemblyBlindSurface = ""
+        End Select
+        If Len(assemblyBlindSurface) = 0 Then
+            blindFlangeOmitted = True
+        Else
+            dimRow = BlindFlRow(dn, pn, assemblyBlindSurface)
+            ownMm = 0
+            If dimRow > 0 Then ownMm = PositiveNumber(BVal(dimRow, 7))
+            If ownMm <= 0 Then Err.Raise vbObjectError + 165, , _
+                "Строка " & r & ": не найдена длина комплектной фланцевой заглушки " & assemblyBlindSurface & "."
+            ValveAccessoriesMm = ValveAccessoriesMm + ownMm
+        End If
+    End If
+    If parts(7) = "1" Then
+        If parts(8) <> BlindIntExecBase(True) And parts(8) <> BlindIntExecBase(False) Then
+            Err.Raise vbObjectError + 164, , "Строка " & r & ": неизвестно исполнение межфланцевой заглушки."
+        End If
+        dimRow = BlindIntRow(1, dn, pn, (parts(8) = BlindIntExecBase(True)))
+        ownMm = 0
+        If dimRow > 0 Then ownMm = PositiveNumber(BVal(dimRow, 7))
+        If ownMm <= 0 Then Err.Raise vbObjectError + 164, , "Строка " & r & ": не найдена длина межфланцевой заглушки."
+        ValveAccessoriesMm = ValveAccessoriesMm + ownMm
+    End If
+End Function
+
+Private Function PositiveNumber(ByVal v As Variant) As Double
+    If IsNumeric(v) Then
+        If CDbl(v) > 0 Then PositiveNumber = CDbl(v)
+    End If
+End Function
+
+Public Function WeldGroups(ByVal total As Variant, ByVal angleCount As Variant, ByVal guarantee As Variant, _
+                           ByVal guaranteeAngle As Variant, ByRef groups As Variant, ByRef reason As String) As Boolean
+    Dim n As Double, a As Double, g As Double, ga As Double
+    groups = Empty
+    reason = ""
+    If Not ReadWeldCount(total, n) Or Not ReadWeldCount(angleCount, a) Or _
+       Not ReadWeldCount(guarantee, g) Or Not ReadWeldCount(guaranteeAngle, ga) Then
+        reason = "количества должны быть целыми неотрицательными числами"
+    ElseIf a > n Then
+        reason = "угловых больше общего количества"
+    ElseIf g > n - a Then
+        reason = "гарантийных неугловых больше всех неугловых"
+    ElseIf ga > a Then
+        reason = "гарантийных угловых больше всех угловых"
+    Else
+        groups = Array(n - a - g, a - ga, g, ga, n)
+        WeldGroups = True
+    End If
+End Function
+
+Private Function ReadWeldCount(ByVal v As Variant, ByRef output As Double) As Boolean
+    If VarType(v) = vbEmpty Then
+        ReadWeldCount = True
+    ElseIf IsNumeric(v) Then
+        output = CDbl(v)
+        ReadWeldCount = (output >= 0 And output = Fix(output))
+    End If
+End Function
+
+

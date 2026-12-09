@@ -4,9 +4,59 @@ COMPONENT: frmSection   TYPE: Form
 Option Explicit
 Private mSec As Long
 Private mLoading As Boolean
+Private mFieldColors As Collection
+Private mWasDemolition As Boolean
+Private mSavedTechnical As Collection
+
+Private Sub UserForm_Initialize()
+Dim nm As Variant
+Set mFieldColors = New Collection
+For Each nm In DemolitionFields()
+mFieldColors.Add Me.Controls(CStr(nm)).BackColor, CStr(nm)
+Next nm
+End Sub
+
+Private Function DemolitionFields() As Variant
+DemolitionFields = Array("txtMark", "txtProduct", "txtStart", "txtEnd", _
+    "txtTw", "txtTd", "txtPw", "txtPd", "cboTestMed", "cboTightMed", _
+    "cboState", "cboClassG", "cboGroupTR", "lblP1", "lblP2", "lblP3", "lblCatG", "lblCatTR")
+End Function
+
+Private Sub ApplyDemolitionMode()
+Dim nm As Variant, disabled As Boolean
+disabled = Me.chkDemolition.Value
+For Each nm In DemolitionFields()
+With Me.Controls(CStr(nm))
+.Enabled = Not disabled
+.BackColor = IIf(disabled, RGB(235, 204, 204), mFieldColors(CStr(nm)))
+End With
+Next nm
+UpdateHeightCaption
+UpdatePLabels
+UpdateCatLabels
+End Sub
+
+Private Sub UpdateHeightCaption()
+    Dim captionText As String, savedHeight As String
+    captionText = IIf(Me.chkDemolition.Value, "Высота демонтажа", "Высота монтажа")
+    If mSec > 0 And Me.cboHeight.ListIndex < 0 Then
+        savedHeight = CStr(ShSv().Cells(mSec + 3, 8).Value2)
+        If Len(savedHeight) > 0 Then captionText = captionText & " (" & savedHeight & ")"
+    End If
+    Me.lblHeight.Caption = captionText
+    Me.lblHeight.ControlTipText = captionText
+End Sub
+
+Private Sub cboHeight_Change()
+    If Not mLoading Then UpdateHeightCaption
+End Sub
+
+Private Sub chkDemolition_Click()
+If Not mLoading Then ApplyDemolitionMode
+End Sub
 
 Public Sub ShowFor(ByVal targetCell As Range)
-Dim ws As Worksheet, s As Long
+Dim ws As Worksheet, s As Long, nm As Variant
 On Error GoTo fail
 s = SecOfRow(targetCell.row)
 If s = 0 Then Err.Raise vbObjectError + 60, , "Ячейка не относится к описанию участка."
@@ -36,10 +86,15 @@ FillCombo Me.cboIns, modLayout.INS_LIST
 SelIf Me.cboIns, CStr(ws.Cells(s + 3, 2).Value)
 FillCombo Me.cboHeight, modLayout.HEIGHT_LIST
 SelIf Me.cboHeight, CStr(ws.Cells(s + 3, 8).Value)
+mWasDemolition = IsDemolitionSection(s)
+Set mSavedTechnical = New Collection
+For Each nm In DemolitionFields()
+If Left$(CStr(nm), 3) <> "lbl" Then mSavedTechnical.Add Me.Controls(CStr(nm)).Value, CStr(nm)
+Next nm
+Me.chkDemolition.Value = mWasDemolition
 mLoading = False
 ApplyVacuumLabels
-UpdatePLabels
-UpdateCatLabels
+ApplyDemolitionMode
 Me.show vbModal
 Exit Sub
 fail:
@@ -65,7 +120,7 @@ cbo.ListIndex = -1
 End Sub
 
 Private Function NumStr(ByVal v As Variant) As String
-If IsNumeric(v) And Not isEmpty(v) Then NumStr = CStr(CDbl(v)) Else NumStr = ""
+If IsNumeric(v) And Not IsEmpty(v) Then NumStr = CStr(CDbl(v)) Else NumStr = ""
 End Function
 
 Private Function TightFromCell(ByVal v As Variant) As String
@@ -77,6 +132,15 @@ Dim t As String
 t = Trim$(CStr(v))
 If t = "гидр." Or t = "пневм." Then TestMedFromCell = t Else TestMedFromCell = "(не проводить)"
 End Function
+
+Private Sub PutSectionText(ByVal fieldCell As Range, ByVal fieldText As String)
+    fieldCell.NumberFormat = "@"
+    If Len(fieldText) = 0 Then
+        ClearCell fieldCell
+    Else
+        fieldCell.Value2 = "'" & fieldText
+    End If
+End Sub
 
 Private Sub PutNum(ByVal rng As Range, ByVal txt As String)
 If Len(Trim$(txt)) = 0 Or Not IsNumeric(Trim$(txt)) Then
@@ -108,24 +172,43 @@ Me.lblPd.Caption = IIf(vac, "Расчётное разрежение, МПа:", 
 End Sub
 
 Private Sub UpdatePLabels()
-Dim pd As String, pw As String, medOk As Boolean, tightOk As Boolean
-pd = Trim$(Me.txtPd.Value): pw = Trim$(Me.txtPw.Value)
-medOk = (Me.cboTestMed.ListIndex >= 0) And Me.cboTestMed.Value <> "(не проводить)" _
-And Len(pd) > 0 And IsNumeric(pd)
-tightOk = (Me.cboTightMed.Value = "пневм.") And Len(pw) > 0 And IsNumeric(pw)
-If medOk Then
-Me.lblP1.Caption = Format(CDbl(pd) * 1.43, "0.00")
-Me.lblP2.Caption = Format(CDbl(pd), "0.00")
-Else
-Me.lblP1.Caption = "": Me.lblP2.Caption = ""
-End If
-If tightOk Then Me.lblP3.Caption = Format(CDbl(pw), "0.00") Else Me.lblP3.Caption = ""
+    Dim pd As String, pw As String, medOk As Boolean, tightOk As Boolean, vacuumMode As Boolean
+    Me.lblP1.Caption = "": Me.lblP2.Caption = "": Me.lblP3.Caption = ""
+    If Me.chkDemolition.Value Then Exit Sub
+    vacuumMode = (Me.cboState.Value = "вакуум")
+    pd = Trim$(Me.txtPd.Value): pw = Trim$(Me.txtPw.Value)
+    medOk = (Me.cboTestMed.ListIndex >= 0 And Me.cboTestMed.Value <> "(не проводить)")
+    tightOk = (Me.cboTightMed.Value = "пневм.")
+    If vacuumMode Then
+        If medOk Then
+            Me.lblP1.Caption = Format(VAC_STRENGTH_DENSITY, "0.00")
+            Me.lblP2.Caption = Me.lblP1.Caption
+        End If
+        If tightOk Then Me.lblP3.Caption = Format(VAC_TIGHTNESS, "0.00")
+    Else
+        If medOk And Len(pd) > 0 And IsNumeric(pd) Then _
+            Me.lblP1.Caption = Format(PreviewTestPressure(Application.Max(0.2, 1.43 * CDbl(pd))), "0.00")
+        If Len(pw) > 0 And IsNumeric(pw) Then
+            If medOk Then Me.lblP2.Caption = Format(PreviewTestPressure(CDbl(pw)), "0.00")
+            If tightOk Then Me.lblP3.Caption = Format(PreviewTestPressure(CDbl(pw)), "0.00")
+        End If
+    End If
 End Sub
+
+Private Function PreviewTestPressure(ByVal pressureValue As Double) As Double
+    With Application.WorksheetFunction
+        PreviewTestPressure = .RoundUp(.Round(pressureValue, 12), 2)
+    End With
+End Function
 
 Private Sub UpdateCatLabels()
 Dim klass As String, grp As String, st As String, cat As String
 Dim press As Double, temp As Double, diam As Double
 Dim hasP As Boolean, hasT As Boolean, vac As Boolean
+If Me.chkDemolition.Value Then
+Me.lblCatG.Caption = "": Me.lblCatTR.Caption = ""
+Exit Sub
+End If
 klass = "": grp = ""
 If Me.cboClassG.ListIndex >= 0 Then klass = Me.cboClassG.Value
 If Me.cboGroupTR.ListIndex >= 0 Then grp = Me.cboGroupTR.Value
@@ -193,21 +276,44 @@ Private Sub cboGroupTR_Change()
 If Not mLoading Then UpdateCatLabels
 End Sub
 
+Private Function TechnicalFieldsChanged() As Boolean
+Dim nm As Variant
+For Each nm In DemolitionFields()
+If Left$(CStr(nm), 3) <> "lbl" Then
+If Me.Controls(CStr(nm)).Value <> mSavedTechnical(CStr(nm)) Then
+TechnicalFieldsChanged = True
+Exit Function
+End If
+End If
+Next nm
+End Function
+
 ' ==================== КНОПКИ ====================
 Private Sub btnOK_Click()
 Dim ws As Worksheet, s As Long
 Dim cl As String, gr As String
-Dim ev As Boolean, scr As Boolean
+Dim ev As Boolean, scr As Boolean, previousVacuum As Boolean
 Set ws = ShSv(): s = mSec
+previousVacuum = SectionIsVacuum(s)
 ev = Application.EnableEvents
 scr = Application.ScreenUpdating
 On Error GoTo fin
 Application.EnableEvents = False
 Application.ScreenUpdating = False
-If Len(Me.txtMark.Value) > 0 Then ws.Cells(s, 1).Value = Me.txtMark.Value Else ClearCell ws.Cells(s, 1)
-If Len(Me.txtProduct.Value) > 0 Then ws.Cells(s, 2).Value = Me.txtProduct.Value Else ClearCell ws.Cells(s, 2)
-If Len(Me.txtStart.Value) > 0 Then ws.Cells(s + 1, 2).Value = Me.txtStart.Value Else ClearCell ws.Cells(s + 1, 2)
-If Len(Me.txtEnd.Value) > 0 Then ws.Cells(s + 2, 2).Value = Me.txtEnd.Value Else ClearCell ws.Cells(s + 2, 2)
+modLayout.SetSectionDemolition s, Me.chkDemolition.Value
+If Me.cboIns.ListIndex >= 0 Then ws.Cells(s + 3, 2).Value = Me.cboIns.Value Else ClearCell ws.Cells(s + 3, 2)
+If Me.cboHeight.ListIndex >= 0 Then
+If CStr(ws.Cells(s + 3, 8).Value) <> Me.cboHeight.Value Then
+ws.Cells(s + 3, 8).Value = Me.cboHeight.Value
+modLayout.ПрименитьМаскуВысоты s, Me.cboHeight.Value
+End If
+End If
+If Not Me.chkDemolition.Value Then
+If Not mWasDemolition Or TechnicalFieldsChanged() Then
+PutSectionText ws.Cells(s, 1), CStr(Me.txtMark.Value)
+PutSectionText ws.Cells(s, 2), CStr(Me.txtProduct.Value)
+PutSectionText ws.Cells(s + 1, 2), CStr(Me.txtStart.Value)
+PutSectionText ws.Cells(s + 2, 2), CStr(Me.txtEnd.Value)
 PutNum ws.Cells(s, 4), Me.txtTw.Value
 PutNum ws.Cells(s + 1, 4), Me.txtTd.Value
 PutNum ws.Cells(s + 2, 4), Me.txtPw.Value
@@ -219,19 +325,16 @@ ClearCell ws.Cells(s + 2, 5)
 End If
 If Me.cboTightMed.Value = "пневм." Then ws.Cells(s + 2, 7).Value = "пневм." Else ClearCell ws.Cells(s + 2, 7)
 If Me.cboState.ListIndex >= 0 Then ws.Cells(s, 9).Value = Me.cboState.Value Else ClearCell ws.Cells(s, 9)
-If Me.cboIns.ListIndex >= 0 Then ws.Cells(s + 3, 2).Value = Me.cboIns.Value Else ClearCell ws.Cells(s + 3, 2)
-If Me.cboHeight.ListIndex >= 0 Then
-ws.Cells(s + 3, 8).Value = Me.cboHeight.Value
-modLayout.ПрименитьМаскуВысоты s, Me.cboHeight.Value
-End If
 cl = "": gr = ""
 If Me.cboClassG.ListIndex >= 0 Then cl = Me.cboClassG.Value
 If Me.cboGroupTR.ListIndex >= 0 Then gr = Me.cboGroupTR.Value
 modCategory.SetClassGOST s, cl
 modCategory.SetClassTRTS s, gr
+End If
 modCategory.ApplyVacuumMode s
-SetTestFormulas s
+SetTestFormulas s, previousVacuum <> SectionIsVacuum(s)
 modCategory.RecalcCategories s
+End If
 modLayout.ПодсветитьДублиУчастка s + 4, True
 fin:
 Application.EnableEvents = ev

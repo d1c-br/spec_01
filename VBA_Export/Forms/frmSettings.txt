@@ -1,0 +1,160 @@
+==============================================================================
+COMPONENT: frmSettings   TYPE: Form
+==============================================================================
+Option Explicit
+
+Private mSettingsUpdating As Boolean
+Private mCompactSo As Boolean, mCompactVt As Boolean, mPreviewVt As Boolean
+
+Private Sub UserForm_Initialize()
+    Me.txtBases.Value = CStr(Лист3.Range("B1").Value2)
+    Me.txtTemplates.Value = CStr(Лист3.Range("B2").Value2)
+    Me.txtSignatures.Value = CStr(Лист3.Range("B3").Value2)
+    mCompactSo = CompactDocumentNames(False)
+    mCompactVt = CompactDocumentNames(True)
+    mPreviewVt = False
+    Me.btnReleaseSignatures.Value = ReleaseUsesSignatures()
+    Me.chkReleaseProtection.Value = ReleaseProtectsDocuments()
+    btnReleaseSignatures_Click
+    Me.mpSettings.Value = 0
+    RefreshSettingsPreview
+End Sub
+
+Private Sub btnBrowseBases_Click()
+    BrowseSettingsFolder Me.txtBases
+End Sub
+
+Private Sub btnBrowseTemplates_Click()
+    BrowseSettingsFolder Me.txtTemplates
+End Sub
+
+Private Sub btnBrowseSignatures_Click()
+    BrowseSettingsFolder Me.txtSignatures
+End Sub
+
+Private Sub BrowseSettingsFolder(ByVal pathField As Object)
+    Dim picker As Object, currentFolder As String
+    Set picker = Application.FileDialog(4)
+    With picker
+        .Title = "Выберите папку"
+        .AllowMultiSelect = False
+        If Len(Trim$(CStr(pathField.Value))) > 0 Then
+            currentFolder = ResolveProjectFolder(CStr(pathField.Value), "")
+            If SettingsFolderAvailable(currentFolder) Then .InitialFileName = currentFolder & "\"
+        Else
+            .InitialFileName = ThisWorkbook.Path & "\"
+        End If
+        If .show = -1 Then pathField.Value = .SelectedItems(1)
+    End With
+End Sub
+
+Private Sub btnSave_Click()
+    Dim pathList As Variant, labels As Variant, missing As String, i As Long
+    On Error GoTo failed
+    pathList = Array(Trim$(CStr(Me.txtBases.Value)), Trim$(CStr(Me.txtTemplates.Value)), _
+                     Trim$(CStr(Me.txtSignatures.Value)))
+    labels = Array("Справочные базы", "Шаблоны документов", "Изображения подписей")
+    For i = 0 To 2
+        If Len(pathList(i)) > 0 Then
+            If Not SettingsFolderAvailable(CStr(pathList(i))) Then
+                missing = missing & vbCrLf & labels(i) & " — " & ResolveProjectFolder(CStr(pathList(i)), "")
+            End If
+        End If
+    Next i
+    If Len(missing) > 0 Then
+        If MsgBox("Сейчас недоступны следующие папки:" & missing & vbCrLf & vbCrLf & _
+                  "Сохранить указанные пути?", vbYesNo + vbExclamation + vbDefaultButton2) <> vbYes Then Exit Sub
+    End If
+    StoreProjectFolders CStr(pathList(0)), CStr(pathList(1)), CStr(pathList(2))
+    StoreDocumentNameFormats mCompactSo, mCompactVt
+    StoreReleaseMode Me.btnReleaseSignatures.Value, Me.chkReleaseProtection.Value
+    Unload Me
+    Exit Sub
+failed:
+    MsgBox "Не удалось сохранить настройки: " & Err.Description, vbExclamation
+End Sub
+
+Private Sub btnCancel_Click()
+    Unload Me
+End Sub
+
+
+
+
+Private Sub btnSoExpanded_Click()
+    SetSettingsFormat False, False
+End Sub
+
+Private Sub btnSoCompact_Click()
+    SetSettingsFormat False, True
+End Sub
+
+Private Sub btnVtExpanded_Click()
+    SetSettingsFormat True, False
+End Sub
+
+Private Sub btnVtCompact_Click()
+    SetSettingsFormat True, True
+End Sub
+
+Private Sub btnPreviewSo_Click()
+    If mSettingsUpdating Then Exit Sub
+    mPreviewVt = False
+    RefreshSettingsPreview
+End Sub
+
+Private Sub btnPreviewVt_Click()
+    If mSettingsUpdating Then Exit Sub
+    mPreviewVt = True
+    RefreshSettingsPreview
+End Sub
+
+Private Sub SetSettingsFormat(ByVal isVt As Boolean, ByVal compactNames As Boolean)
+    If mSettingsUpdating Then Exit Sub
+    If isVt Then
+        mCompactVt = compactNames
+    Else
+        mCompactSo = compactNames
+    End If
+    mPreviewVt = isVt
+    RefreshSettingsPreview
+End Sub
+
+Private Sub RefreshSettingsPreview()
+    Dim sample As String, compactNames As Boolean, documentCaption As String
+    mSettingsUpdating = True
+    SetSettingsSegment Me.btnSoExpanded, Not mCompactSo
+    SetSettingsSegment Me.btnSoCompact, mCompactSo
+    SetSettingsSegment Me.btnVtExpanded, Not mCompactVt
+    SetSettingsSegment Me.btnVtCompact, mCompactVt
+    SetSettingsSegment Me.btnPreviewSo, Not mPreviewVt
+    SetSettingsSegment Me.btnPreviewVt, mPreviewVt
+    mSettingsUpdating = False
+    compactNames = IIf(mPreviewVt, mCompactVt, mCompactSo)
+    documentCaption = IIf(mPreviewVt, "Ведомость трубопроводов", "Сводная спецификация")
+    Me.lblPreviewMode.Caption = documentCaption & " · " & IIf(compactNames, "Компактный формат", "Развёрнутый формат")
+    sample = "Задвижка клиновая фланцевая DN 150 PN 4 МПа." & vbLf & _
+             "Тип управления – ручное через редуктор." & vbLf & _
+             "Класс герметичности А по ГОСТ 9544-2015." & vbLf & _
+             "Температура рабочей среды – до +250 °С." & vbLf & _
+             "Материал корпуса – сталь 20." & vbLf & _
+             "Климатическое исполнение УХЛ1 по ГОСТ 15150-69." & vbLf & _
+             "Рабочая среда – вода перегретая." & vbLf & _
+             "Уплотнительные поверхности фланцев – E и F."
+    If compactNames Then sample = CompactSpecName(sample)
+    Me.txtNamePreview.Value = sample
+End Sub
+
+Private Sub SetSettingsSegment(ByVal segment As Object, ByVal activeSegment As Boolean)
+    segment.Value = activeSegment
+    segment.BackColor = IIf(activeSegment, RGB(214, 230, 245), RGB(245, 246, 248))
+    segment.ForeColor = IIf(activeSegment, RGB(32, 63, 91), RGB(65, 73, 82))
+End Sub
+
+
+
+Private Sub btnReleaseSignatures_Click()
+    Me.btnReleaseSignatures.Caption = IIf(Me.btnReleaseSignatures.Value, "С подписями", "Без подписей")
+End Sub
+
+

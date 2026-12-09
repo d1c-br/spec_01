@@ -25,10 +25,34 @@ Private Function HdrFast(ByRef aMark As Variant, ByVal r As Long) As Long
         If m = "HDR" Then
             If r > i Then HdrFast = i
             Exit Function
-        ElseIf m = "SEC" Then
+        ElseIf m = "SEC" Or m = "GAP" Then
             Exit Function
         End If
     Next i
+End Function
+
+Private Function TouchesDemolitionPassport(ByVal changed As Range, ByRef markers As Variant) As Boolean
+    Dim s As Long, blocked As Range, allowed As Range, hit As Range, editable As Range
+    ' Целая строка может относиться к штатной вставке или удалению элементов.
+    If changed.Columns.Count = Me.Columns.Count Then Exit Function
+    For s = 1 To UBound(markers, 1) - 1
+        If markers(s, 1) = "SEC" Then
+            Set blocked = Me.Range(Me.Cells(s, 1), Me.Cells(s + 3, SEC_LAST))
+            Set hit = Intersect(changed, blocked)
+            If Not hit Is Nothing Then
+                If IsDemolitionSection(s) Then
+                    Set allowed = Union(Me.Cells(s + 3, 2), Me.Cells(s + 3, 8).MergeArea)
+                    Set editable = Intersect(hit, allowed)
+                    If editable Is Nothing Then
+                        TouchesDemolitionPassport = True
+                    Else
+                        TouchesDemolitionPassport = (editable.CountLarge <> hit.CountLarge)
+                    End If
+                    If TouchesDemolitionPassport Then Exit Function
+                End If
+            End If
+        End If
+    Next s
 End Function
 
 ' ==================== ДВОЙНОЙ КЛИК ====================
@@ -50,7 +74,9 @@ Private Sub Worksheet_BeforeDoubleClick(ByVal target As Range, Cancel As Boolean
     If h = 0 Then Exit Sub
     Cancel = True
     k = CStr(Cells(target.row, col("Тип")).Value)
-    If Len(k) = 0 Then
+    If Len(LocalNonstandardType(Me, target.row)) > 0 Then
+        frmNonstandard.ShowFor target.row, False
+    ElseIf Len(k) = 0 Then
         PickAndOpen target.Cells(1, 1)
     Else
         OpenByType k, target.Cells(1, 1)
@@ -62,11 +88,15 @@ End Sub
 Private Sub Worksheet_Change(ByVal target As Range)
     Dim cell As Range, r As Long, h As Long, s As Long
     Dim cB As Long, cQ As Long, cU As Long, cm As Long, cN As Long
-    Dim blk As Object, dupBlk As Object, k As Variant
+    Dim blk As Object, dupBlk As Object, tempChangedRows As Object, k As Variant
     Dim rng As Range, aMark As Variant, lastR As Long
+    Dim formatCells As Range, changedArea As Range, firstPosition As Long, lastPosition As Long
+    Dim firstChanged As Long, lastChanged As Long
+    Dim formatFlags() As Boolean, previousDeferral As Boolean, lastServiceColumn As Long
 
     If mChanging Then Exit Sub
     If FirstHdr() = 0 Then Exit Sub
+    previousDeferral = DeferPositionFormat
     On Error GoTo fin
 
     lastR = LastUsedRow()
@@ -78,6 +108,31 @@ Private Sub Worksheet_Change(ByVal target As Range)
 
     ' маркеры читаем ОДИН раз массивом
     aMark = Me.Range(Me.Cells(1, MARKCOL), Me.Cells(lastR + 1, MARKCOL)).Value
+    If TouchesDemolitionPassport(rng, aMark) Then
+        mChanging = True
+        Application.Undo
+        MsgBox "Для демонтируемого участка доступны только изоляция и высота.", vbInformation
+        GoTo fin
+    End If
+
+    lastServiceColumn = SVC_FIRST + UBound(SvcNames())
+    Set rng = Intersect(rng, Me.Range(Me.Cells(1, 1), Me.Cells(lastR + 1, lastServiceColumn)))
+    If rng Is Nothing Then Exit Sub
+    ReDim formatFlags(1 To lastR + 1)
+    Set formatCells = Intersect(rng, Union(Me.Columns("A:J"), Me.Columns("L:O"), _
+                  Me.Range(Me.Columns(SVC_FIRST), Me.Columns(lastServiceColumn))))
+    If Not formatCells Is Nothing Then
+        firstChanged = lastR + 1
+        For Each changedArea In formatCells.Areas
+            If changedArea.row < firstChanged Then firstChanged = changedArea.row
+            If changedArea.row + changedArea.Rows.Count - 1 > lastChanged Then _
+                lastChanged = changedArea.row + changedArea.Rows.Count - 1
+            For r = changedArea.row To changedArea.row + changedArea.Rows.Count - 1
+                formatFlags(r) = True
+            Next r
+        Next changedArea
+    End If
+    DeferPositionFormat = True
 
     cB = col("Наименование")
     cQ = ColNoSafe("Опросной лист")
@@ -88,6 +143,7 @@ Private Sub Worksheet_Change(ByVal target As Range)
 
     Set blk = CreateObject("Scripting.Dictionary")
     Set dupBlk = CreateObject("Scripting.Dictionary")
+    Set tempChangedRows = CreateObject("Scripting.Dictionary")
     mChanging = True
 
     For Each cell In rng.Cells
@@ -110,12 +166,20 @@ Private Sub Worksheet_Change(ByVal target As Range)
             End If
         End If
 
+        If cell.Column >= 5 And cell.Column <= 7 Then
+            s = SecOfRow(cell.row)
+            If s > 0 And cell.row = s + 3 And VarType(cell.Value2) = vbEmpty Then SetTestFormulas s
+        End If
+
         ' колонка I: состояние среды / ввод класса ГОСТ / ввод класса ТР ТС
         If cell.Column = 9 Then
             s = SecOfRow(cell.row)
             If s > 0 Then
                 Select Case cell.row
-                    Case s: modCategory.RecalcCategories s
+                    Case s
+                        If SectionIsVacuum(s) <> (CStr(Cells(s + 2, 3).Value2) = "Рабочее разрежение, МПа:") Then _
+                            SetTestFormulas s, True
+                        modCategory.RecalcCategories s
                     Case s + 1: modCategory.SetClassGOST s, CStr(cell.Value)
                     Case s + 2: modCategory.SetClassTRTS s, CStr(cell.Value)
                 End Select
@@ -125,7 +189,9 @@ Private Sub Worksheet_Change(ByVal target As Range)
         ' колонка D: температуры/давления участка -> пересчёт категорий
         If cell.Column = 4 Then
             s = SecOfRow(cell.row)
-            If s > 0 And cell.row <= s + 3 Then modCategory.RecalcCategories s
+            If s > 0 And cell.row <= s + 3 Then
+                modCategory.RecalcCategories s
+            End If
         End If
 
         ' маска высоты: проставить всем позициям участка и перекрасить дубли
@@ -155,8 +221,12 @@ Private Sub Worksheet_Change(ByVal target As Range)
                     ClearPosRow r
                 Else
                     Cells(r, col("№ввода")).ClearContents
-                    If Not RecognizeAndWrite(Cells(r, cB), CStr(cell.Value)) Then
-                        ClearTechParams r
+                    If IsCopiedCheckValve(rng, r) Or HasCopiedCanonicalValve(target, r) Then
+                        Cells(r, col("№ввода")).Value2 = NextInputNo()
+                        RefreshValveDisplayRow Me, r
+                    ElseIf Not RecognizeAndWrite(Cells(r, cB), CanonicalPositionCaption(Me, r, CStr(cell.Value))) Then
+                        If Not KeepRegisteredIdentity(Me, r) Then ClearTechParams r
+                        tempChangedRows(CStr(r)) = r
                     End If
                 End If
                 If Not blk.exists(CStr(h)) Then blk.Add CStr(h), h
@@ -168,11 +238,17 @@ Private Sub Worksheet_Change(ByVal target As Range)
                cell.Column = modLayout.COL_HEIGHT Then
             h = HdrFast(aMark, cell.row)
             If h > 0 Then
+                If cell.Column = cQ Then RefreshValvePositionKey Me, cell.row
+                If cell.Column = cU Or cell.Column = cm Then tempChangedRows(CStr(cell.row)) = cell.row
                 If Not dupBlk.exists(CStr(h)) Then dupBlk.Add CStr(h), h
             End If
         End If
 
     Next cell
+
+    For Each k In tempChangedRows.keys
+        RecognizeLocalNonstandard Me, CLng(tempChangedRows(k)), True
+    Next k
 
     ' наименование: перенумерация (внутри уже есть подсветка)
     For Each k In blk.keys
@@ -184,7 +260,23 @@ Private Sub Worksheet_Change(ByVal target As Range)
         If Not blk.exists(k) Then ПодсветитьДублиУчастка CLng(dupBlk(k)), True
     Next k
 
+    DeferPositionFormat = previousDeferral
+    If Not formatCells Is Nothing Then
+        For r = firstChanged To lastChanged
+            If formatFlags(r) Then formatFlags(r) = (HdrFast(aMark, r) > 0)
+            If formatFlags(r) Then
+                If firstPosition = 0 Then firstPosition = r
+                lastPosition = r
+            ElseIf firstPosition > 0 Then
+                FormatPositionRows firstPosition, lastPosition
+                firstPosition = 0
+            End If
+        Next r
+        If firstPosition > 0 Then FormatPositionRows firstPosition, lastPosition
+    End If
+
 fin:
+    DeferPositionFormat = previousDeferral
     mChanging = False
     If Err.Number <> 0 Then
         If Err.Number <> vbObjectError + 20 And Err.Number <> vbObjectError + 21 Then
@@ -223,4 +315,26 @@ End Sub
 Private Sub Worksheet_PivotTableAfterValueChange(ByVal TargetPivotTable As PivotTable, ByVal TargetRange As Range)
 
 End Sub
+
+
+
+Private Function IsCopiedCheckValve(ByVal changed As Range, ByVal r As Long) As Boolean
+    If CStr(Me.Cells(r, col("Тип")).Value2) <> "CHECK_VALVE_F" Then Exit Function
+    IsCopiedCheckValve = Not Intersect(changed, Me.Cells(r, col("ПарамАрм"))) Is Nothing _
+                         And Not Intersect(changed, Me.Cells(r, col("Тип"))) Is Nothing _
+                         And Not Intersect(changed, Me.Cells(r, col("Масса 1 ед"))) Is Nothing
+End Function
+
+
+
+
+Private Function HasCopiedCanonicalValve(ByVal changed As Range, ByVal r As Long) As Boolean
+    If Not IsValveType(CStr(Me.Cells(r, col("Тип")).Value2)) Then Exit Function
+    If Intersect(changed, Me.Cells(r, VALVE_CANONICAL_COL)) Is Nothing Then Exit Function
+    If Intersect(changed, Me.Cells(r, col("Тип"))) Is Nothing Then Exit Function
+    If Intersect(changed, Me.Cells(r, col("ПарамАрм"))) Is Nothing Then Exit Function
+    If Intersect(changed, Me.Cells(r, col("Масса 1 ед"))) Is Nothing Then Exit Function
+    HasCopiedCanonicalValve = Len(CStr(Me.Cells(r, VALVE_CANONICAL_COL).Value2)) > 0
+End Function
+
 

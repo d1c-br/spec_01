@@ -5,9 +5,11 @@ Option Explicit
 Private mTarget As Range, mLoading As Boolean
 Private mCode As String
 Private mUpdating As Boolean
+Private mBlindSurface As Object, mBlindSurfaceLabel As Object
+
 
 Public Sub ShowFor(ByVal targetCell As Range, Optional ByVal code As String = "VALVE")
-Dim ws As Worksheet, r As Long, params As String, p() As String
+Dim ws As Worksheet, r As Long, params As String, p() As String, savedBlindSurface As String
 On Error GoTo fail
 Set mTarget = targetCell
 Set ws = targetCell.Worksheet
@@ -63,6 +65,7 @@ SelIf Me.cboZPExec, p(8)
 SelIf Me.cboZPSteel, p(9)
 Me.chkZF.Value = (p(10) = "1")
 SelIf Me.cboZFSteel, p(11)
+If UBound(p) >= 19 Then savedBlindSurface = p(19)
 Me.chkOF.Value = (p(12) = "1")
 SelIf Me.cboOFTyp, p(13)
 Me.chkPR.Value = (p(14) = "1")
@@ -75,7 +78,14 @@ End If
 Else
 SetDefaults
 End If
+Me.Controls("txtDriveQuiz").Value = CStr(ws.Cells(r, 3).Value2)
+If mCode = "CHECK_VALVE_F" Then
+    ApplyCheckValveLayout
+Else
+    UpdateValveDriveControls Me, mCode, ValveDriveFromParams(mCode, params)
+End If
 UpdateVisibility
+If Not mBlindSurface Is Nothing Then SelIf mBlindSurface, savedBlindSurface
 modValveMass.MassInit Me, mCode, params
 mLoading = False
 Me.show vbModal
@@ -110,7 +120,7 @@ mLoading = wasLoading
 End Sub
 
 Private Function NumTxt0(ByVal v As Variant) As String
-    If IsNumeric(v) And Not isEmpty(v) Then NumTxt0 = NumTxt(v)
+    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
 End Function
 
 Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
@@ -136,6 +146,31 @@ SelIf Me.cboPN, cur
 mLoading = wasLoading
 End Sub
 
+Private Sub UpdateBlindSurfaceControl(ByVal showSurface As Boolean)
+    If mBlindSurface Is Nothing Then
+        Set mBlindSurfaceLabel = Me.Controls.Add("Forms.Label.1", "lblZFSurface", False)
+        With mBlindSurfaceLabel
+            .Caption = "Упл. пов. заглушки"
+            .Left = Me.cboZFSteel.Left + Me.cboZFSteel.Width + 8
+            .Top = Me.cboZFSteel.Top + 3
+            .Width = 108
+            .Height = 16
+        End With
+        Set mBlindSurface = Me.Controls.Add("Forms.ComboBox.1", "cboZFSurface", False)
+        With mBlindSurface
+            .Left = mBlindSurfaceLabel.Left + mBlindSurfaceLabel.Width
+            .Top = Me.cboZFSteel.Top
+            .Width = 52
+            .Height = Me.cboZFSteel.Height
+            .style = 2
+            .AddItem "E"
+            .AddItem "F"
+        End With
+    End If
+    mBlindSurfaceLabel.Visible = showSurface
+    mBlindSurface.Visible = showSurface
+End Sub
+
 Private Sub UpdateVisibility()
     Dim dnVal As Double, pnVal As Double
     Dim hasDN As Boolean, hasPN As Boolean, known As Boolean
@@ -145,6 +180,7 @@ Private Sub UpdateVisibility()
     mUpdating = True
     On Error GoTo fin
 
+    Me.cboUpl.Enabled = Not ValveDrivePowered(ValveFormDrive(Me))
     hasDN = (Me.cboDN.ListIndex >= 0)
     hasPN = (Me.cboPN.ListIndex >= 0)
     known = hasDN And hasPN
@@ -152,6 +188,8 @@ Private Sub UpdateVisibility()
     If hasDN Then dnVal = CDbl(Me.cboDN.Value)
     If hasPN Then pnVal = CDbl(Me.cboPN.Value)
     upl = IIf(Me.cboUpl.ListIndex >= 0, Me.cboUpl.Value, "B-B")
+
+    If mCode = "CHECK_VALVE_F" Then GoTo companionFlanges
 
     ' --- межфланцевая заглушка ---
     If dnVal > 600 Then
@@ -179,8 +217,10 @@ Private Sub UpdateVisibility()
         Me.chkZF.Enabled = True
     End If
     If Not Me.chkZF.Enabled Then Me.chkZF.Value = False
+    UpdateBlindSurfaceControl Me.chkZF.Value And upl = "E-F"
     Me.cboZFSteel.Enabled = Me.chkZF.Value
 
+companionFlanges:
     ' --- ответные фланцы: тип 01 только где он есть в базе ---
     Me.cboOFTyp.Enabled = Me.chkOF.Value
     If Me.chkOF.Value Then RefillOFTyp dnVal, pnVal, upl, known
@@ -236,101 +276,219 @@ Private Function BuildParams() As String
 End Function
 
 ' ==================== РАЗМЕРНЫЙ РЯД ====================
+Private Sub UpdateDriveForSize()
+    mLoading = True
+    If mCode <> "CHECK_VALVE_F" Then UpdateValveDriveControls Me, mCode, ValveFormDrive(Me)
+    mLoading = False
+    UpdateVisibility
+End Sub
+
+Private Sub DriveChanged()
+    If mLoading Then Exit Sub
+    ShowValveDriveFields Me, ValveFormDrive(Me)
+    UpdateVisibility
+    modValveMass.MassDriveChanged Me, mCode
+End Sub
+
+Private Sub cboDrive_Change()
+    DriveChanged
+End Sub
+
 Private Sub cboDN_Change()
     If Not mLoading Then
         RefillPN
-        UpdateVisibility
+        UpdateDriveForSize
         modValveMass.MassSizeChanged Me, mCode
     End If
 End Sub
 
 Private Sub cboPN_Change()
     If Not mLoading Then
-        UpdateVisibility
+        UpdateDriveForSize
         modValveMass.MassSizeChanged Me, mCode
     End If
 End Sub
 
 ' ==================== КОМПЛЕКТ ====================
 Private Sub chkZP_Click()
-    If Not mLoading Then
+    If Not mLoading And Not mUpdating Then
         UpdateVisibility
-        modValveMass.MassRefresh Me, mCode
+        modValveMass.MassKitChanged Me, mCode
     End If
 End Sub
 
 Private Sub chkZF_Click()
-    If Not mLoading Then
+    If Not mLoading And Not mUpdating Then
         UpdateVisibility
-        modValveMass.MassRefresh Me, mCode
+        modValveMass.MassKitChanged Me, mCode
     End If
 End Sub
 
 Private Sub chkOF_Click()
-    If Not mLoading Then
+    If Not mLoading And Not mUpdating Then
         UpdateVisibility
-        modValveMass.MassRefresh Me, mCode
+        modValveMass.MassKitChanged Me, mCode
     End If
 End Sub
 
 Private Sub chkPR_Click()
-    If Not mLoading Then UpdateVisibility
+    If Not mLoading And Not mUpdating Then
+        UpdateVisibility
+        modValveMass.MassKitChanged Me, mCode
+    End If
 End Sub
 
 Private Sub cboZPExec_Change()
-    If Not mLoading Then modValveMass.MassRefresh Me, mCode
+    If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
 End Sub
 
 Private Sub cboOFTyp_Change()
-    If Not mLoading Then modValveMass.MassRefresh Me, mCode
+    If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
 End Sub
 
 Private Sub cboUpl_Change()
-    If Not mLoading Then modValveMass.MassRefresh Me, mCode
+    If Not mLoading And Not mUpdating Then
+        UpdateVisibility
+        modValveMass.MassKitChanged Me, mCode
+    End If
+End Sub
+
+Private Sub chkSH_Click()
+    If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
+End Sub
+
+Private Sub chkG_Click()
+    If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
+End Sub
+
+Private Sub cboZPSteel_Change()
+    If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
+End Sub
+
+Private Sub cboZFSteel_Change()
+    If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
+End Sub
+
+Private Sub cboPRTyp_Change()
+    If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
 End Sub
 
 ' ==================== МАССА ====================
 Private Sub btnMassCat_Click()
-    modValveMass.MassReset Me, mCode
+    modValveMass.MassResetField Me, mCode, 0
 End Sub
 
 Private Sub txtBaseMass_Change()
-    modValveMass.MassRefresh Me, mCode
+    If Not mLoading Then modValveMass.MassEdited Me, mCode, 0
+End Sub
+
+Private Sub btnMassDrive_Click()
+    modValveMass.MassResetField Me, mCode, 1
+End Sub
+
+Private Sub txtDriveMass_Change()
+    If Not mLoading Then modValveMass.MassEdited Me, mCode, 1
+End Sub
+
+Private Sub btnMassTotal_Click()
+    modValveMass.MassResetField Me, mCode, 2
+End Sub
+
+Private Sub txtTotalMass_Change()
+    If Not mLoading Then modValveMass.MassEdited Me, mCode, 2
 End Sub
 
 ' ==================== КНОПКИ ====================
 Private Sub btnOK_Click()
-    Dim mv As Variant
+    Dim mv As Variant, mode As Long, quiz As String, blindSurface As String
 
     If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 Then
         MsgBox "Выберите DN и PN.", vbExclamation
         Exit Sub
     End If
-    If Me.cboKL.ListIndex < 0 Then
-        MsgBox "Выберите класс герметичности.", vbExclamation
-        Exit Sub
+    mode = ValveFormDrive(Me)
+    quiz = CStr(Me.Controls("txtDriveQuiz").Value)
+    If Not ValveDrivePowered(mode) Then
+        If Me.cboKL.ListIndex < 0 Then
+            MsgBox "Выберите класс герметичности.", vbExclamation
+            Exit Sub
+        End If
+        If Len(Trim$(Me.txtTTo.Value)) = 0 Then
+            MsgBox "Укажите температуру «до».", vbExclamation
+            Exit Sub
+        End If
+        If Me.cboKorp.ListIndex < 0 Or Me.cboKlim.ListIndex < 0 Or Me.cboUpl.ListIndex < 0 Then
+            MsgBox "Заполните корпус, климат и уплотн. пов.", vbExclamation
+            Exit Sub
+        End If
     End If
-    If Len(Trim$(Me.txtTTo.Value)) = 0 Then
-        MsgBox "Укажите температуру «до».", vbExclamation
-        Exit Sub
-    End If
-    If Me.cboKorp.ListIndex < 0 Or Me.cboKlim.ListIndex < 0 Or Me.cboUpl.ListIndex < 0 Then
-        MsgBox "Заполните корпус, климат и уплотн. пов.", vbExclamation
-        Exit Sub
+
+    If Me.chkZF.Value Then
+        If Me.cboUpl.Value = "E-F" Then
+            If mBlindSurface.ListIndex < 0 Then
+                MsgBox "Выберите уплотнительную поверхность фланцевой заглушки из списка.", vbExclamation
+                Exit Sub
+            End If
+            blindSurface = mBlindSurface.Value
+        Else
+            blindSurface = "B"
+        End If
+        If modEngine.BlindFlRow(CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), blindSurface) = 0 Then
+            MsgBox "Для выбранных DN и PN в базе нет фланцевой заглушки с поверхностью " & blindSurface & ".", vbExclamation
+            Exit Sub
+        End If
     End If
 
     mv = modValveMass.MassAsk(Me, mCode)
     If IsNull(mv) Then Exit Sub
 
-    WriteValveEx mTarget, mCode, CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), _
-                 Me.cboKL.Value, Me.txtTFrom.Value, Me.txtTTo.Value, _
-                 Me.cboKorp.Value, Me.cboKlim.Value, Me.txtSred.Value, _
-                 Me.cboUpl.Value, BuildParams(), mv
+    If mCode = "CHECK_VALVE_F" Then
+        WriteValveEx mTarget, mCode, CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), _
+                     Me.cboKL.Value, Me.txtTFrom.Value, Me.txtTTo.Value, _
+                     Me.cboKorp.Value, Me.cboKlim.Value, Me.txtSred.Value, _
+                     Me.cboUpl.Value, BuildParams(), massEdits:=mv
+    Else
+        WriteValveEx mTarget, mCode, CDbl(Me.cboDN.Value), CDbl(Me.cboPN.Value), _
+                     Me.cboKL.Value, Me.txtTFrom.Value, Me.txtTTo.Value, _
+                     Me.cboKorp.Value, Me.cboKlim.Value, Me.txtSred.Value, _
+                     Me.cboUpl.Value, BuildParams(), Empty, blindSurface, mode, quiz, mv
+    End If
     Unload Me
 End Sub
 
 Private Sub btnCancel_Click()
     Unload Me
+End Sub
+
+
+
+
+Private Sub ApplyCheckValveLayout()
+    Dim controlName As Variant, fieldControl As Object
+    Me.chkZP.Value = False
+    Me.chkZF.Value = False
+    For Each controlName In Array("lblDriveMode", "cboDrive", "lblDriveQuiz", "txtDriveQuiz", _
+                                  "chkZP", "cboZPExec", "cboZPSteel", "chkZF", "cboZFSteel")
+        Me.Controls(CStr(controlName)).Visible = False
+    Next controlName
+    For Each fieldControl In Me.Controls
+        If fieldControl.Top >= 60 Then fieldControl.Top = fieldControl.Top - 28
+    Next fieldControl
+    For Each controlName In Array("chkOF", "cboOFTyp", "chkPR", "cboPRTyp", "chkSH", "chkG")
+        Me.Controls(CStr(controlName)).Top = Me.Controls(CStr(controlName)).Top - 48
+    Next controlName
+    For Each fieldControl In Me.fraMass.Controls
+        Select Case fieldControl.name
+            Case "lblTotalMass", "txtTotalMass", "btnMassTotal"
+                fieldControl.Top = fieldControl.Top - 106
+            Case Else
+                fieldControl.Visible = False
+        End Select
+    Next fieldControl
+    Me.fraMass.Height = 75
+    Me.btnOK.Top = Me.chkG.Top + 28
+    Me.btnCancel.Top = Me.btnOK.Top
+    Me.Height = Me.btnOK.Top + 50
 End Sub
 
 

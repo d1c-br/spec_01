@@ -1,0 +1,81 @@
+==============================================================================
+COMPONENT: modExportText   TYPE: Module
+==============================================================================
+Option Explicit
+
+Private mNormPattern As String
+
+Public Sub PrepareExportText()
+    Dim prefixes() As String, n As Long, i As Long, j As Long, prefixText As String
+    Dim letters As String, alternates As String
+    mNormPattern = ""
+    n = SprRows("tNormDocs")
+    If n = 0 Then Exit Sub
+    ReDim prefixes(1 To n)
+    For i = 1 To n
+        prefixText = Trim$(CStr(SprVal("tNormDocs", i, 1)))
+        If Len(prefixText) > 0 Then
+            j = i
+            Do While j > 1
+                If Len(prefixText) <= Len(prefixes(j - 1)) Then Exit Do
+                prefixes(j) = prefixes(j - 1)
+                j = j - 1
+            Loop
+            prefixes(j) = prefixText
+        End If
+    Next i
+    For i = 1 To n
+        If Len(prefixes(i)) > 0 Then
+            If Len(alternates) > 0 Then alternates = alternates & "|"
+            alternates = alternates & Replace(EscapeExportPattern(prefixes(i)), " ", "[ " & ChrW(160) & "]+")
+        End If
+    Next i
+    If Len(alternates) = 0 Then Exit Sub
+    letters = "A-Za-zА-Яа-яЁё"
+    mNormPattern = "(^|[^" & letters & "0-9])((?:" & alternates & ")[ " & ChrW(160) & "]+" & _
+        "[" & letters & "]{0,4}[0-9]+[" & letters & "0-9]*" & _
+        "(?:[./:-][" & letters & "0-9]*[0-9][" & letters & "0-9]*)*)" & _
+        "(?![" & letters & "0-9]|[./:-][0-9" & letters & "])"
+End Sub
+
+Public Function FormatExportText(ByVal sourceText As String) As String
+    Dim rx As Object, matches As Object, hit As Object, i As Long, startAt As Long
+    Dim piece As String, nb As String, letters As String, edge As String
+    FormatExportText = sourceText
+    If Len(sourceText) = 0 Then Exit Function
+    nb = ChrW(160)
+    letters = "A-Za-zА-Яа-яЁё"
+    edge = "(?![" & letters & "0-9])"
+    Set rx = CreateObject("VBScript.RegExp")
+    rx.Global = True
+    rx.IgnoreCase = True
+    If Len(mNormPattern) > 0 Then
+        rx.Pattern = mNormPattern
+        Set matches = rx.Execute(FormatExportText)
+        For i = matches.Count - 1 To 0 Step -1
+            Set hit = matches.item(i)
+            startAt = hit.FirstIndex + Len(hit.SubMatches(0))
+            piece = hit.SubMatches(1)
+            FormatExportText = Left$(FormatExportText, startAt) & Replace(Replace(piece, " ", nb), "-", ChrW(8209)) & _
+                               Mid$(FormatExportText, startAt + Len(piece) + 1)
+        Next i
+    End If
+    rx.Pattern = "(^|[^" & letters & "0-9])(DN|PN)[ " & nb & "]*([0-9]+(?:[.,][0-9]+)?)" & edge
+    FormatExportText = rx.Replace(FormatExportText, "$1$2" & nb & "$3")
+    rx.Pattern = "([0-9])[ ]+(°[СC]|МПа|кПа|Па|мм|см|км|м[" & ChrW(178) & ChrW(179) & "23]?|кг|г|т|шт\.?|бар|л|%)" & edge
+    FormatExportText = rx.Replace(FormatExportText, "$1" & nb & "$2")
+    rx.Pattern = "(^|[^" & letters & "0-9])(сталь|стали|тип|типа|исполнение)[ ]+(" & _
+                 "(?=[" & letters & "0-9-]*[0-9])[A-Za-zА-Яа-яЁё0-9]+(?:-[A-Za-zА-Яа-яЁё0-9]+)*|[EFBЕВ])" & edge
+    FormatExportText = rx.Replace(FormatExportText, "$1$2" & nb & "$3")
+End Function
+
+Private Function EscapeExportPattern(ByVal phrase As String) As String
+    Dim i As Long, regexChar As String
+    For i = 1 To Len(phrase)
+        regexChar = Mid$(phrase, i, 1)
+        If InStr("\.^$|?*+()[]{}", regexChar) > 0 Then EscapeExportPattern = EscapeExportPattern & "\"
+        EscapeExportPattern = EscapeExportPattern & regexChar
+    Next i
+End Function
+
+

@@ -18,12 +18,14 @@ Private Const FLAG_NOT_CALC As Long = 13434879   ' RGB(255,242,204) - "не ра
 
 ' Вызывается из Лист1 при вводе в I(s+1): разбирает класс, хранит, пересчитывает
 Public Sub SetClassGOST(ByVal s As Long, ByVal rawInput As String)
+    If IsDemolitionSection(s) Then Exit Sub
     modLayout.ShSv().Cells(s + 1, C_CLASS).Value = ParseClassGOST(rawInput)
     RecalcCategories s
 End Sub
 
 ' Вызывается из Лист1 при вводе в I(s+2)
 Public Sub SetClassTRTS(ByVal s As Long, ByVal rawInput As String)
+    If IsDemolitionSection(s) Then Exit Sub
     modLayout.ShSv().Cells(s + 2, C_CLASS).Value = ParseClassTRTS(rawInput)
     RecalcCategories s
 End Sub
@@ -37,6 +39,7 @@ Public Sub RecalcCategories(ByVal s As Long)
     Dim catG As String, catT As String
     Dim okG As Boolean, okT As Boolean
 
+    If IsDemolitionSection(s) Then Exit Sub
     Set ws = modLayout.ShSv()
     ApplyVacuumMode s
 
@@ -76,6 +79,7 @@ End Sub
 ' Подписи и ограничение ввода для вакуума (как в исходном макросе)
 Public Sub ApplyVacuumMode(ByVal s As Long)
     Dim ws As Worksheet, vac As Boolean, r As Long
+    If IsDemolitionSection(s) Then Exit Sub
     Set ws = modLayout.ShSv()
     vac = (UCase$(Trim$(CStr(ws.Cells(s, C_STATE).Value))) = "ВАКУУМ")
 
@@ -278,11 +282,11 @@ End Function
 Private Function HasNum(ws As Worksheet, ByVal r As Long, ByVal c As Long) As Boolean
     Dim v As Variant
     v = ws.Cells(r, c).Value
-    HasNum = (Not isEmpty(v)) And IsNumeric(v)
+    HasNum = (Not IsEmpty(v)) And IsNumeric(v)
 End Function
 
 Private Function ToDbl(ByVal v As Variant) As Double
-    If isEmpty(v) Then Exit Function
+    If IsEmpty(v) Then Exit Function
     If IsNumeric(v) Then ToDbl = CDbl(v) Else ToDbl = val(Replace(Trim$(CStr(v)), ",", "."))
 End Function
 
@@ -301,7 +305,7 @@ Private Sub LoadDnMap()
             Exit Do
         End If
         On Error GoTo 0
-        If isEmpty(dv) Or Len(Trim$(CStr(dv))) = 0 Then Exit Do
+        If IsEmpty(dv) Or Len(Trim$(CStr(dv))) = 0 Then Exit Do
         nv = Empty
         On Error Resume Next
         nv = SprVal("tD", r, 2)
@@ -355,11 +359,11 @@ End Function
 Private Function RowDN(ws As Worksheet, ByVal r As Long) As Double
     Dim v As Variant, d As Double
     v = ws.Cells(r, modLayout.col("DN")).Value
-    If IsNumeric(v) And Not isEmpty(v) Then
+    If IsNumeric(v) And Not IsEmpty(v) Then
         If CDbl(v) > 0 Then RowDN = CDbl(v): Exit Function
     End If
     v = ws.Cells(r, modLayout.col("D")).Value
-    If IsNumeric(v) And Not isEmpty(v) Then
+    If IsNumeric(v) And Not IsEmpty(v) Then
         d = CDbl(v)
         If d > 0 Then RowDN = DnFromD(d)
     End If

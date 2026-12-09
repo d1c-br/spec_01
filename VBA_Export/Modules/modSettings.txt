@@ -1,0 +1,84 @@
+==============================================================================
+COMPONENT: modSettings   TYPE: Module
+==============================================================================
+Option Explicit
+
+Public Sub RibbonOpenSettings(ByVal ribbonControl As Office.IRibbonControl)
+    frmSettings.show vbModal
+End Sub
+
+Public Function ResolveProjectFolder(ByVal configuredPath As String, ByVal defaultSubfolder As String) As String
+    Dim enteredPath As String
+    enteredPath = Replace(Trim$(configuredPath), "/", "\")
+    If Len(enteredPath) = 0 Then enteredPath = defaultSubfolder
+    If Left$(enteredPath, 2) = "\\" Or Mid$(enteredPath, 2, 2) = ":\" Then
+        ResolveProjectFolder = enteredPath
+    Else
+        ResolveProjectFolder = ThisWorkbook.Path & "\" & enteredPath
+    End If
+End Function
+
+Public Function SettingsFolderAvailable(ByVal configuredPath As String) As Boolean
+    On Error GoTo unavailable
+    SettingsFolderAvailable = CreateObject("Scripting.FileSystemObject").FolderExists( _
+                              ResolveProjectFolder(configuredPath, ""))
+unavailable:
+End Function
+
+Public Sub StoreProjectFolders(ByVal baseFolder As String, ByVal templateFolder As String, ByVal signaturesFolder As String)
+    Dim pathValues(1 To 3, 1 To 1) As Variant, basesChanged As Boolean
+    pathValues(1, 1) = Trim$(baseFolder)
+    pathValues(2, 1) = Trim$(templateFolder)
+    pathValues(3, 1) = Trim$(signaturesFolder)
+    basesChanged = (StrComp(CStr(Лист3.Range("B1").Value2), pathValues(1, 1), vbTextCompare) <> 0)
+    With Лист3.Range("B1:B3")
+        .NumberFormat = "@"
+        .Value2 = pathValues
+    End With
+    If basesChanged Then modDB.СброситьКэшБаз
+End Sub
+
+
+
+
+Public Function CompactDocumentNames(ByVal isVt As Boolean) As Boolean
+    CompactDocumentNames = (CStr(Лист3.Cells(IIf(isVt, 5, 4), 2).Value2) = "2")
+End Function
+
+Public Sub StoreDocumentNameFormats(ByVal compactSo As Boolean, ByVal compactVt As Boolean)
+    Dim formatValues(1 To 2, 1 To 1) As Variant
+    formatValues(1, 1) = IIf(compactSo, 2, 1)
+    formatValues(2, 1) = IIf(compactVt, 2, 1)
+    Лист3.Range("B4:B5").Value2 = formatValues
+End Sub
+
+
+
+' Пустые параметры совместимы со старыми книгами: подписи включены, защита выключена.
+Public Function ReleaseUsesSignatures() As Boolean
+    ReleaseUsesSignatures = (CStr(Лист3.Range("B6").Value2) <> "0")
+End Function
+
+Public Function ReleaseProtectsDocuments() As Boolean
+    ReleaseProtectsDocuments = (CStr(Лист3.Range("B7").Value2) = "1")
+End Function
+
+Public Sub StoreReleaseMode(ByVal useSignatures As Boolean, ByVal protectDocuments As Boolean)
+    Лист3.Range("B6").Value2 = IIf(useSignatures, 1, 0)
+    Лист3.Range("B7").Value2 = IIf(protectDocuments, 1, 0)
+End Sub
+
+Public Function CompactValveDisplay() As Boolean
+    CompactValveDisplay = (CStr(Лист3.Range("B8").Value2) = "1")
+End Function
+
+Public Sub RibbonCompactValvesPressed(ByVal ribbonControl As Office.IRibbonControl, ByRef returnedValue As Variant)
+    returnedValue = CompactValveDisplay()
+End Sub
+
+Public Sub RibbonToggleCompactValves(ByVal ribbonControl As Office.IRibbonControl, ByVal pressed As Boolean)
+    Лист3.Range("B8").Value2 = IIf(pressed, 1, 0)
+    RefreshValveDisplay
+End Sub
+
+

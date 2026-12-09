@@ -1,0 +1,173 @@
+==============================================================================
+COMPONENT: modTestPressure   TYPE: Module
+==============================================================================
+Option Explicit
+
+' ГОСТ 34233.1-2017, приложение Б. Температуры в °C, характеристики в МПа.
+' Для 09Г2С свыше 32 мм в Б.2 при 20 °C применено исправленное 440 МПа.
+Private Function StressAt(ByVal steel As String, ByVal product As String, _
+                          ByVal thickness As Double, ByVal temperature As Double, _
+                          Optional ByVal sortRp02 As Double = 0) As Double
+    Dim carbonGrid As Variant, stainlessGrid As Variant
+    Dim yieldGrid As Variant, tensileGrid As Variant, yieldValues As Variant, tensileValues As Variant
+    Dim rp02 As Variant, re As Double, rm As Double, yieldFactor As Double, tensileFactor As Double
+    carbonGrid = Array(20, 100, 150, 200, 250, 300, 350, 375)
+    yieldGrid = carbonGrid
+    tensileGrid = carbonGrid
+    yieldFactor = 1.5
+    tensileFactor = 2.4
+    Select Case steel
+        Case "20"
+            If thickness <= 0 Or thickness > 160 Then Exit Function
+            ' Б.1 и Б.2, толщина до 160 мм.
+            yieldValues = Array(220, 213, 209, 204, 198, 179, 159, 147)
+            tensileValues = Array(410, 380, 425, 460, 460, 460, 430, 410)
+        Case "09Г2С"
+            If thickness <= 0 Then Exit Function
+            ' Примечание 5 к А.1: для труб выбираем графу свыше 32 мм.
+            If product = "труба" Or thickness > 32 Then
+                yieldGrid = Array(20, 100, 150, 200, 250, 300, 350, 375, 400, 410, 420)
+                yieldValues = Array(280, 240, 231, 222, 218, 201, 185, 174, 158, 156, 138)
+                tensileValues = Array(440, 385, 430, 439, 444, 445, 441, 425)
+            Else
+                yieldGrid = Array(20, 100, 150, 200, 250, 300, 350, 375, 400)
+                yieldValues = Array(300, 265.5, 256.5, 247.5, 243, 226.5, 210, 199.5, 183)
+                tensileValues = Array(470, 425, 430, 439, 444, 445, 441, 425)
+            End If
+        Case "12Х18Н10Т"
+            tensileFactor = 3#
+            stainlessGrid = Array(20, 100, 150, 200, 250, 300, 350, 375, 400, 410, 420, _
+                                  430, 440, 450, 460, 470, 480, 490, 500, 510, 520, 530)
+            yieldGrid = stainlessGrid
+            ' Б.7 — Rp1,0; Б.8 — Rp0,2. Примечания относятся к виду проката.
+            yieldValues = Array(276, 261, 252, 240, 231, 222, 216, 210, 205.5, 204, 202.5, _
+                                201, 199.5, 198, 196.5, 195, 193.5, 192, 190.5, 189, 187.5, 186)
+            rp02 = Array(240, 228, 219, 210, 204, 195, 190, 186, 181, 180, 180, _
+                         179, 177, 176, 174, 173, 173, 171, 170, 168, 168, 167)
+            Select Case product
+                Case "поковка"
+                    yieldValues(0) = yieldValues(0) / 1.2
+                Case "сорт"
+                    ' Для сорта нет базового Rp1,0 при 20 °C. По п. 5.3.1
+                    ' используем Rp0,2 с подтверждённым значением по ГОСТ 5949.
+                    If sortRp02 <= 0 Then Exit Function
+                    re = Interpolate(temperature, yieldGrid, rp02) * sortRp02 / 240#
+                    yieldFactor = 1.3
+            End Select
+            ' Б.9: 412 МПа относится к 550 °C. Узла Rm при 530 °C нет.
+            tensileGrid = Array(20, 100, 150, 200, 250, 300, 350, 375, 400, 410, 420, _
+                                430, 440, 450, 460, 470, 480, 490, 500, 510, 520, 550)
+            tensileValues = Array(540, 500, 475, 450, 443, 440, 438, 437, 436, 434, 432, _
+                                  431, 430, 428, 426, 424, 422, 421, 420, 418, 416, 412)
+        Case Else
+            Exit Function
+    End Select
+    If yieldFactor = 1.5 Then re = Interpolate(temperature, yieldGrid, yieldValues)
+    rm = Interpolate(temperature, tensileGrid, tensileValues)
+    If re > 0 And rm > 0 Then StressAt = Application.Min(rm / tensileFactor, re / yieldFactor)
+End Function
+
+Private Function Interpolate(ByVal temperature As Double, ByVal grid As Variant, ByVal values As Variant) As Double
+    Dim i As Long, fraction As Double
+    If temperature < grid(0) Or temperature > grid(UBound(grid)) Then Exit Function
+    If temperature = grid(0) Then
+        Interpolate = values(0)
+        Exit Function
+    End If
+    For i = 1 To UBound(grid)
+        If temperature <= grid(i) Then
+            fraction = (temperature - grid(i - 1)) / (grid(i) - grid(i - 1))
+            Interpolate = values(i - 1) + fraction * (values(i) - values(i - 1))
+            Exit Function
+        End If
+    Next i
+End Function
+
+Private Function KnownRatio(ByVal steel As String, ByVal product As String, _
+                            ByVal thickness As Variant, ByVal temperature As Double) As Double
+    Dim wall As Double, cold As Double, hot As Double
+    If Len(product) = 0 Then Exit Function
+    If IsNumeric(thickness) Then wall = CDbl(thickness)
+    cold = StressAt(steel, product, wall, 20)
+    hot = StressAt(steel, product, wall, temperature)
+    If cold > 0 And hot > 0 Then KnownRatio = cold / hot
+End Function
+
+Public Function TrySectionStressRatio(ByVal ws As Worksheet, ByVal s As Long, _
+                                      ByRef minRatio As Double, ByRef missing As String) As Boolean
+    Dim r As Long, code As String, status As String, steel As String, product As String
+    Dim temperature As Double, sourceTemp As Variant, ratio As Double, lastRow As Long
+    Dim steelCol As Long, typeCol As Long, wallCol As Long, statusCol As Long, wall2Col As Long
+    Dim rowIssue As String, found As Boolean, missingCount As Long
+    On Error GoTo unreadable
+    typeCol = col("Тип"): steelCol = col("Сталь"): wallCol = col("S")
+    wall2Col = col("S2"): statusCol = col("Статус")
+    lastRow = BlockEnd(s + 4)
+    minRatio = 0
+    For r = s + 5 To lastRow
+        If Len(CStr(ws.Cells(r, 2).Value2)) = 0 Then GoTo nextRow
+        code = CStr(ws.Cells(r, typeCol).Value2)
+        If Left$(code, 4) = "SUP_" Or code = "BOSS" Then GoTo nextRow
+        ' Допустимость пробного давления для арматуры инженер проверяет отдельно.
+        ' Корпуса и комплектность арматуры в автоматический расчёт отношения не входят.
+        If IsValveType(code) Then GoTo nextRow
+        If Not found Then
+            sourceTemp = ws.Cells(s + 1, 4).Value2
+            If IsError(sourceTemp) Or Not IsNumeric(sourceTemp) Then
+                missing = "нет расчётной температуры"
+                Exit Function
+            End If
+            temperature = CDbl(sourceTemp)
+            If temperature < 20 Then
+                ' В паспорте нет подтверждения допустимости конкретной поставки при t < 20 °C.
+                missing = "нет подтверждения применимости материала при t < 20 °C"
+                Exit Function
+            End If
+            found = True
+        End If
+        status = CStr(ws.Cells(r, statusCol).Value2)
+        steel = UCase$(Trim$(CStr(ws.Cells(r, steelCol).Value2)))
+        product = ""
+        rowIssue = ""
+        If Len(code) = 0 Or status = "НЕТ В БАЗЕ" Then
+            rowIssue = "не определены характеристики изделия"
+        Else
+            Select Case code
+                Case "PIPE_SMLS", "PIPE_SMLS_CD", "PIPE_WELD"
+                    product = "труба"
+                Case "ELBOW", "ELBOW_1DN", "TEE", "TRANS", "CAP"
+                    ' Для стали 20 Б.1/Б.2 задают единую графу до 160 мм.
+                    ' Для других сталей происхождение заготовки здесь не задано.
+                    If steel = "20" Then product = "соединительная деталь"
+            End Select
+            If Len(product) = 0 Then rowIssue = "не определён вид металлопродукции"
+        End If
+        If Len(rowIssue) = 0 Then
+            ratio = KnownRatio(steel, product, ws.Cells(r, wallCol).Value2, temperature)
+            If ratio > 0 And (code = "TEE" Or code = "TRANS") Then
+                If Len(CStr(ws.Cells(r, wall2Col).Value2)) > 0 Then
+                    ratio = Application.Min(ratio, KnownRatio(steel, product, ws.Cells(r, wall2Col).Value2, temperature))
+                End If
+            End If
+            If ratio <= 0 Then rowIssue = "нет профиля марки, толщины или температуры"
+        End If
+        If Len(rowIssue) > 0 Then
+            missingCount = missingCount + 1
+            If missingCount = 1 Then
+                If Len(steel) > 0 Then rowIssue = steel & ": " & rowIssue
+                missing = "стр. " & r & " (" & rowIssue & ")"
+            End If
+        ElseIf minRatio = 0 Or ratio < minRatio Then
+            minRatio = ratio
+        End If
+nextRow:
+    Next r
+    If missingCount > 1 Then missing = missing & ", ещё строк: " & (missingCount - 1)
+    If Not found Then missing = "нет учитываемых элементов для расчёта по формуле (6)"
+    TrySectionStressRatio = (Len(missing) = 0 And minRatio > 0)
+    Exit Function
+unreadable:
+    missing = "не удалось прочитать характеристики в строке " & r
+End Function
+
+

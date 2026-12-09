@@ -1,0 +1,251 @@
+==============================================================================
+COMPONENT: modWordSignatures   TYPE: Module
+==============================================================================
+Option Explicit
+
+Public Function PrepareStampSignatures(ByVal stampSheet As Worksheet, ByRef signatures As Object) As Boolean
+    Dim fs As Object, folderPath As String, missing As Object, resolved As Object
+    Dim surname As String, selectedPath As String, n As Long, names As Variant, missingName As Variant
+    Dim signatureFiles As Object
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Set signatures = CreateObject("Scripting.Dictionary")
+    Set missing = CreateObject("Scripting.Dictionary")
+    Set resolved = CreateObject("Scripting.Dictionary")
+    missing.CompareMode = vbTextCompare
+    resolved.CompareMode = vbTextCompare
+    folderPath = StampSignatureFolder()
+    On Error Resume Next
+    Set signatureFiles = fs.GetFolder(folderPath).Files
+    On Error GoTo 0
+    names = Array("разраб", "пров", "глав_спец", "нач_отд", "н_контр", "гип")
+    For n = 0 To 5
+        surname = Trim$(CStr(stampSheet.Cells(6 + n, 3).Value2))
+        If Len(surname) > 0 Then
+            If Not resolved.exists(surname) Then resolved(surname) = ResolveSignature(fs, signatureFiles, surname)
+            selectedPath = CStr(resolved(surname))
+            If Len(selectedPath) > 0 Then
+                signatures.Add "Штамп_" & names(n) & "_ф", selectedPath
+            Else
+                missing(surname) = True
+            End If
+        End If
+    Next n
+    For Each missingName In missing.keys
+        AddExportIssue "Нет выбранных изображений подписей", CStr(missingName)
+    Next missingName
+    PrepareStampSignatures = True
+End Function
+
+' Сопоставляем отдельный компонент имени файла, чтобы не спутать похожие фамилии.
+Private Function ResolveSignature(ByVal fs As Object, ByVal signatureFiles As Object, ByVal surname As String) As String
+    Dim candidates As Object, fileEntry As Object, tokens As Variant, ext As String, leaf As String
+    Dim previousFile As String, bindingCell As Range, searchCell As Range, bindingRow As Long
+    Dim picker As frmTypePick, selectedKey As Variant, isCandidate As Boolean
+    If signatureFiles Is Nothing Then Exit Function
+    Set candidates = CreateObject("Scripting.Dictionary")
+    candidates.CompareMode = vbTextCompare
+    For Each fileEntry In signatureFiles
+        leaf = CStr(fileEntry.name)
+        ext = LCase$(fs.GetExtensionName(leaf))
+        tokens = Split(fs.GetBaseName(leaf), "_")
+        isCandidate = False
+        If UBound(tokens) = 2 And ext = "png" Then
+            isCandidate = (StrComp(CStr(tokens(1)), surname, vbTextCompare) = 0)
+        ElseIf ext = "png" Or ext = "jpg" Or ext = "jpeg" Then
+            isCandidate = (StrComp(fs.GetBaseName(leaf), surname, vbTextCompare) = 0)
+        End If
+        If isCandidate Then
+            If ReadableSignature(CStr(fileEntry.Path), ext) Then candidates(leaf) = fileEntry.Path
+        End If
+    Next fileEntry
+    If candidates.Count = 0 Then Exit Function
+
+    ' D:E листа «Настройки» хранит фамилию и имя файла, независимо от папки.
+    With Лист3
+        bindingRow = .Cells(.Rows.Count, 4).End(xlUp).row
+        For Each searchCell In .Range(.Cells(2, 4), .Cells(Application.Max(2, bindingRow), 4))
+            If StrComp(CStr(searchCell.Value2), surname, vbTextCompare) = 0 Then
+                Set bindingCell = searchCell
+                previousFile = CStr(searchCell.Offset(0, 1).Value2)
+                Exit For
+            End If
+        Next searchCell
+    End With
+    If candidates.exists(previousFile) Then
+        ResolveSignature = CStr(candidates(previousFile))
+        Exit Function
+    End If
+    If candidates.Count = 1 And Len(previousFile) = 0 Then
+        For Each selectedKey In candidates.keys
+            ResolveSignature = CStr(candidates(selectedKey))
+        Next selectedKey
+        Exit Function
+    End If
+    Set picker = New frmTypePick
+    picker.InitSignatures surname, candidates.keys
+    picker.show vbModal
+    leaf = picker.Picked
+    Unload picker
+    If Len(leaf) = 0 Then Exit Function
+    ResolveSignature = CStr(candidates(leaf))
+    If bindingCell Is Nothing Then Set bindingCell = Лист3.Cells(Application.Max(2, bindingRow + 1), 4)
+    bindingCell.Resize(1, 2).NumberFormat = "@"
+    bindingCell.Value2 = surname
+    bindingCell.Offset(0, 1).Value2 = leaf
+End Function
+
+Private Function ReadableSignature(ByVal signaturePath As String, ByVal ext As String) As Boolean
+    Dim unitNo As Integer, marker(0 To 3) As Byte
+    unitNo = FreeFile
+    On Error GoTo finish
+    Open signaturePath For Binary Access Read Shared As #unitNo
+    If LOF(unitNo) > 4 Then
+        Get #unitNo, , marker
+        If ext = "png" Then
+            ReadableSignature = (marker(0) = &H89 And marker(1) = &H50 And marker(2) = &H4E And marker(3) = &H47)
+        Else
+            ReadableSignature = (marker(0) = &HFF And marker(1) = &HD8 And marker(2) = &HFF)
+        End If
+    End If
+finish:
+    On Error Resume Next
+    Close #unitNo
+End Function
+
+Public Sub InsertStampSignatures(ByVal wdDoc As Object, ByVal signatures As Object)
+    Dim sectionObj As Object, headerObj As Object, shp As Object, i As Long, limit As Long
+    If signatures.Count = 0 Then Exit Sub
+    For Each sectionObj In wdDoc.Sections
+        For Each headerObj In sectionObj.Headers
+            If headerObj.exists Then
+                limit = headerObj.Shapes.Count
+                For i = 1 To limit
+                    Set shp = headerObj.Shapes(i)
+                    InsertShapeSignatures shp, headerObj.Shapes, signatures
+                Next i
+            End If
+        Next headerObj
+    Next sectionObj
+End Sub
+
+Private Sub InsertShapeSignatures(ByVal shp As Object, ByVal ownerShapes As Object, ByVal signatures As Object)
+    Const WML_NS As String = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    Dim grid As Object, stampStory As Object, fieldKey As Variant, node As Object, signatureCell As Object
+    Dim rowNode As Object, surnameNode As Object, preceding As Object
+    Dim cellWidth As Double, cellHeight As Double, centerX As Double, centerY As Double
+    Dim foundField As Boolean, fieldText As String, pic As Object, f As Object, targetCell As Object
+    Dim maxWidth As Double, maxHeight As Double, picCaption As String
+    On Error Resume Next
+    Set stampStory = shp.TextFrame.TextRange
+    On Error GoTo fail
+    If stampStory Is Nothing Then Exit Sub
+    If stampStory.Fields.Count = 0 Then Exit Sub
+    Set grid = CreateObject("MSXML2.DOMDocument.6.0")
+    grid.async = False
+    grid.SetProperty "SelectionNamespaces", "xmlns:w='" & WML_NS & "'"
+    If Not grid.LoadXML(stampStory.WordOpenXML) Then Exit Sub
+    For Each fieldKey In signatures.keys
+        foundField = False
+        fieldText = Chr$(34) & CStr(fieldKey) & Chr$(34)
+        For Each f In stampStory.Fields
+            If f.Type = 64 And InStr(1, f.code.Text, fieldText, vbTextCompare) > 0 Then
+                If f.result.Information(12) Then
+                    Set targetCell = f.result.Cells(1).Next
+                    foundField = True
+                    Exit For
+                End If
+            End If
+        Next f
+        If foundField Then
+            Set surnameNode = Nothing
+            For Each node In grid.SelectNodes("//w:tbl/w:tr/w:tc")
+                If InStr(1, StampFieldInstruction(node), fieldText, vbTextCompare) > 0 Then
+                    Set surnameNode = node
+                    Exit For
+                End If
+            Next node
+            picCaption = "StampSignature_" & CStr(fieldKey)
+            If Not StampPictureExists(ownerShapes, picCaption) Then
+                If Not surnameNode Is Nothing Then
+                    Set signatureCell = surnameNode.SelectSingleNode("following-sibling::w:tc[1]")
+                    If Not signatureCell Is Nothing Then
+                        Set rowNode = signatureCell.ParentNode
+                        cellWidth = StampGridPoints(signatureCell, "w:tcPr/w:tcW", "w:w")
+                        cellHeight = StampGridPoints(rowNode, "w:trPr/w:trHeight", "w:val")
+                        centerX = shp.Left + shp.TextFrame.MarginLeft + cellWidth / 2
+                        centerY = shp.Top + shp.TextFrame.MarginTop + cellHeight / 2
+                        For Each preceding In signatureCell.SelectNodes("preceding-sibling::w:tc")
+                            centerX = centerX + StampGridPoints(preceding, "w:tcPr/w:tcW", "w:w")
+                        Next preceding
+                        For Each preceding In rowNode.SelectNodes("preceding-sibling::w:tr")
+                            centerY = centerY + StampGridPoints(preceding, "w:trPr/w:trHeight", "w:val")
+                        Next preceding
+                        If cellWidth <= 0 Or cellHeight <= 0 Or targetCell Is Nothing Then GoTo fail
+                        maxWidth = targetCell.Width - targetCell.LeftPadding - targetCell.RightPadding
+                        maxHeight = 12 - targetCell.TopPadding - targetCell.BottomPadding
+                        If maxWidth < 1 Then maxWidth = 1
+                        If maxHeight < 1 Then maxHeight = 1
+                        Set pic = ownerShapes.AddPicture(fileName:=CStr(signatures(fieldKey)), LinkToFile:=False, _
+                                                         SaveWithDocument:=True, Anchor:=shp.Anchor)
+                        If pic.Width <= 0 Or pic.Height <= 0 Then GoTo fail
+                        pic.name = picCaption
+                        pic.LockAspectRatio = -1
+                        If pic.Width > maxWidth Then pic.Width = maxWidth
+                        If pic.Height > maxHeight Then pic.Height = maxHeight
+                        pic.Width = pic.Width * 1.5
+                        pic.LayoutInCell = False
+                        pic.RelativeHorizontalPosition = 1
+                        pic.RelativeVerticalPosition = 1
+                        pic.WrapFormat.Type = 3
+                        pic.WrapFormat.AllowOverlap = True
+                        pic.Left = centerX - pic.Width / 2
+                        pic.Top = centerY - pic.Height / 2
+                        pic.ZOrder 0
+                        Set pic = Nothing
+                    Else
+                        AddExportIssue "Подписи не удалось разместить", CStr(fieldKey)
+                    End If
+                Else
+                    AddExportIssue "Подписи не удалось разместить", CStr(fieldKey)
+                End If
+            End If
+        End If
+    Next fieldKey
+    Exit Sub
+fail:
+    If Not pic Is Nothing Then
+        On Error Resume Next
+        pic.Delete
+        On Error GoTo 0
+    End If
+    AddExportIssue "Подписи не удалось разместить", CStr(fieldKey)
+End Sub
+
+Private Function StampPictureExists(ByVal ownerShapes As Object, ByVal pictureName As String) As Boolean
+    Dim existingPicture As Object
+    For Each existingPicture In ownerShapes
+        If existingPicture.name = pictureName Then
+            StampPictureExists = True
+            Exit Function
+        End If
+    Next existingPicture
+End Function
+
+Private Function StampFieldInstruction(ByVal cellNode As Object) As String
+    Dim piece As Object
+    For Each piece In cellNode.SelectNodes(".//w:instrText")
+        StampFieldInstruction = StampFieldInstruction & piece.Text
+    Next piece
+End Function
+
+Private Function StampGridPoints(ByVal gridParent As Object, ByVal xpath As String, ByVal dimension As String) As Double
+    Dim metric As Object
+    Set metric = gridParent.SelectSingleNode(xpath)
+    If Not metric Is Nothing Then StampGridPoints = CDbl(metric.getAttribute(dimension)) / 20
+End Function
+
+Public Function StampSignatureFolder() As String
+    StampSignatureFolder = ResolveProjectFolder(CStr(Лист3.Range("B3").Value2), "Подписи")
+End Function
+
+
