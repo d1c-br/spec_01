@@ -1,0 +1,94 @@
+==============================================================================
+COMPONENT: frmPipeAllowance   TYPE: Form
+==============================================================================
+Option Explicit
+
+Private mAccepted As Boolean
+Private mPercent As Double
+
+Public Property Get Accepted() As Boolean
+    Accepted = mAccepted
+End Property
+
+Public Property Get Percent() As Double
+    Percent = mPercent
+End Property
+
+Private Sub UserForm_Initialize()
+    txtPercent.value = "10"
+    UpdatePresetHighlight
+End Sub
+
+Private Sub btnIntershop_Click()
+    txtPercent.value = "3,8"
+End Sub
+
+Private Sub btnInshop_Click()
+    txtPercent.value = "10"
+End Sub
+
+Private Sub btnZero_Click()
+    txtPercent.value = "0"
+End Sub
+
+Private Sub txtPercent_Change()
+    UpdatePresetHighlight
+End Sub
+
+Private Sub UpdatePresetHighlight()
+    Dim value As Double, valid As Boolean
+    valid = TryReadPercent(value)
+    HighlightPreset btnIntershop, valid And value = 3.8
+    HighlightPreset btnInshop, valid And value = 10
+    HighlightPreset btnZero, valid And value = 0 And Len(Trim$(txtPercent.value)) > 0
+End Sub
+
+Private Sub HighlightPreset(ByVal button As Object, ByVal selected As Boolean)
+    If selected Then
+        button.BackColor = RGB(209, 229, 248)
+    Else
+        button.BackColor = &H8000000F
+    End If
+    button.Font.Bold = selected
+End Sub
+
+Private Function TryReadPercent(ByRef value As Double) As Boolean
+    Dim inputText As String, decimalMark As String
+    inputText = Trim$(txtPercent.value)
+    value = 0
+    If Len(inputText) = 0 Then
+        TryReadPercent = True
+        Exit Function
+    End If
+    ' CDbl использует системную локаль VBA, независимо от формата ячеек Excel.
+    decimalMark = Mid$(CStr(0.5), 2, 1)
+    inputText = Replace(Replace(inputText, ",", "."), ".", decimalMark)
+    If Not IsNumeric(inputText) Then Exit Function
+    On Error GoTo invalidInput
+    value = CDbl(inputText)
+    TryReadPercent = (value >= 0)
+invalidInput:
+End Function
+
+Private Sub btnContinue_Click()
+    If Not TryReadPercent(mPercent) Then
+        MsgBox "Введите неотрицательное число.", vbExclamation
+        txtPercent.SetFocus
+        Exit Sub
+    End If
+    mAccepted = True
+    Me.Hide
+End Sub
+
+Private Sub btnCancel_Click()
+    mAccepted = False
+    Me.Hide
+End Sub
+
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    If CloseMode = 0 Then
+        Cancel = True
+        btnCancel_Click
+    End If
+End Sub
+

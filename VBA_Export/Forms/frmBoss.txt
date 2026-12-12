@@ -1,0 +1,108 @@
+==============================================================================
+COMPONENT: frmBoss   TYPE: Form
+==============================================================================
+Option Explicit
+
+Private mBossTarget As Range
+Private mLoadingBoss As Boolean
+
+Public Sub ShowFor(ByVal tgt As Range)
+    Dim ws As Worksheet, r As Long
+    Set mBossTarget = tgt
+    Set ws = ShSv()
+    r = tgt.row
+    mLoadingBoss = True
+    FillList Me.cboExec, BaseValues("BOSS", 2, 1, 1, 0, Empty)
+    FillFromTable Me.cboSteel, "tSteels", 1
+    If Me.cboExec.ListCount > 0 Then Me.cboExec.ListIndex = 0
+    If Me.cboSteel.ListCount > 0 Then Me.cboSteel.ListIndex = 0
+    If CStr(ws.Cells(r, col("Тип")).Value2) = "BOSS" Then
+        SelectBossValue Me.cboExec, CStr(ws.Cells(r, col("Исполн")).Value2)
+        SelectBossValue Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value2)
+        LoadBossThreads CStr(ws.Cells(r, col("ПарамАрм")).Value2)
+        LoadBossLengths CStr(ws.Cells(r, col("Длина")).Value2)
+    Else
+        LoadBossThreads ""
+        LoadBossLengths ""
+    End If
+    mLoadingBoss = False
+    UpdateBossPreview
+    Me.show vbModal
+End Sub
+
+Private Sub SelectBossValue(ByVal bossCombo As MSForms.ComboBox, ByVal bossValue As String)
+    Dim i As Long
+    For i = 0 To bossCombo.ListCount - 1
+        If StrComp(CStr(bossCombo.List(i)), bossValue, vbTextCompare) = 0 Then
+            bossCombo.ListIndex = i
+            Exit Sub
+        End If
+    Next i
+End Sub
+
+Private Sub LoadBossThreads(ByVal bossValue As String)
+    Dim bossThread As Variant
+    Me.cboThread.Clear
+    For Each bossThread In BaseValues("BOSS", 3, 1, 1, 2, Me.cboExec.value)
+        Me.cboThread.AddItem CStr(bossThread)
+    Next bossThread
+    If Me.cboThread.ListCount > 0 Then Me.cboThread.ListIndex = 0
+    SelectBossValue Me.cboThread, bossValue
+End Sub
+
+Private Sub LoadBossLengths(ByVal bossValue As String)
+    FillList Me.cboLength, BaseValues("BOSS", 4, 2, Me.cboExec.value, 3, Me.cboThread.value)
+    If Me.cboLength.ListCount > 0 Then Me.cboLength.ListIndex = 0
+    SelectBossValue Me.cboLength, bossValue
+End Sub
+
+Private Sub cboExec_Change()
+    If mLoadingBoss Then Exit Sub
+    mLoadingBoss = True
+    LoadBossThreads CStr(Me.cboThread.value)
+    LoadBossLengths CStr(Me.cboLength.value)
+    mLoadingBoss = False
+    UpdateBossPreview
+End Sub
+
+Private Sub cboThread_Change()
+    If mLoadingBoss Then Exit Sub
+    mLoadingBoss = True
+    LoadBossLengths CStr(Me.cboLength.value)
+    mLoadingBoss = False
+    UpdateBossPreview
+End Sub
+
+Private Sub cboLength_Change()
+    If Not mLoadingBoss Then UpdateBossPreview
+End Sub
+
+Private Sub cboSteel_Change()
+    If Not mLoadingBoss Then UpdateBossPreview
+End Sub
+
+Private Sub UpdateBossPreview()
+    Me.btnSave.Enabled = Me.cboExec.ListIndex >= 0 And Me.cboThread.ListIndex >= 0 And _
+                         Me.cboLength.ListIndex >= 0 And Me.cboSteel.ListIndex >= 0
+    If Me.btnSave.Enabled Then
+        Me.lblPreview.Caption = BossName(CStr(Me.cboExec.value), CStr(Me.cboThread.value), _
+                                         CStr(Me.cboLength.value), CStr(Me.cboSteel.value))
+    Else
+        Me.lblPreview.Caption = ""
+    End If
+End Sub
+
+Private Sub btnSave_Click()
+    If WriteBoss(mBossTarget, CStr(Me.cboExec.value), CStr(Me.cboThread.value), _
+                 CStr(Me.cboLength.value), CStr(Me.cboSteel.value)) Then
+        Unload Me
+    Else
+        MsgBox "Выбранное исполнение отсутствует в базе бобышек.", vbExclamation
+    End If
+End Sub
+
+Private Sub btnCancel_Click()
+    Unload Me
+End Sub
+
+

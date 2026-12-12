@@ -1,0 +1,105 @@
+==============================================================================
+COMPONENT: modEngineSupports   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Исполнения, ключи, обозначения и запись опор.
+
+' ==================== ОПОРЫ ====================
+
+Public Function SupportExec(ByVal baseExec As String, ByVal welded As Boolean, _
+                            ByVal holes As Boolean, ByVal waste As Boolean) As String
+    Dim s As String
+    s = baseExec
+    If welded Then
+        s = Replace(s, "А", "АС")
+        s = Replace(s, "Б", "БС")
+    End If
+    If holes Then s = s & "О"
+    If waste Then s = s & "в"
+    SupportExec = s
+End Function
+
+Public Function SupportKey(ByVal sCode As String, ByVal d As Variant, _
+                           ByVal exec As String, ByVal fixed As Boolean) As String
+    Dim s As String, sh As String
+    If Left$(sCode, 4) <> "SUP_" Then _
+        Err.Raise vbObjectError + 34, , "Код опоры должен начинаться с SUP_: " & sCode
+    sh = Mid$(sCode, 5)
+    s = exec
+    If Right$(s, 1) = "в" Then s = Left$(s, Len(s) - 1)
+    If Right$(s, 1) = "О" Then s = Left$(s, Len(s) - 1)
+    SupportKey = "SUP|" & sh & "|" & NumKey(d) & "|" & s & IIf(fixed, "|У", "")
+End Function
+
+Public Function SupportDes(ByVal sCode As String, ByVal d As Variant, ByVal exec As String, _
+                           ByVal steel As String, ByVal fixed As Boolean) As String
+    Dim tk As Object
+    Set tk = CreateObject("Scripting.Dictionary")
+    tk("D") = NumTxt(d)
+    tk("EXEC") = exec
+    tk("ST") = steel
+    tk("FIX") = IIf(fixed, " (в комплекте с упором)", "")
+    SupportDes = BuildFromDict(sCode, tk)
+End Function
+
+Public Sub WriteSupport(ByVal tgt As Range, ByVal sCode As String, ByVal d As Variant, _
+ByVal baseExec As String, ByVal steel As String, _
+ByVal welded As Boolean, ByVal holes As Boolean, _
+ByVal waste As Boolean, ByVal fixed As Boolean)
+    Dim ws As Worksheet, r As Long, k As Long, h As Long
+    Dim ev As Boolean, mass As Double, found As Boolean
+    Dim exec As String, dbKey As String, desc As String
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    exec = SupportExec(baseExec, welded, holes, waste)
+    dbKey = SupportKey(sCode, d, exec, fixed)
+    desc = SupportDes(sCode, d, exec, steel, fixed)
+    UseBase sCode
+    Application.EnableEvents = False
+    ClearPosParams r
+    found = False
+    For k = 1 To BRows()
+    If CStr(BVal(k, 5)) = dbKey Then
+    mass = BNum(k, 4, sCode)
+    found = True
+    Exit For
+    End If
+    Next k
+    ws.Cells(r, col("Наименование")).value = desc
+    ws.Cells(r, col("Ед.изм.")).value = TypeField(sCode, 6)
+    ws.Cells(r, col("Тип")).value = sCode
+    ws.Cells(r, col("D")).value = d
+    ws.Cells(r, col("Исполн")).value = exec
+    ws.Cells(r, col("Сталь")).value = steel
+    ws.Cells(r, col("КлючБазы")).value = dbKey
+    ws.Cells(r, col("КлючПозиции")).value = dbKey & "|" & exec & "|" & steel
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField(sCode, 10)
+    If found Then
+    ws.Cells(r, col("Масса 1 ед")).value = mass
+    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.Cells(r, col("Статус")).value = "ОК"
+    Else
+    ws.Cells(r, col("Масса 1 ед")).value = "нет в базе"
+    ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+    End If
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then
+    ws.Cells(r, col("№ввода")).value = NextInputNo()
+    End If
+    ПеренумероватьБлок h, r
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then
+    On Error Resume Next
+    ShSv().Cells(r, col("Статус")).value = "ОШИБКА"
+    ПеренумероватьБлок h, r
+    On Error GoTo 0
+    MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+    End If
+End Sub
+
+

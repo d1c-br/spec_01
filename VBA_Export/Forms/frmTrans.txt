@@ -1,0 +1,172 @@
+==============================================================================
+COMPONENT: frmTrans   TYPE: Form
+==============================================================================
+Option Explicit
+Private mTarget As Range, mLoading As Boolean
+Private mSaved As Boolean
+
+Public Function ShowFor(ByVal targetCell As Range, _
+                        Optional ByVal enteredD As Variant, Optional ByVal enteredT As Variant, _
+                        Optional ByVal enteredD1 As Variant, Optional ByVal enteredT1 As Variant, _
+                        Optional ByVal enteredSteel As String, Optional ByVal enteredPodk As Boolean, _
+                        Optional ByVal enteredExec As String) As Boolean
+    Dim ws As Worksheet, r As Long, saved As Variant, storedType As String
+    On Error GoTo failed
+    Set mTarget = targetCell
+    Set ws = targetCell.Worksheet
+    r = targetCell.row
+    mLoading = True
+    Me.Caption = TypeField("TRANS", 2)
+    Me.lblGost.Caption = TypeField("TRANS", 4)
+    FillFromTable Me.cboSteel, "tSteels", 1
+    storedType = CStr(ws.Cells(r, col("Тип")).Value2)
+    saved = Array(Empty, Empty, Empty, Empty, Empty)
+    If storedType = "TRANS" Then
+        saved = Array(ws.Cells(r, col("D")).Value2, ws.Cells(r, col("S")).Value2, _
+                      ws.Cells(r, col("D2")).Value2, ws.Cells(r, col("S2")).Value2, _
+                      ws.Cells(r, col("Длина")).Value2)
+        SelectFittingValue Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value2)
+    End If
+    Me.chkPodk.value = (storedType <> "TRANS" Or CStr(ws.Cells(r, col("Подк")).Value2) = "П")
+    Me.cboExec.Clear
+    Me.cboExec.AddItem "К"
+    Me.cboExec.AddItem "Э"
+    SelectFittingValue Me.cboExec, IIf(CStr(ws.Cells(r, col("Исполн")).Value2) = "Э", "Э", "К")
+    If Not IsMissing(enteredD) Then
+        saved = Array(enteredD, enteredT, enteredD1, enteredT1, Empty)
+        SelectFittingValue Me.cboSteel, enteredSteel
+        SelectFittingValue Me.cboExec, enteredExec
+        Me.chkPodk.value = enteredPodk
+    End If
+    mSaved = False
+    RefreshSizes 0, saved, True
+    mLoading = False
+    Preview
+    If storedType = "TRANS" And Not Me.btnOK.Enabled Then _
+        Me.lblPreview.Caption = "Сохранённое сочетание недоступно. Уточните параметры по базе."
+    Me.show vbModal
+    ShowFor = mSaved
+    Unload Me
+    Exit Function
+failed:
+    mLoading = False
+    MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
+    Unload Me
+End Function
+
+Private Function SizeControls() As Variant
+    SizeControls = Array(Me.cboD, Me.cboT, Me.cboD1, Me.cboT1, Me.cboL)
+End Function
+
+Private Sub RefreshSizes(ByVal firstField As Long, ByVal saved As Variant, Optional ByVal restoring As Boolean = False)
+    Dim fittingControls As Variant, selectedSizes As Variant, i As Long, fittingMode As Long
+    Dim choices As Collection, preceding As Boolean, wasLoading As Boolean
+    fittingControls = SizeControls()
+    selectedSizes = Array(Empty, Empty, Empty, Empty, Empty)
+
+    wasLoading = mLoading
+    mLoading = True
+    preceding = True
+    For i = 0 To UBound(fittingControls)
+        If i >= firstField Then
+            If preceding Then
+                Set choices = FittingValues("TRANS", IIf(i = 4, 6, i + 1), _
+                                           selectedSizes(0), selectedSizes(1), selectedSizes(2), selectedSizes(3), fittingMode)
+                FillList fittingControls(i), choices
+                If IsNumeric(saved(i)) Then SelectFittingValue fittingControls(i), NumTxt(saved(i))
+                If i >= 3 And fittingControls(i).ListCount = 1 And fittingControls(i).ListIndex < 0 Then
+                    If Not restoring Or Not IsNumeric(saved(i)) Then fittingControls(i).ListIndex = 0
+                End If
+            Else
+                fittingControls(i).Clear
+            End If
+        End If
+        If fittingControls(i).ListIndex < 0 Then
+            preceding = False
+        Else
+            selectedSizes(i) = CDbl(fittingControls(i).value)
+        End If
+
+    Next i
+    mLoading = wasLoading
+End Sub
+
+Private Sub UpdateSizes(ByVal firstField As Long)
+    Dim fittingControls As Variant, saved As Variant, i As Long
+    If mLoading Then Exit Sub
+    fittingControls = SizeControls()
+    saved = Array(Empty, Empty, Empty, Empty, Empty)
+    For i = 0 To UBound(fittingControls)
+        If fittingControls(i).ListIndex >= 0 Then saved(i) = CDbl(fittingControls(i).value)
+    Next i
+
+    RefreshSizes firstField, saved
+    Preview
+End Sub
+Private Sub cboD_Change()
+    UpdateSizes 1
+End Sub
+
+Private Sub cboT_Change()
+    UpdateSizes 2
+End Sub
+
+Private Sub cboD1_Change()
+    UpdateSizes 3
+End Sub
+
+Private Sub cboT1_Change()
+    UpdateSizes 4
+End Sub
+
+Private Sub cboL_Change()
+    UpdateSizes 5
+End Sub
+
+Private Sub cboSteel_Change()
+    If Not mLoading Then Preview
+End Sub
+
+Private Sub chkPodk_Change()
+    If Not mLoading Then Preview
+End Sub
+ 
+Private Sub cboExec_Change()
+    If Not mLoading Then Preview
+End Sub
+Private Sub Preview()
+    Me.lblT1.Visible = False
+    Me.lblLVal.Visible = False
+    Me.cboL.Visible = True
+    Me.btnOK.Enabled = Me.cboD.ListIndex >= 0 And Me.cboT.ListIndex >= 0 And Me.cboSteel.ListIndex >= 0
+
+    Me.btnOK.Enabled = Me.btnOK.Enabled And Me.cboD1.ListIndex >= 0 And Me.cboT1.ListIndex >= 0 And Me.cboL.ListIndex >= 0
+    If Not Me.btnOK.Enabled Then
+        Me.lblPreview.Caption = "— выберите параметры и длину —"
+        Exit Sub
+    End If
+    Me.lblPreview.Caption = TransNameWithExec(TransDes(CDbl(Me.cboD.value), CDbl(Me.cboT.value), _
+        CDbl(Me.cboD1.value), CDbl(Me.cboT1.value), Me.cboSteel.value, Me.chkPodk.value, _
+        CDbl(Me.cboL.value), Me.cboL.ListCount > 1), Me.cboExec.value)
+End Sub
+
+Private Sub btnOK_Click()
+    If Not Me.btnOK.Enabled Then Exit Sub
+    WriteTransExec mTarget, CDbl(Me.cboD.value), CDbl(Me.cboT.value), CDbl(Me.cboD1.value), _
+                   CDbl(Me.cboT1.value), CDbl(Me.cboL.value), Me.cboSteel.value, Me.chkPodk.value, Me.cboExec.value
+    mSaved = True
+    Me.Hide
+End Sub
+
+Private Sub btnCancel_Click()
+    Me.Hide
+End Sub
+
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    If CloseMode = vbFormControlMenu Then
+        Cancel = True
+        Me.Hide
+    End If
+End Sub
+
+

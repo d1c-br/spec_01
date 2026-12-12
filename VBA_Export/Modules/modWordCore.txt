@@ -1,0 +1,234 @@
+==============================================================================
+COMPONENT: modWordCore   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Запуск Word, шаблоны, сохранение, настройки Word и журнал времени.
+
+Private Const TEMPLATE_SUBFOLDER As String = "Шаблоны_конечных_файлов"
+Private Const TEMPLATE_NAME As String = "Шаблон.СО.dotx"
+Private Const TEMPLATE_NAME_FALLBACK As String = ""
+#If VBA7 Then
+    Private Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal dwMilliseconds As LongPtr)
+#Else
+    Private Declare Sub Sleep Lib "kernel32" (ByVal dwMilliseconds As Long)
+#End If
+Public mT As Double
+Public mLog As String
+Public mStep As String
+Private mScr As Boolean
+Private mSpell As Boolean, mGram As Boolean, mBg As Boolean
+
+' ==================== ЗАМЕРЫ ====================
+
+Public Sub Tick(ByVal label As String)
+    mLog = mLog & label & ": " & Format$(Timer - mT, "0.00") & " s" & vbCrLf
+    mT = Timer
+End Sub
+
+Public Sub DumpTiming()
+    Dim f As Integer
+    On Error Resume Next
+    f = FreeFile
+    Open OutFolder() & "_word_timing.txt" For Output As #f
+    Print #f, mLog
+    Close #f
+End Sub
+
+' ==================== УСКОРЕНИЕ WORD ====================
+
+Public Sub WordSpeedOn(ByVal wdApp As Object)
+    If wdApp Is Nothing Then Exit Sub
+    On Error Resume Next
+    With wdApp
+        mScr = .ScreenUpdating
+        .ScreenUpdating = False
+        .DisplayAlerts = 0
+        mSpell = .Options.CheckSpellingAsYouType
+        .Options.CheckSpellingAsYouType = False
+        mGram = .Options.CheckGrammarAsYouType
+        .Options.CheckGrammarAsYouType = False
+        mBg = .Options.BackgroundSave
+        .Options.BackgroundSave = False
+    End With
+    On Error GoTo 0
+End Sub
+
+Public Sub WordSpeedOff(ByVal wdApp As Object)
+    If wdApp Is Nothing Then Exit Sub
+    On Error Resume Next
+    With wdApp
+        .Options.CheckSpellingAsYouType = mSpell
+        .Options.CheckGrammarAsYouType = mGram
+        .Options.BackgroundSave = mBg
+        .ScreenUpdating = mScr
+    End With
+    On Error GoTo 0
+End Sub
+
+' ==================== ШАБЛОН / WORD ====================
+
+Public Function GetTemplatePath(ByRef templateProblem As String, _
+                                 Optional ByVal firstFile As String = TEMPLATE_NAME, _
+                                 Optional ByVal fallbackFile As String = TEMPLATE_NAME_FALLBACK) As String
+    Dim templateFolder As String, p As String
+    On Error GoTo unavailable
+    templateFolder = ResolveProjectFolder(CStr(Лист3.Range("B2").Value2), TEMPLATE_SUBFOLDER)
+    If Right$(templateFolder, 1) <> "\" Then templateFolder = templateFolder & "\"
+    If (GetAttr(templateFolder & ".") And vbDirectory) = 0 Then GoTo unavailable
+
+    p = templateFolder & firstFile
+    If Len(Dir$(p)) > 0 Then
+        GetTemplatePath = p
+        Exit Function
+    End If
+    If Len(fallbackFile) > 0 Then
+        p = templateFolder & fallbackFile
+        If Len(Dir$(p)) > 0 Then
+            GetTemplatePath = p
+            Exit Function
+        End If
+    End If
+    templateProblem = "В папке шаблонов Word не найден шаблон:" & vbCrLf & templateFolder & firstFile
+    If Len(fallbackFile) > 0 Then templateProblem = templateProblem & " или " & fallbackFile
+    Exit Function
+
+unavailable:
+    templateProblem = "Папка шаблонов Word недоступна: " & templateFolder & vbCrLf & _
+                      "Проверьте путь в ячейке B2 листа «Настройки» и доступ к папке."
+End Function
+
+Public Function NewDocFromTemplate(ByVal wdApp As Object, ByVal tplPath As String) As Object
+    Dim attempt As Long, docObj As Object, openError As Long, openSource As String, openDescription As String
+    Dim isDotx As Boolean
+    isDotx = (LCase$(Right$(tplPath, 5)) = ".dotx")
+
+    For attempt = 1 To 10
+        Err.Clear
+        On Error Resume Next
+        If isDotx Then
+            Set docObj = wdApp.Documents.Add(tplPath)
+        Else
+            Set docObj = wdApp.Documents.Open(Filename:=tplPath, ReadOnly:=True, AddToRecentFiles:=False)
+        End If
+        openError = Err.Number: openSource = Err.Source: openDescription = Err.Description
+        On Error GoTo 0
+        If openError = 0 And Not docObj Is Nothing Then
+            Set NewDocFromTemplate = docObj
+            Exit Function
+        End If
+        ' Отключение обработчика очищает Err. Сохраняем исходную ошибку Word и путь.
+        If openError = 0 Then Err.Raise vbObjectError + 102, "NewDocFromTemplate", "Word не вернул документ: " & tplPath
+        If openError <> -2147418110 Then Err.Raise openError, openSource, openDescription & vbCrLf & tplPath
+        DoEvents
+        Sleep 60
+    Next attempt
+    Err.Raise vbObjectError + 102, "NewDocFromTemplate", "Не удалось создать документ из шаблона."
+End Function
+
+Public Function CreateWordWithRetry() As Object
+    Dim attempt As Long, appObj As Object
+    For attempt = 1 To 10
+        Err.Clear
+        On Error Resume Next
+        Set appObj = CreateObject("Word.Application")
+        If Err.Number = 0 And Not appObj Is Nothing Then
+            On Error GoTo 0
+            Set CreateWordWithRetry = appObj
+            Exit Function
+        End If
+        If Err.Number <> -2147418110 Then
+            On Error GoTo 0
+            Err.Raise Err.Number, Err.Source, Err.Description
+        End If
+        On Error GoTo 0
+        DoEvents
+        Sleep 60
+    Next attempt
+    Err.Raise -2147418110, "CreateWordWithRetry", "Не удалось запустить Word."
+End Function
+
+Public Sub SaveDocWithRetry(ByVal wdDoc As Object, ByRef outPath As String)
+    Dim fs As Object, desiredDocPath As String, stem As String, extension As String, targetFolder As String
+    Dim candidate As String, suffixNo As Long, newFile As Boolean, reservation As Object
+    Dim attempt As Long, saveError As Long, saveMessage As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    targetFolder = fs.GetParentFolderName(outPath)
+    If Not fs.FolderExists(targetFolder) Then
+        Err.Raise vbObjectError + 141, , "Папка сохранения недоступна: " & targetFolder
+    End If
+    desiredDocPath = outPath
+    candidate = desiredDocPath
+    stem = Left$(desiredDocPath, InStrRev(desiredDocPath, ".") - 1)
+    extension = Mid$(desiredDocPath, Len(stem) + 1)
+    If fs.FileExists(desiredDocPath) Then
+        If Not CanOverwriteWordFile(desiredDocPath) Then
+            Do
+                suffixNo = suffixNo + 1
+                candidate = stem & " (" & suffixNo & ")" & extension
+            Loop While fs.FileExists(candidate) Or fs.FolderExists(candidate)
+        End If
+    End If
+    newFile = Not fs.FileExists(candidate)
+    If newFile Then
+        On Error Resume Next
+        Set reservation = fs.CreateTextFile(candidate, False)
+        On Error GoTo 0
+        If reservation Is Nothing Then
+            Err.Raise vbObjectError + 141, , "Не удалось создать файл в папке сохранения: " & targetFolder
+        End If
+        reservation.Close
+    End If
+    For attempt = 1 To 2
+        On Error Resume Next
+        Err.Clear
+        wdDoc.SaveAs2 Filename:=candidate, FileFormat:=12, AddToRecentFiles:=False
+        saveError = Err.Number: saveMessage = Err.Description
+        On Error GoTo 0
+        If saveError = 0 Then
+            outPath = candidate
+            Exit Sub
+        End If
+        If saveError <> -2147418110 Then Exit For
+        DoEvents
+        Sleep 60
+    Next attempt
+    If newFile Then
+        On Error Resume Next
+        If fs.GetFile(candidate).Size = 0 Then fs.DeleteFile candidate
+        On Error GoTo 0
+    End If
+    Err.Raise saveError, "SaveDocWithRetry", "Не удалось сохранить документ: " & candidate & vbCrLf & saveMessage
+End Sub
+
+Private Function CanOverwriteWordFile(ByVal filePath As String) As Boolean
+    Dim fileNo As Integer
+    fileNo = FreeFile
+    On Error GoTo unavailable
+    Open filePath For Binary Access Read Write Lock Read Write As #fileNo
+    Close #fileNo
+    CanOverwriteWordFile = True
+unavailable:
+End Function
+
+Public Function OutFolder() As String
+    Dim p As String
+    p = ThisWorkbook.path
+    If Len(p) = 0 Then p = Environ$("USERPROFILE") & "\Documents"
+    If Right$(p, 1) <> "\" Then p = p & "\"
+    OutFolder = p
+End Function
+
+Public Function SafeFileName(ByVal s As String) As String
+    Dim bad As Variant, i As Long
+    s = Replace(Replace(Trim$(s), vbLf, " "), vbCr, " ")
+    bad = Array("/", "\", ":", "*", "?", """", "<", ">", "|")
+    For i = LBound(bad) To UBound(bad)
+        s = Replace(s, CStr(bad(i)), "_")
+    Next i
+    If Len(s) = 0 Then s = "Документ"
+    If Len(s) > 150 Then s = Left$(s, 150)
+    SafeFileName = s
+End Function
+
+

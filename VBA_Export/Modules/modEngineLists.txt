@@ -1,0 +1,174 @@
+==============================================================================
+COMPONENT: modEngineLists   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Выборки из баз и заполнение списков.
+
+' ==================== Выборки ====================
+
+Public Function PipeValues(ByVal field As Long, ByVal fField As Long, ByVal fVal As Variant) As Collection
+    Dim r As Long, c As New Collection, v As Variant, ok As Boolean
+    UseBase "PIPE_SMLS"
+    For r = 1 To BRows()
+        ok = True
+        If fField > 0 Then ok = (Abs(CDbl(BVal(r, fField)) - CDbl(fVal)) < 0.001)
+        If ok Then
+            v = BVal(r, field)
+            On Error Resume Next
+            c.Add v, CStr(v)
+            On Error GoTo 0
+        End If
+    Next r
+    Set PipeValues = c
+End Function
+
+Public Function BaseValues(ByVal code As String, ByVal field As Long, _
+                           ByVal f1 As Long, ByVal v1 As Variant, _
+                           ByVal f2 As Long, ByVal v2 As Variant) As Collection
+    Dim r As Long, c As New Collection, v As Variant, ok As Boolean, cv As Variant
+    UseBase code
+    For r = 1 To BRows()
+        ok = True
+        If f1 > 0 Then
+            cv = BVal(r, f1)
+            If IsNumeric(v1) And IsNumeric(cv) Then
+                ok = (Abs(CDbl(cv) - CDbl(v1)) < 0.001)
+            Else
+                ok = (CStr(cv) = CStr(v1))
+            End If
+        End If
+        If ok And f2 > 0 Then
+            cv = BVal(r, f2)
+            If IsNumeric(v2) And IsNumeric(cv) Then
+                ok = (Abs(CDbl(cv) - CDbl(v2)) < 0.001)
+            Else
+                ok = (CStr(cv) = CStr(v2))
+            End If
+        End If
+        If ok Then
+            v = BVal(r, field)
+            On Error Resume Next
+            c.Add v, CStr(v)
+            On Error GoTo 0
+        End If
+    Next r
+    Set BaseValues = c
+End Function
+
+Public Sub FillList(ByVal cbo As Object, ByVal c As Collection, Optional ByVal displayValvePressure As Boolean = False)
+    Dim v As Variant, arr() As Double, n As Long, i As Long, j As Long, tmp As Double
+    cbo.Clear
+    If displayValvePressure Then
+    ' Видимая колонка в МПа, значение списка для поиска и записи — исходное PN.
+    cbo.ColumnCount = 2
+    cbo.ColumnWidths = ";0 pt"
+    cbo.TextColumn = 1
+    cbo.BoundColumn = 2
+    End If
+    If c.count = 0 Then Exit Sub
+    ReDim arr(1 To c.count)
+    n = 0
+    For Each v In c
+    If IsNumeric(v) And Not IsEmpty(v) Then
+    n = n + 1
+    arr(n) = CDbl(v)
+    End If
+    Next v
+    If n = 0 Then Exit Sub
+    For i = 1 To n - 1
+    For j = i + 1 To n
+    If arr(j) < arr(i) Then
+    tmp = arr(i): arr(i) = arr(j): arr(j) = tmp
+    End If
+    Next j
+    Next i
+    For i = 1 To n
+    If displayValvePressure Then
+    cbo.AddItem Replace(Format$(arr(i) / 10#, "0.0"), ".", ",")
+    cbo.List(cbo.ListCount - 1, 1) = NumTxt(arr(i))
+    Else
+    cbo.AddItem NumTxt(arr(i))
+    End If
+    Next i
+End Sub
+
+Public Sub FillFromTable(ByVal cbo As Object, ByVal tName As String, ByVal colNo As Long)
+    Dim r As Long
+    cbo.Clear
+    For r = 1 To SprRows(tName)
+        cbo.AddItem CStr(SprVal(tName, r, colNo))
+    Next r
+End Sub
+
+Public Sub FillTypes(ByVal cbo As Object)
+    Dim r As Long, c As String, g As String, n As Long
+    Dim codes() As String, names() As String, ords() As Double, grps() As String
+    Dim i As Long, j As Long, ts As String, tD As Double
+    Dim curG As String
+    cbo.Clear
+    cbo.ColumnCount = 2
+    cbo.ColumnWidths = "0 pt;220 pt"
+    n = 0
+    ReDim codes(1 To SprRows("tTypes"))
+    ReDim names(1 To SprRows("tTypes"))
+    ReDim ords(1 To SprRows("tTypes"))
+    ReDim grps(1 To SprRows("tTypes"))
+    For r = 1 To SprRows("tTypes")
+    c = Trim$(CStr(SprVal("tTypes", r, 1)))
+    If Len(c) > 0 And Left$(c, 4) <> "SUP_" And Left$(c, 5) <> "PIPE_" Then
+    n = n + 1
+    codes(n) = c
+    names(n) = CStr(SprVal("tTypes", r, 2))
+    If IsNumeric(SprVal("tTypes", r, 10)) Then ords(n) = CDbl(SprVal("tTypes", r, 10)) Else ords(n) = 9999
+    g = Trim$(CStr(SprVal("tTypes", r, 11)))
+    If Len(g) = 0 Then g = "Прочее"
+    grps(n) = g
+    End If
+    Next r
+    For i = 1 To n - 1
+    For j = i + 1 To n
+    If ords(j) < ords(i) Then
+    tD = ords(i): ords(i) = ords(j): ords(j) = tD
+    ts = codes(i): codes(i) = codes(j): codes(j) = ts
+    ts = names(i): names(i) = names(j): names(j) = ts
+    ts = grps(i): grps(i) = grps(j): grps(j) = ts
+    End If
+    Next j
+    Next i
+    curG = ""
+    For i = 1 To n
+    If grps(i) <> curG Then
+    curG = grps(i)
+    cbo.AddItem ""
+    cbo.List(cbo.ListCount - 1, 1) = "— " & UCase$(curG) & " —"
+    End If
+    cbo.AddItem codes(i)
+    cbo.List(cbo.ListCount - 1, 1) = "    " & names(i)
+    Next i
+End Sub
+
+' Числовая ячейка базы. При нечисле - точное сообщение (база/строка/колонка), а не Type Mismatch.
+
+Public Function BNum(ByVal r As Long, ByVal c As Long, ByVal ctx As String) As Double
+    Dim v As Variant
+    v = BVal(r, c)
+    If Not (IsNumeric(v) And Not IsEmpty(v)) Then
+    Err.Raise vbObjectError + 60, , "База " & ctx & ": строка " & r & ", колонка " & c & _
+" — не число («" & CStr(v) & "»). Исправьте базу."
+    End If
+    BNum = CDbl(v)
+End Function
+
+Public Sub SelectFittingValue(ByVal fittingCombo As Object, ByVal fittingValue As String)
+    Dim i As Long
+    For i = 0 To fittingCombo.ListCount - 1
+        If StrComp(CStr(fittingCombo.List(i)), fittingValue, vbTextCompare) = 0 Then
+            fittingCombo.ListIndex = i
+            Exit Sub
+        End If
+    Next i
+    fittingCombo.ListIndex = -1
+End Sub
+
+

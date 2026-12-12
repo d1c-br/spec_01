@@ -1,0 +1,488 @@
+==============================================================================
+COMPONENT: modEngineValves   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Арматура: каталожный поиск, обозначения, комплектность и запись.
+
+' Преобразование PN из базы (16/25/40/63) в МПа для обозначения (1,6/2,5/4,0/6,3)
+
+Public Function PnMpa(ByVal pnBase As Double) As String
+    PnMpa = Replace(CStr(pnBase / 10), ".", ",")
+End Function
+
+' ==================== АРМАТУРА: ПРОСТОЙ И НАДЕЖНЫЙ КОД ====================
+
+Public Function ArmRow(ByVal code As String, ByVal dn As Double, ByVal pn As Double) As Long
+    Dim r As Long
+    UseBase code
+    For r = 1 To BRows()
+    If Abs(BNum(r, 2, code) - dn) < 0.001 And Abs(BNum(r, 3, code) - pn) < 0.001 Then
+    ArmRow = r: Exit Function
+    End If
+    Next r
+    ArmRow = 0
+End Function
+
+Public Function ValveRow(ByVal dn As Double, ByVal pn As Double) As Long
+    ValveRow = ArmRow("VALVE", dn, pn)
+End Function
+
+Public Function ValveDes(ByVal code As String, ByVal dn As Variant, ByVal pn As Variant, _
+ByVal kl As String, ByVal tFrom As String, ByVal tTo As String, _
+ByVal korp As String, ByVal klim As String, ByVal sred As String, _
+ByVal upl As String, ByVal params As String) As String
+    Dim lines() As String, n As Long
+    ReDim lines(0 To 20)
+    lines(n) = TypeField(code, 2) & " DN " & NumTxt(dn) & " PN " & PnMpa(CDbl(pn)) & " МПа.": n = n + 1
+    Dim driveMode As Long
+    driveMode = ValveDriveFromParams(code, params)
+    If code <> "CHECK_VALVE_F" Then
+    lines(n) = "Тип управления – " & ValveDriveCaption(driveMode) & ".": n = n + 1
+    End If
+    If ValveDrivePowered(driveMode) Then
+    ValveDes = lines(0) & vbLf & lines(1)
+    Exit Function
+    End If
+    lines(n) = "Класс герметичности " & kl & " по ГОСТ 9544-2015.": n = n + 1
+    If Len(Trim$(tFrom)) = 0 Then
+    lines(n) = "Температура рабочей среды – до " & ValveTemperature(tTo) & " °С."
+    Else
+    lines(n) = "Температура рабочей среды – от " & ValveTemperature(tFrom) & " до " & ValveTemperature(tTo) & " °С."
+    End If
+    n = n + 1
+    lines(n) = "Материал корпуса – " & korp & ".": n = n + 1
+    lines(n) = "Климатическое исполнение " & klim & " по ГОСТ 15150-69.": n = n + 1
+    lines(n) = "Рабочая среда – " & LCase$(sred) & ".": n = n + 1
+    lines(n) = "Уплотнительные поверхности фланцев – " & Replace(upl, "-", " и ") & ".": n = n + 1
+    If Len(params) > 0 Then
+    Dim p() As String
+    p = Split(params, "|")
+    If UBound(p) >= 17 Then
+    Dim hasKompl As Boolean
+    hasKompl = (p(7) = "1") Or (p(10) = "1") Or (p(12) = "1") Or (p(14) = "1") Or (p(16) = "1") Or (p(17) = "1")
+    If hasKompl Then
+    lines(n) = "В комплекте с:": n = n + 1
+    If p(7) = "1" Then
+    Dim zpType As String
+    zpType = IIf(InStr(p(8), "хвостовик") > 0, "с хвостовиком", "поворотной")
+    lines(n) = "заглушкой " & zpType & " по ГОСТ Р 71797-2024 из стали " & p(9) & ";"
+    n = n + 1
+    End If
+    If p(10) = "1" Then
+    Dim blindType As String
+    If UBound(p) >= 19 Then
+    Select Case p(19)
+        Case "E", "F": blindType = " типа " & p(19)
+    End Select
+    End If
+    lines(n) = "заглушкой" & blindType & " по ГОСТ 34785-2021 из стали " & p(11) & ";"
+    n = n + 1
+    End If
+    If p(12) = "1" Then
+    Dim flWord As String
+    If p(10) = "1" Then flWord = "ответным фланцем" Else flWord = "ответными фланцами"
+    lines(n) = flWord & " типа " & p(13) & " по ГОСТ 33259-2015" & ";"
+    n = n + 1
+    End If
+    If p(14) = "1" Then
+    Dim prGost As String
+    If p(15) = "ПОН" Then prGost = "ГОСТ 15180-86" Else prGost = "ГОСТ Р 52376-2005"
+    lines(n) = "прокладками " & p(15) & " по " & prGost & ";"
+    n = n + 1
+    End If
+    If p(16) = "1" Then
+    lines(n) = "шпильками по ГОСТ 9066-75 из стали 35" & ";"
+    n = n + 1
+    End If
+    If p(17) = "1" Then
+    lines(n) = "гайками по ГОСТ 9064-75 из стали 35;"
+    n = n + 1
+    End If
+    lines(n - 1) = Left$(lines(n - 1), Len(lines(n - 1)) - 1) & "."
+    End If
+    End If
+    End If
+    ReDim Preserve lines(0 To n - 1)
+    ValveDes = Join(lines, vbLf)
+End Function
+
+Public Function ValveMDes(ByVal dn As Variant, ByVal pn As Variant, _
+ByVal kl As String, ByVal tFrom As String, ByVal tTo As String, _
+ByVal korp As String, ByVal klim As String, ByVal sred As String, _
+ByVal params As String) As String
+    Dim lines() As String, n As Long
+    Dim p() As String, j As String, th As String, tD As String
+    j = "резьбовой": th = "": tD = "внутренняя"
+    If Len(params) > 0 Then
+    p = Split(params, "|")
+    If UBound(p) >= 6 Then j = p(6)
+    If UBound(p) >= 7 Then th = p(7)
+    If UBound(p) >= 8 Then tD = p(8)
+    End If
+    ReDim lines(0 To 8)
+    lines(n) = "Кран шаровой муфтовый DN " & NumTxt(dn) & " PN " & PnMpa(CDbl(pn)) & " МПа.": n = n + 1
+    Dim driveMode As Long
+    driveMode = ValveDriveFromParams("VALVE_M", params)
+    lines(n) = "Тип управления – " & ValveDriveCaption(driveMode) & ".": n = n + 1
+    If ValveDrivePowered(driveMode) Then
+    ValveMDes = lines(0) & vbLf & lines(1)
+    Exit Function
+    End If
+    If j = "под приварку" Then
+    lines(n) = "Тип присоединения – под приварку."
+    Else
+    lines(n) = "Тип присоединения – резьбовой " & th & " (" & tD & " резьба)."
+    End If
+    n = n + 1
+    lines(n) = "Класс герметичности " & kl & " по ГОСТ 9544-2015.": n = n + 1
+    If Len(Trim$(tFrom)) = 0 Then
+    lines(n) = "Температура рабочей среды – до " & ValveTemperature(tTo) & " °С."
+    Else
+    lines(n) = "Температура рабочей среды – от " & ValveTemperature(tFrom) & " до " & ValveTemperature(tTo) & " °С."
+    End If
+    n = n + 1
+    lines(n) = "Материал корпуса – " & korp & ".": n = n + 1
+    lines(n) = "Климатическое исполнение " & klim & " по ГОСТ 15150-69.": n = n + 1
+    lines(n) = "Рабочая среда – " & LCase$(sred) & ".": n = n + 1
+    ReDim Preserve lines(0 To n - 1)
+    ValveMDes = Join(lines, vbLf)
+End Function
+
+Private Function ValveTemperature(ByVal entered As String) As String
+    ValveTemperature = Replace(Replace(Trim$(entered), ".", ","), ChrW(8722), "-")
+End Function
+
+Public Sub WriteValve(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Double, _
+ByVal kl As String, ByVal tFrom As String, ByVal tTo As String, _
+ByVal korp As String, ByVal klim As String, ByVal sred As String, _
+ByVal upl As String, ByVal params As String)
+    WriteValveEx tgt, "VALVE", dn, pn, kl, tFrom, tTo, korp, klim, sred, upl, params
+End Sub
+
+Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
+    ByVal dn As Double, ByVal pn As Double, _
+    ByVal kl As String, ByVal tFrom As String, ByVal tTo As String, _
+    ByVal korp As String, ByVal klim As String, ByVal sred As String, _
+    ByVal upl As String, ByVal params As String, _
+    Optional ByVal baseMassOverride As Variant = Empty, _
+    Optional ByVal blindSurface As String = "", _
+    Optional ByVal driveMode As Long = 0, Optional ByVal quiz As Variant, Optional ByVal massEdits As Variant)
+
+    Dim ws As Worksheet, r As Long, h As Long, k As Long
+    Dim ev As Boolean, mBase As Double, mass As Double
+    Dim paramsFull As String, hasBase As Boolean
+
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+
+    If code = "CHECK_VALVE_F" Then
+        params = CheckValveParams(params)
+        driveMode = 0
+        blindSurface = ""
+        baseMassOverride = Empty
+    End If
+
+    mBase = ValveBaseMass(code, dn, pn)
+    hasBase = (mBase > 0)
+    If Not IsEmpty(baseMassOverride) Then
+        If IsNumeric(baseMassOverride) Then
+            If CDbl(baseMassOverride) > 0 Then
+                mBase = CDbl(baseMassOverride)
+                hasBase = True
+            End If
+        End If
+    End If
+    mass = FinalValveMass(mBase + ValveKomplMass(dn, pn, params, upl), ValveDriveMass(code, dn, pn, driveMode), massEdits)
+
+    paramsFull = params
+    If hasBase Then paramsFull = params & "|" & NumKey(mBase)
+    If Len(blindSurface) > 0 Then
+        If Not hasBase Then paramsFull = paramsFull & "|"
+        paramsFull = paramsFull & "|" & blindSurface
+    End If
+
+    paramsFull = ValveParamsWithDrive(paramsFull, driveMode, 20)
+
+    paramsFull = AppendMassEdits(code, paramsFull, massEdits)
+    If IsArray(massEdits) Then
+        If Not IsEmpty(massEdits(0)) Then hasBase = True
+    End If
+
+    Application.EnableEvents = False
+    ClearPosParams r
+
+    WriteValveDisplay ws, r, ValveDes(code, dn, pn, kl, tFrom, tTo, korp, klim, sred, upl, paramsFull)
+    ws.Cells(r, col("Ед.изм.")).value = TypeField(code, 6)
+    ws.Cells(r, col("Тип")).value = code
+    ws.Cells(r, col("DN")).value = dn
+    ws.Cells(r, col("PN")).value = pn
+    k = ArmRow(code, dn, pn)
+    If k > 0 Then ws.Cells(r, col("Длина")).value = BVal(k, 5)
+    ws.Cells(r, col("DNсорт")).value = dn
+    ws.Cells(r, col("ПарамАрм")).value = paramsFull
+    ws.Cells(r, col("КлючБазы")).value = code & "|" & NumKey(dn) & "|" & NumKey(pn)
+    If Not IsMissing(quiz) Then
+        ws.Cells(r, 3).NumberFormat = "@"
+        ws.Cells(r, 3).Value2 = CStr(quiz)
+    End If
+    RefreshValvePositionKey ws, r
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField(code, 10)
+
+    If hasBase Then
+        ws.Cells(r, col("Масса 1 ед")).value = mass
+        ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+        ws.Cells(r, col("Статус")).value = "ОК"
+    Else
+        ws.Cells(r, col("Масса 1 ед")).value = "нет в базе"
+        ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+    End If
+    
+    ' --- контроль полноты комплекта ---
+    Dim missK As String
+    missK = ValveKomplMissing(dn, pn, params, upl)
+    If Len(missK) > 0 Then
+        ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+        MsgBox "Комплект арматуры не найден в базах:" & vbCrLf & vbCrLf & missK & vbCrLf & _
+               "Масса посчитана без этих позиций и занижена." & vbCrLf & _
+               "Строка помечена «НЕТ В БАЗЕ».", vbExclamation, "Комплект не найден"
+    End If
+    
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then ws.Cells(r, col("№ввода")).value = NextInputNo()
+    
+    On Error Resume Next
+    ПеренумероватьБлок h, r
+    On Error GoTo fin
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+End Sub
+
+Public Sub WriteValveM(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Double, _
+    ByVal kl As String, ByVal tFrom As String, ByVal tTo As String, _
+    ByVal korp As String, ByVal klim As String, ByVal sred As String, _
+    ByVal params As String, _
+    Optional ByVal baseMassOverride As Variant = Empty, _
+    Optional ByVal driveMode As Long = 0, Optional ByVal quiz As Variant, Optional ByVal massEdits As Variant)
+
+    Dim ws As Worksheet, r As Long, h As Long, k As Long
+    Dim ev As Boolean, mBase As Double, paramsFull As String, hasBase As Boolean
+
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+
+    mBase = ValveBaseMass("VALVE_M", dn, pn)
+    hasBase = (mBase > 0)
+    If Not IsEmpty(baseMassOverride) Then
+        If IsNumeric(baseMassOverride) Then
+            If CDbl(baseMassOverride) > 0 Then
+                mBase = CDbl(baseMassOverride)
+                hasBase = True
+            End If
+        End If
+    End If
+
+    paramsFull = params
+    If hasBase Then paramsFull = params & "|" & NumKey(mBase)
+
+    paramsFull = ValveParamsWithDrive(paramsFull, driveMode, 10)
+
+    paramsFull = AppendMassEdits("VALVE_M", paramsFull, massEdits)
+    If IsArray(massEdits) Then
+        If Not IsEmpty(massEdits(0)) Then hasBase = True
+    End If
+
+    Application.EnableEvents = False
+    ClearPosParams r
+
+    WriteValveDisplay ws, r, ValveMDes(dn, pn, kl, tFrom, tTo, korp, klim, sred, paramsFull)
+    ws.Cells(r, col("Ед.изм.")).value = TypeField("VALVE_M", 6)
+    ws.Cells(r, col("Тип")).value = "VALVE_M"
+    ws.Cells(r, col("DN")).value = dn
+    ws.Cells(r, col("PN")).value = pn
+    k = ArmRow("VALVE_M", dn, pn)
+    If k > 0 Then ws.Cells(r, col("Длина")).value = BVal(k, 5)
+    ws.Cells(r, col("DNсорт")).value = dn
+    ws.Cells(r, col("ПарамАрм")).value = paramsFull
+    ws.Cells(r, col("КлючБазы")).value = "VALVE_M|" & NumKey(dn) & "|" & NumKey(pn)
+    If Not IsMissing(quiz) Then
+        ws.Cells(r, 3).NumberFormat = "@"
+        ws.Cells(r, 3).Value2 = CStr(quiz)
+    End If
+    RefreshValvePositionKey ws, r
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("VALVE_M", 10)
+
+    If hasBase Then
+        ws.Cells(r, col("Масса 1 ед")).value = FinalValveMass(mBase, ValveDriveMass("VALVE_M", dn, pn, driveMode), massEdits)
+        ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+        ws.Cells(r, col("Статус")).value = "ОК"
+    Else
+        ws.Cells(r, col("Масса 1 ед")).value = "нет в базе"
+        ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+    End If
+
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then ws.Cells(r, col("№ввода")).value = NextInputNo()
+    
+    On Error Resume Next
+    ПеренумероватьБлок h, r
+    On Error GoTo fin
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+End Sub
+
+Public Function ValveBaseMass(ByVal code As String, ByVal dn As Double, ByVal pn As Double) As Double
+    Dim k As Long
+    k = ArmRow(code, dn, pn)
+    If k = 0 Then Exit Function
+    If IsNumeric(BVal(k, 4)) Then ValveBaseMass = CDbl(BVal(k, 4))
+End Function
+
+Public Function ValveKomplMass(ByVal dn As Double, ByVal pn As Double, _
+ByVal params As String, ByVal upl As String) As Double
+    Dim p() As String, r As Long, t As Double
+    Dim nFl As Long, flUpl As String
+    If Len(Trim$(params)) = 0 Then Exit Function
+    p = Split(params, "|")
+    If UBound(p) < 17 Then Exit Function
+    If p(7) = "1" Then
+    UseBase "BLIND_INT"
+    For r = 1 To BRows()
+    If CStr(BVal(r, 1)) = "1" And CStr(BVal(r, 2)) = p(8) And _
+Abs(BNum(r, 3, "tBlinds_Int") - dn) < 0.001 And _
+Abs(BNum(r, 4, "tBlinds_Int") - pn) < 0.001 Then
+    t = t + BNum(r, 5, "tBlinds_Int")
+    Exit For
+    End If
+    Next r
+    End If
+    If p(10) = "1" Then
+    UseBase "BLIND_FL"
+    For r = 1 To BRows()
+    If Abs(BNum(r, 1, "tBlindsFl") - dn) < 0.001 And _
+Abs(BNum(r, 2, "tBlindsFl") - pn) < 0.001 And _
+CStr(BVal(r, 3)) = "1" Then
+    t = t + BNum(r, 5, "tBlindsFl")
+    Exit For
+    End If
+    Next r
+    End If
+    If p(12) = "1" Then
+    nFl = IIf(p(10) = "1", 1, 2)
+    flUpl = IIf(Left$(upl, 1) = "E", "E", "B")
+    UseBase "FLANGE"
+    For r = 1 To BRows()
+    If Abs(BNum(r, 1, "tFlanges") - dn) < 0.001 And _
+Abs(BNum(r, 2, "tFlanges") - pn) < 0.001 And _
+CStr(BVal(r, 3)) = p(13) And _
+CStr(BVal(r, 4)) = flUpl Then
+    t = t + nFl * BNum(r, 6, "tFlanges")
+    Exit For
+    End If
+    Next r
+    End If
+    ValveKomplMass = t
+End Function
+
+Public Function ValveMass(ByVal code As String, ByVal dn As Double, ByVal pn As Double, _
+                          ByVal params As String, ByVal upl As String) As Double
+    Dim b As Double
+    b = ValveBaseMass(code, dn, pn)
+    If b <= 0 Then Exit Function
+    ValveMass = b + ValveKomplMass(dn, pn, params, upl)
+End Function
+
+Public Function ValveKomplMissing(ByVal dn As Double, ByVal pn As Double, _
+ByVal params As String, ByVal upl As String) As String
+    Dim p() As String, r As Long, res As String
+    Dim found As Boolean, nFl As Long, flUpl As String
+    If Len(Trim$(params)) = 0 Then Exit Function
+    p = Split(params, "|")
+    If UBound(p) < 17 Then Exit Function
+    If p(7) = "1" Then
+    found = False
+    UseBase "BLIND_INT"
+    For r = 1 To BRows()
+    If CStr(BVal(r, 1)) = "1" And CStr(BVal(r, 2)) = p(8) And _
+Abs(BNum(r, 3, "tBlinds_Int") - dn) < 0.001 And _
+Abs(BNum(r, 4, "tBlinds_Int") - pn) < 0.001 Then found = True: Exit For
+    Next r
+    If Not found Then res = res & "  - заглушка межфланцевая тип 1, " & p(8) & _
+", DN" & NumTxt(dn) & " PN" & NumTxt(pn) & vbCrLf
+    End If
+    If p(10) = "1" Then
+    found = False
+    UseBase "BLIND_FL"
+    For r = 1 To BRows()
+    If Abs(BNum(r, 1, "tBlindsFl") - dn) < 0.001 And _
+Abs(BNum(r, 2, "tBlindsFl") - pn) < 0.001 And _
+CStr(BVal(r, 3)) = "1" Then found = True: Exit For
+    Next r
+    If Not found Then res = res & "  - заглушка фланцевая Ряд 1, DN" & NumTxt(dn) & _
+" PN" & NumTxt(pn) & vbCrLf
+    End If
+    If p(12) = "1" Then
+    nFl = IIf(p(10) = "1", 1, 2)
+    flUpl = IIf(Left$(upl, 1) = "E", "E", "B")
+    found = False
+    UseBase "FLANGE"
+    For r = 1 To BRows()
+    If Abs(BNum(r, 1, "tFlanges") - dn) < 0.001 And _
+Abs(BNum(r, 2, "tFlanges") - pn) < 0.001 And _
+CStr(BVal(r, 3)) = p(13) And _
+CStr(BVal(r, 4)) = flUpl Then found = True: Exit For
+    Next r
+    If Not found Then res = res & "  - фланец тип " & p(13) & ", упл. " & flUpl & _
+", DN" & NumTxt(dn) & " PN" & NumTxt(pn) & _
+" (" & nFl & " шт.)" & vbCrLf
+    End If
+    ValveKomplMissing = res
+End Function
+
+Public Function IsValveType(ByVal typeCode As String) As Boolean
+    Select Case typeCode
+        Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F": IsValveType = True
+    End Select
+End Function
+
+Public Function ValveTypography(ByVal valveCaptionText As String, ByVal typeCode As String) As String
+    Dim lines() As String, i As Long
+    ValveTypography = valveCaptionText
+    If Not IsValveType(typeCode) Then Exit Function
+    lines = Split(valveCaptionText, vbLf)
+    For i = LBound(lines) To UBound(lines)
+        Select Case True
+            Case Left$(lines(i), 17) = "Температура рабоч"
+                lines(i) = Replace(Replace(lines(i), " — ", " – ", 1, 1), ChrW(8722), "-")
+            Case InStr(1, lines(i), "Тип управления", vbTextCompare) = 1, _
+                 InStr(1, lines(i), "Тип присоединения", vbTextCompare) = 1, _
+                 InStr(1, lines(i), "Материал корпуса", vbTextCompare) = 1, _
+                 InStr(1, lines(i), "Рабочая среда", vbTextCompare) = 1, _
+                 InStr(1, lines(i), "Уплотнительн", vbTextCompare) = 1
+                lines(i) = Replace(lines(i), " — ", " – ", 1, 1)
+        End Select
+    Next i
+    ValveTypography = Join(lines, vbLf)
+End Function
+
+Private Function CheckValveParams(ByVal params As String) As String
+    Dim parts() As String
+    parts = Split(params, "|")
+    ReDim Preserve parts(0 To 17)
+    parts(7) = "0"
+    parts(8) = ""
+    parts(9) = ""
+    parts(10) = "0"
+    parts(11) = ""
+    CheckValveParams = Join(parts, "|")
+End Function
+
+

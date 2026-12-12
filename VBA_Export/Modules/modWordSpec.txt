@@ -1,0 +1,295 @@
+==============================================================================
+COMPONENT: modWordSpec   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Выпуск СО, таблица позиций, категории и нумерация.
+
+Public Sub ExportSpecToWord()
+    Dim n() As String, t() As String, c As Long
+    Dim allowance As frmPipeAllowance, coeff As Double
+    If Not PrecheckExportQuantities() Then Exit Sub
+    Set allowance = New frmPipeAllowance
+    allowance.show vbModal
+    If Not allowance.Accepted Then
+        Unload allowance
+        Exit Sub
+    End If
+    coeff = 1 + allowance.Percent / 100
+    Unload allowance
+
+    BuildStampPairs n, t, c
+    RunExport n, t, c, True, coeff, CompactDocumentNames(False)
+End Sub
+
+Public Sub ExportStampOnlyToWord()
+    Dim n() As String, t() As String, c As Long
+    BuildStampPairs n, t, c
+    RunExport n, t, c, False, 1#  ' без таблицы — коэффициент не нужен
+End Sub
+
+Public Sub ExportStampAndSpecToWord()
+    ExportSpecToWord  ' уже содержит диалог коэффициента
+End Sub
+
+' ==================== ДВИЖОК ====================
+
+Private Sub RunExport(ByRef namesArr() As String, ByRef tagsArr() As String, _
+ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Double = 1#, _
+Optional ByVal compactNames As Boolean = False)
+    Dim tplPath As String, outPath As String, cipher As String
+    Dim wdApp As Object, wdDoc As Object, tbl As Object
+    Dim items() As SpecItem, itemCnt As Long
+    Dim errNum As Long, errDesc As String, signatures As Object
+    Dim tAll As Double, templateProblem As String, notesText As String, notesOverflow As Boolean
+    Dim headingRows As Variant
+
+    mLog = "": mT = Timer: tAll = Timer
+    mStep = "старт"
+
+    tplPath = GetTemplatePath(templateProblem)
+    If Len(tplPath) = 0 Then
+        MsgBox templateProblem, vbExclamation
+        Exit Sub
+    End If
+    Tick "проверка шаблона"
+
+    On Error GoTo EH
+    BeginExportResult
+    ReviewStampRows Лист6
+    If ReleaseUsesSignatures() Then
+        If Not PrepareStampSignatures(Лист6, signatures) Then Exit Sub
+    End If
+    Tick "проверка подписей"
+
+    If withTable Then
+        mStep = "сбор позиций"
+        CollectAndAggregateSpec items, itemCnt, pipeCoeff
+        Tick "сбор + суммирование"
+        If itemCnt > 1 Then
+            mStep = "сортировка"
+            SortSpecItems items, itemCnt
+            Tick "сортировка"
+        End If
+        AppendAKZSpecItems items, itemCnt
+        Tick "расчёт АКЗ"
+    End If
+
+    mStep = "шифр / имя файла"
+    cipher = TryGetNamedRangeText(namesArr, tagsArr, cnt, tagsArr(1))
+    outPath = OutFolder() & SafeFileName(cipher) & ".docx"
+
+    mStep = "запуск Word"
+    Set wdApp = CreateWordWithRetry()
+    Tick "запуск Word"
+
+    WordSpeedOn wdApp
+    wdApp.Visible = False
+
+    mStep = "документ из шаблона"
+    Set wdDoc = NewDocFromTemplate(wdApp, tplPath)
+    Tick "открытие шаблона"
+
+    mStep = "переменные штампа + поля"
+    ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt
+    If Not signatures Is Nothing Then InsertStampSignatures wdDoc, signatures
+    Tick "вставка подписей"
+
+    mStep = "поиск таблицы спецификации"
+    Set tbl = FindSpecTable(wdDoc)
+    If tbl Is Nothing Then
+        Err.Raise vbObjectError + 101, "RunExport", _
+                  "Не найдена таблица спецификации (9 колонок с заголовком «Наименование»)."
+    End If
+
+    If withTable Then
+        mStep = "заполнение таблицы"
+        PrepareExportText
+        FillWordSpecTable tbl, items, itemCnt, compactNames, headingRows
+        Tick "таблица: строки + ячейки"
+
+        mStep = "нумерация позиций"
+        NumberSpecRows tbl, headingRows
+        Tick mStep
+        mStep = "оформление таблицы"
+        FormatSpecHeadings tbl, wdApp, headingRows
+        Tick "таблица: оформление"
+
+        mStep = "финальное обновление полей"
+        UpdateFieldsEverywhere wdDoc
+        Tick "поля: финальное обновление"
+    End If
+
+    mStep = "примечания и пагинация СО"
+    If withTable Then notesText = CStr(Лист6.Range("L2").Value2)
+    NormalizeReportEnd wdDoc, tbl
+    notesOverflow = FillReportNotes(wdDoc, "SpecNotes", notesText)
+    wdDoc.Repaginate
+    AddSpecCategorySeparators wdDoc, tbl, headingRows
+    UpdateFieldsEverywhere wdDoc
+
+    mStep = "возврат настроек Word"
+    WordSpeedOff wdApp
+
+    mStep = "сохранение"
+    SaveDocWithRetry wdDoc, outPath
+    Tick "сохранение"
+
+    mLog = mLog & "ИТОГО: " & Format$(Timer - tAll, "0.00") & " s" & vbCrLf & _
+           "Позиций: " & itemCnt
+    DumpTiming
+
+    On Error Resume Next
+    wdApp.Visible = True
+    wdDoc.Activate
+    On Error GoTo 0
+
+    If notesOverflow Then AddExportIssue "Переполнение примечаний", "Исходный текст сохранён на листе штампа СО."
+    ShowExportResult outPath
+    If Len(mLog) > 0 Then MsgBox mLog, vbInformation, "Диагностика производительности"
+    Exit Sub
+
+EH:
+    errNum = Err.Number: errDesc = Err.Description
+    On Error Resume Next
+    WordSpeedOff wdApp
+    If Not wdDoc Is Nothing Then wdDoc.Close SaveChanges:=False
+    If Not wdApp Is Nothing Then wdApp.Quit
+    mLog = mLog & "СБОЙ НА ШАГЕ: " & mStep
+    DumpTiming
+    On Error GoTo 0
+    MsgBox "Документ не сохранён." & vbCrLf & "Ошибка " & errNum & vbCrLf & "ШАГ: " & mStep & vbCrLf & vbCrLf & errDesc, vbExclamation
+End Sub
+
+' ==================== ТАБЛИЦА СПЕЦИФИКАЦИИ ====================
+
+Private Function FindSpecTable(ByVal wdDoc As Object) As Object
+    Dim tbl As Object
+    ' Шапка находится в верхнем колонтитуле. Ищем девять колонок только в теле.
+    For Each tbl In wdDoc.Tables
+        If tbl.NestingLevel = 1 Then
+            If tbl.Columns.count = 9 Then
+                Set FindSpecTable = tbl
+                Exit Function
+            End If
+        End If
+    Next tbl
+End Function
+
+Private Sub FillWordSpecTable(ByVal tbl As Object, ByRef items() As SpecItem, ByVal itemCnt As Long, _
+                              ByVal compactNames As Boolean, ByRef headingRows As Variant)
+    Dim nRows As Long, keep As Long, i As Long, rowIdx As Long, sectionIndex As Long
+    Dim sectionHasItems(1 To 7) As Boolean, headings() As Boolean
+    Dim rng As Object
+
+    For i = 1 To itemCnt
+        sectionHasItems(items(i).SpecSection) = True
+    Next i
+    keep = itemCnt
+    For sectionIndex = 1 To 7
+        If sectionHasItems(sectionIndex) Then keep = keep + 1
+    Next sectionIndex
+    If keep < 1 Then keep = 1
+    ReDim headings(1 To keep)
+
+    nRows = tbl.Rows.count
+    Do While nRows < keep
+        tbl.Rows.Add
+        nRows = nRows + 1
+    Loop
+    If nRows > keep Then
+        On Error Resume Next
+        Set rng = tbl.Rows(keep + 1).Range
+        rng.End = tbl.Range.End
+        rng.Rows.Delete
+        On Error GoTo 0
+        nRows = tbl.Rows.count
+        Do While nRows > keep
+            tbl.Rows(nRows).Delete
+            nRows = nRows - 1
+        Loop
+    End If
+
+    rowIdx = 0
+    For sectionIndex = 1 To 7
+        If sectionHasItems(sectionIndex) Then
+            rowIdx = rowIdx + 1
+            headings(rowIdx) = True
+            SetCell tbl, rowIdx, 2, SpecSectionLabel(sectionIndex)
+            For i = 1 To itemCnt
+                If items(i).SpecSection = sectionIndex Then
+                    rowIdx = rowIdx + 1
+                    With items(i)
+                        If compactNames Then
+                            SetCell tbl, rowIdx, 2, CompactSpecName(.NameText)
+                        Else
+                            SetCell tbl, rowIdx, 2, .NameText
+                        End If
+                        SetCell tbl, rowIdx, 3, .QuizSheet
+                        SetCell tbl, rowIdx, 6, .UnitText
+                        If .HasQty Then SetCell tbl, rowIdx, 7, FormatNumberClean(.QtySum)
+                        If .HasQty And .MassIsValid Then SetCell tbl, rowIdx, 8, .UnitMassText
+                        SetCell tbl, rowIdx, 9, .NoteText
+                    End With
+                End If
+            Next i
+        End If
+    Next sectionIndex
+    headingRows = headings
+End Sub
+
+Private Function SpecSectionLabel(ByVal sectionIndex As Long) As String
+    SpecSectionLabel = Choose(sectionIndex, "Трубопроводная арматура", "Трубы и детали трубопроводов", _
+        "Опоры трубопроводов", "Фланцы и фланцевые заглушки", "Закладные детали", "Прочее", "Антикоррозионное покрытие")
+End Function
+
+Private Sub FormatSpecHeadings(ByVal tbl As Object, ByVal wdApp As Object, ByVal headingRows As Variant)
+    Dim r As Long
+    For r = LBound(headingRows) To UBound(headingRows)
+        If headingRows(r) Then
+            With tbl.Rows(r)
+                .HeightRule = 2
+                .Height = wdApp.CentimetersToPoints(0.8)
+                .Range.ParagraphFormat.Alignment = 1
+                .Range.ParagraphFormat.KeepWithNext = True
+            End With
+            With tbl.cell(r, 2).Range.Font
+                .name = "Times New Roman"
+                .Size = 11
+                .Bold = False
+                .Underline = 1
+            End With
+        End If
+    Next r
+End Sub
+
+Private Sub SetCell(ByVal tbl As Object, ByVal r As Long, ByVal c As Long, ByVal s As String)
+    Dim clRng As Object
+    If Len(s) = 0 Then Exit Sub
+    On Error Resume Next
+    Set clRng = tbl.cell(r, c).Range
+    If clRng Is Nothing Then Exit Sub
+    clRng.MoveEnd 1, -1
+    clRng.Text = FormatExportText(s)
+End Sub
+
+Public Function CompactSpecName(ByVal sourceText As String) As String
+    sourceText = Replace(Replace(sourceText, vbCrLf, vbLf), vbCr, vbLf)
+    CompactSpecName = Replace(sourceText, vbLf, " ")
+End Function
+
+Private Sub NumberSpecRows(ByVal tbl As Object, ByVal headingRows As Variant)
+    Dim r As Long, specNumber As Long
+    For r = 1 To tbl.Rows.count
+        If Not headingRows(r) And Len(Trim$(Replace(Replace(tbl.cell(r, 2).Range.Text, vbCr, ""), Chr$(7), ""))) > 0 Then
+            specNumber = specNumber + 1
+            SetCell tbl, r, 1, CStr(specNumber)
+        End If
+    Next r
+End Sub
+
+Public Sub RibbonExportSpec(ByVal ribbonControl As Office.IRibbonControl)
+    ExportSpecToWord
+End Sub
+
+

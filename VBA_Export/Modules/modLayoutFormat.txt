@@ -1,0 +1,347 @@
+==============================================================================
+COMPONENT: modLayoutFormat   TYPE: Module
+==============================================================================
+Option Explicit
+Private Const SEC_LEFT_LAST As Long = 9
+Private Const SERVICE_LIFE_TITLE As String = "Срок службы / отбраковочный размер"
+
+' Границы, форматирование, высота строк и рабочие комментарии.
+
+Public Sub FormatPositionRows(ByVal firstRow As Long, ByVal lastRow As Long)
+    Dim ws As Worksheet, positionCells As Range
+    Dim lastServiceColumn As Long, priorEvents As Boolean, priorScreen As Boolean
+    Dim errorCode As Long, formatFailure As String
+    If DeferPositionFormat Or firstRow <= 0 Or lastRow < firstRow Then Exit Sub
+    Set ws = ShSv()
+    Set positionCells = ws.Range(ws.Cells(firstRow, 1), ws.Cells(lastRow, VIS_LAST))
+    lastServiceColumn = SVC_FIRST + UBound(SvcNames())
+    priorEvents = Application.EnableEvents
+    priorScreen = Application.ScreenUpdating
+    On Error GoTo failed
+
+    positionCells.HorizontalAlignment = xlCenter
+    positionCells.VerticalAlignment = xlCenter
+    ws.Range(ws.Cells(firstRow, 2), ws.Cells(lastRow, 2)).HorizontalAlignment = xlLeft
+    Union(positionCells.Columns(1), positionCells.Columns(4).Resize(, 3), positionCells.Columns(9)).WrapText = False
+    Union(positionCells.Columns(2).Resize(, 2), positionCells.Columns(7).Resize(, 2), _
+          positionCells.Columns(10)).WrapText = True
+    ws.Range(ws.Cells(firstRow, SVC_FIRST), ws.Cells(lastRow, lastServiceColumn)).WrapText = False
+
+    FormatWorkCommentCells ws, firstRow, lastRow
+    Application.EnableEvents = False
+    Application.ScreenUpdating = False
+    FitPositionText ws, firstRow, lastRow
+cleanup:
+    Application.EnableEvents = priorEvents
+    Application.ScreenUpdating = priorScreen
+    On Error GoTo 0
+    If errorCode <> 0 Then Err.Raise errorCode, , formatFailure
+    Exit Sub
+failed:
+    errorCode = Err.Number
+    formatFailure = Err.Description
+    Resume cleanup
+End Sub
+
+Private Sub MatchNoteWidth(ByVal sizingColumn As Range, ByVal pointWidth As Double)
+    Dim low As Double, high As Double, trial As Double, i As Long
+    If sizingColumn.Width <= pointWidth And pointWidth - sizingColumn.Width < 0.75 Then Exit Sub
+    high = 255
+    For i = 1 To 12
+        trial = (low + high) / 2
+        sizingColumn.ColumnWidth = trial
+        If sizingColumn.Width > pointWidth Then
+            high = trial
+        Else
+            low = trial
+            If pointWidth - sizingColumn.Width < 0.75 Then Exit Sub
+        End If
+    Next i
+    sizingColumn.ColumnWidth = low
+End Sub
+
+' ==================== Границы (единственное место рисования) ====================
+
+Public Sub SetBlockBorders(ByVal s As Long, Optional ByVal forceLast As Long = 0)
+    Dim ws As Worksheet, g As Long, h As Long, lastR As Long, v As Variant
+    Set ws = ShSv()
+    g = s - 1
+    h = s + 4
+    lastR = BlockEnd(h)
+    If forceLast > lastR Then lastR = forceLast
+    If lastR < h Then lastR = h
+
+    ' GAP — служебная строка без границ и заливки
+    If g >= 1 Then
+        With ws.Range(ws.Cells(g, 1), ws.Cells(g, SEC_LAST))
+            .Borders.LineStyle = xlNone
+            .Interior.Pattern = xlNone
+        End With
+    End If
+
+    ' тонкая сетка: левая часть описания участка
+    With ws.Range(ws.Cells(s, 1), ws.Cells(s + 3, SEC_LEFT_LAST))
+        .Borders.LineStyle = xlContinuous
+        .Borders.Weight = xlThin
+    End With
+    ' тонкая сетка: заголовки и все строки позиций
+    With ws.Range(ws.Cells(h, 1), ws.Cells(lastR, VIS_LAST))
+        .Borders.LineStyle = xlContinuous
+        .Borders.Weight = xlThin
+    End With
+
+    FormatServiceLifeCells ws, h, lastR
+
+    ' жирные вертикальные разделители внутри описания
+    For Each v In Array(2, 4, 7, 9)
+        With ws.Range(ws.Cells(s, v), ws.Cells(s + 3, v)).Borders(xlEdgeRight)
+            .LineStyle = xlContinuous
+            .Weight = xlMedium
+        End With
+    Next v
+
+    ' периметр левой части блока участка
+    ws.Range(ws.Cells(s, 1), ws.Cells(s + 3, SEC_LEFT_LAST)).BorderAround _
+        LineStyle:=xlContinuous, Weight:=xlMedium
+
+    If CStr(ws.Cells(lastR + 1, MARKCOL).value) = "GAP" Then
+        With ws.Range(ws.Cells(lastR + 1, 1), ws.Cells(lastR + 1, SEC_LAST))
+            .Borders.LineStyle = xlNone
+            .Interior.Pattern = xlNone
+        End With
+    End If
+End Sub
+
+Private Sub FormatServiceLifeCells(ByVal ws As Worksheet, ByVal h As Long, ByVal lastR As Long)
+    With ws.Cells(h, COL_SERVICE_LIFE)
+        If VarType(.Value2) = vbEmpty Then
+            .Value2 = SERVICE_LIFE_TITLE
+            .Font.Bold = True
+            .Interior.Color = RGB(217, 217, 217)
+            .HorizontalAlignment = xlCenter
+            .VerticalAlignment = xlCenter
+            .WrapText = True
+            .Rows.AutoFit
+        End If
+    End With
+    If lastR > h Then
+        With ws.Range(ws.Cells(h + 1, COL_SERVICE_LIFE), ws.Cells(lastR, COL_SERVICE_LIFE))
+            .NumberFormat = "@"
+            .WrapText = True
+            .VerticalAlignment = xlCenter
+        End With
+    End If
+End Sub
+
+Public Sub ОбновитьГрафуСрокаСлужбы()
+    Dim ws As Worksheet, h As Long, lastR As Long, e As Long
+    Set ws = ShSv()
+    lastR = LastUsedRow()
+    For h = 1 To lastR
+        If ws.Cells(h, MARKCOL).Value2 = "HDR" Then
+            If VarType(ws.Cells(h, COL_SERVICE_LIFE).Value2) = vbEmpty Then
+                e = BlockEnd(h)
+                FormatServiceLifeCells ws, h, e
+                With ws.Range(ws.Cells(h, COL_SERVICE_LIFE), ws.Cells(e, COL_SERVICE_LIFE))
+                    .Borders.LineStyle = xlContinuous
+                    .Borders.Weight = xlThin
+                End With
+            End If
+        End If
+    Next h
+    СброситьКэш
+End Sub
+
+Public Sub ApplyBlockFormat(ByVal s As Long)
+    Dim ws As Worksheet
+    Dim grey As Long, green As Long, yellow As Long, blue As Long
+    Set ws = ShSv()
+    grey = RGB(217, 217, 217)
+    green = RGB(146, 208, 80)
+    yellow = RGB(255, 255, 0)
+    blue = RGB(157, 197, 253)
+
+    FormatSectionText ws, s
+
+    ' --- выпадающие списки ---
+    SetListDV ws.Cells(s, 9), STATE_LIST
+    SetListDV ws.Cells(s + 1, 9), GOST_CLASS_LIST, False
+    SetListDV ws.Cells(s + 2, 9), TRTS_CLASS_LIST, False
+    SetListDV ws.Cells(s + 2, 5), TEST_MED_LIST
+    SetListDV ws.Cells(s + 2, 7), TIGHT_MED_LIST
+    SetListDV ws.Cells(s + 3, 2), INS_LIST
+    SetListDV ws.Cells(s + 3, 8), HEIGHT_LIST
+
+    ' --- подписи: серые ---
+    ws.Range(ws.Cells(s + 1, 1), ws.Cells(s + 3, 1)).Interior.Color = grey
+    ws.Range(ws.Cells(s, 3), ws.Cells(s + 3, 3)).Interior.Color = grey
+    ws.Range(ws.Cells(s, 5), ws.Cells(s + 1, 7)).Interior.Color = grey
+    ws.Range(ws.Cells(s, 8), ws.Cells(s + 2, 8)).Interior.Color = grey
+
+    ' --- ручной ввод: зелёный ---
+    ws.Cells(s, 1).Interior.Color = green
+    ws.Range(ws.Cells(s, 2), ws.Cells(s + 2, 2)).Interior.Color = green
+    ws.Range(ws.Cells(s, 4), ws.Cells(s + 3, 4)).Interior.Color = green
+
+    ' --- списки: жёлтый ---
+    ws.Cells(s + 3, 2).Interior.Color = yellow
+    ws.Range(ws.Cells(s + 2, 5), ws.Cells(s + 2, 6)).Interior.Color = yellow
+    ws.Cells(s + 2, 7).Interior.Color = yellow
+    ws.Cells(s, 9).Interior.Color = yellow
+    ws.Range(ws.Cells(s + 3, 8), ws.Cells(s + 3, 9)).Interior.Color = yellow
+
+    ' --- расчётные: голубой ---
+    ws.Range(ws.Cells(s + 3, 5), ws.Cells(s + 3, 7)).Interior.Color = blue
+    ws.Cells(s + 1, 9).Interior.Color = blue
+    ws.Cells(s + 2, 9).Interior.Color = blue
+    
+    ws.Cells(s + 1, 9).NumberFormat = "@"
+    ws.Cells(s + 2, 9).NumberFormat = "@"
+
+    With ws.Range(ws.Cells(s, 1), ws.Cells(s + 3, SEC_LEFT_LAST))
+        .HorizontalAlignment = xlCenter
+        .VerticalAlignment = xlCenter
+    End With
+    
+    ФорматМатрицыСтыков s, 0
+    SetBlockBorders s
+End Sub
+
+Public Sub SetListDV(ByVal rng As Range, ByVal items As String, _
+                      Optional ByVal showError As Boolean = True)
+    With rng.Validation
+        .Delete
+        .Add Type:=xlValidateList, AlertStyle:=xlValidAlertStop, Formula1:=items
+        .IgnoreBlank = True
+        .InCellDropdown = True
+        .showError = showError
+    End With
+End Sub
+
+Public Sub FormatSectionText(ByVal ws As Worksheet, ByVal s As Long)
+    With Union(ws.Cells(s, 1), ws.Range(ws.Cells(s, 2), ws.Cells(s + 2, 2)))
+        If .NumberFormat <> "@" Or IsNull(.NumberFormat) Then .NumberFormat = "@"
+    End With
+End Sub
+
+' Excel может использовать BF даже при AutoFit отдельных ячеек строки.
+' В пустых строках служебного листа размещаем только рабочий текст.
+
+Private Sub FitPositionText(ByVal ws As Worksheet, ByVal firstRow As Long, ByVal lastRow As Long)
+    Dim sourceColumns As Variant, lastSetting As Range, sizing As Range, sizingColumn As Range
+    Dim sourceCell As Range, sizingCell As Range, measureArea As Range
+    Dim r As Long, i As Long, firstSizingRow As Long, prepared As Long
+    Dim originalWidths(0 To 9) As Double, originalHidden(0 To 9) As Boolean
+    Dim failure As Long, failureText As String, displayedValue As Variant
+    sourceColumns = Array(1, 2, 3, 4, 5, 6, 7, 9, 10, WORK_COMMENT_COL)
+    Set lastSetting = Лист3.Cells.Find(What:="*", After:=Лист3.Cells(1, 1), _
+        LookIn:=xlFormulas, LookAt:=xlPart, SearchOrder:=xlByRows, SearchDirection:=xlPrevious, SearchFormat:=False)
+    firstSizingRow = 1
+    If Not lastSetting Is Nothing Then firstSizingRow = lastSetting.row + 1
+    Set sizing = Лист3.Cells(firstSizingRow, NOTE_SIZING_COL).Resize(lastRow - firstRow + 1, 10)
+    On Error GoTo failed
+    sizing.NumberFormat = "@"
+    For i = LBound(sourceColumns) To UBound(sourceColumns)
+        Set sizingColumn = sizing.Columns(i + 1).EntireColumn
+        originalWidths(i) = sizingColumn.ColumnWidth
+        originalHidden(i) = sizingColumn.Hidden
+        prepared = i + 1
+        sizingColumn.Hidden = False
+        Set sourceCell = ws.Cells(firstRow, sourceColumns(i))
+        Set measureArea = sourceCell.MergeArea
+        If measureArea.Columns.count = 1 Then
+            sizingColumn.ColumnWidth = sourceCell.ColumnWidth
+        Else
+            MatchNoteWidth sizingColumn, measureArea.Width
+        End If
+        For r = firstRow To lastRow
+            Set sourceCell = ws.Cells(r, sourceColumns(i))
+            displayedValue = sourceCell.Value2
+            If Not IsEmpty(displayedValue) Then
+                Set sizingCell = sizing.Cells(r - firstRow + 1, i + 1)
+                If VarType(displayedValue) <> vbString Then displayedValue = sourceCell.Text
+                sizingCell.Value2 = displayedValue
+                sizingCell.WrapText = sourceCell.WrapText
+                sizingCell.IndentLevel = sourceCell.IndentLevel
+                With sizingCell.Font
+                    If Not IsNull(sourceCell.Font.name) Then .name = sourceCell.Font.name
+                    If Not IsNull(sourceCell.Font.Size) Then .Size = sourceCell.Font.Size
+                    If Not IsNull(sourceCell.Font.Bold) Then .Bold = sourceCell.Font.Bold
+                    If Not IsNull(sourceCell.Font.Italic) Then .Italic = sourceCell.Font.Italic
+                End With
+            End If
+        Next r
+    Next i
+    sizing.EntireRow.AutoFit
+    For r = firstRow To lastRow
+        ws.Rows(r).RowHeight = Application.Max(15, sizing.Rows(r - firstRow + 1).RowHeight)
+    Next r
+cleanup:
+    On Error Resume Next
+    sizing.Clear
+    sizing.EntireRow.UseStandardHeight = True
+    For i = 0 To prepared - 1
+        Set sizingColumn = sizing.Columns(i + 1).EntireColumn
+        sizingColumn.ColumnWidth = originalWidths(i)
+        sizingColumn.Hidden = originalHidden(i)
+    Next i
+    On Error GoTo 0
+    If failure <> 0 Then Err.Raise failure, , failureText
+    Exit Sub
+failed:
+    failure = Err.Number: failureText = Err.Description
+    Resume cleanup
+End Sub
+
+Public Sub FormatWorkCommentCells(ByVal ws As Worksheet, ByVal firstRow As Long, ByVal lastRow As Long)
+    Dim r As Long, commentCells As Range, alreadyMerged As Boolean, edge As Variant
+    For r = firstRow To lastRow
+        Set commentCells = ws.Cells(r, WORK_COMMENT_COL).Resize(, 4)
+        alreadyMerged = (commentCells.Cells(1, 1).MergeArea.Address = commentCells.Address)
+        If Not alreadyMerged Then
+            ' В нестандартной разметке ничего не объединяем поверх существующих данных.
+            If VarType(commentCells.MergeCells) = vbNull Then GoTo nextRow
+            If commentCells.MergeCells Then GoTo nextRow
+            If Application.CountA(commentCells.Cells(1, 2).Resize(, 3)) > 0 Then GoTo nextRow
+            commentCells.Merge
+        End If
+        With commentCells
+            .Font.Size = 11
+            .HorizontalAlignment = xlLeft
+            .VerticalAlignment = xlCenter
+            .WrapText = True
+            .NumberFormat = "@"
+            For Each edge In Array(xlEdgeLeft, xlEdgeTop, xlEdgeRight, xlEdgeBottom)
+                .Borders(edge).LineStyle = xlContinuous
+                .Borders(edge).Weight = xlThin
+                .Borders(edge).ColorIndex = xlColorIndexAutomatic
+            Next edge
+        End With
+        If ws.Cells(r, MARKCOL).Value2 = "HDR" Then
+            If IsEmpty(commentCells.Cells(1, 1).Value2) Then commentCells.Cells(1, 1).Value2 = "Рабочие комментарии"
+            commentCells.HorizontalAlignment = xlCenter
+            commentCells.Font.Bold = True
+            commentCells.Interior.Color = RGB(217, 217, 217)
+        End If
+nextRow:
+    Next r
+End Sub
+
+Public Sub InitializeWorkComments()
+    Dim ws As Worksheet, r As Long, blockLast As Long, oldEvents As Boolean
+    Set ws = ShSv()
+    oldEvents = Application.EnableEvents
+    On Error GoTo cleanup
+    Application.EnableEvents = False
+    For r = 1 To LastUsedRow()
+        If CStr(ws.Cells(r, MARKCOL).Value2) = "HDR" Then
+            blockLast = BlockEnd(r)
+            FormatWorkCommentCells ws, r, r
+            FormatPositionRows r + 1, blockLast
+        End If
+    Next r
+cleanup:
+    Application.EnableEvents = oldEvents
+End Sub
+
+

@@ -1,0 +1,36 @@
+==============================================================================
+COMPONENT: frmSpecFormat   TYPE: Form
+==============================================================================
+Option Explicit
+
+Private mSelection As Long
+
+Public Function PickFormat(Optional ByVal documentTitle As String = "Формирование сводной спецификации") As Long
+    Me.Caption = documentTitle
+    mSelection = 0
+    Me.show vbModal
+    PickFormat = mSelection
+End Function
+
+Private Sub btnExpanded_Click()
+    mSelection = 1
+    Me.Hide
+End Sub
+
+Private Sub btnCompact_Click()
+    mSelection = 2
+    Me.Hide
+End Sub
+
+Private Sub btnCancel_Click()
+    Me.Hide
+End Sub
+
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    If CloseMode = vbFormControlMenu Then
+        Cancel = True
+        Me.Hide
+    End If
+End Sub
+
+

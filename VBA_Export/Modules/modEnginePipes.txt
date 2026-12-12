@@ -1,0 +1,93 @@
+==============================================================================
+COMPONENT: modEnginePipes   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Поиск, обозначения и запись труб.
+
+' ==================== ТРУБЫ ====================
+
+Public Function PipeRowEx(ByVal code As String, ByVal d As Double, ByVal s As Double) As Long
+    Dim r As Long
+    UseBase code
+    For r = 1 To BRows()
+    If Abs(BNum(r, 1, code) - d) < 0.001 And Abs(BNum(r, 2, code) - s) < 0.001 Then
+    PipeRowEx = r: Exit Function
+    End If
+    Next r
+    PipeRowEx = 0
+End Function
+
+Public Function PipeDes(ByVal code As String, ByVal d As Variant, ByVal s As Variant, _
+ByVal grp As String, ByVal st As String) As String
+    Dim tk As Object, k As Long
+    Set tk = CreateObject("Scripting.Dictionary")
+    tk("D") = NumTxt(d)
+    tk("S") = NumTxt(s)
+    tk("s") = NumTxt(s)
+    tk("GRP") = grp
+    tk("ST") = st
+    If code = "PIPE_WELD" Then
+    k = PipeRowEx(code, CDbl(d), CDbl(s))
+    If k > 0 Then tk("TTG") = CStr(BVal(k, 7)) Else tk("TTG") = ""
+    End If
+    PipeDes = BuildFromDict(code, tk)
+End Function
+
+Public Sub WritePipeEx(ByVal tgt As Range, ByVal code As String, _
+ByVal d As Double, ByVal s As Double, ByVal grp As String, ByVal st As String)
+    Dim ws As Worksheet, r As Long, k As Long, h As Long
+    Dim ev As Boolean, found As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    UseBase code
+    Application.EnableEvents = False
+    ClearPosParams r
+    ws.Cells(r, col("Наименование")).value = PipeDes(code, d, s, grp, st)
+    ws.Cells(r, col("Ед.изм.")).value = TypeField(code, 6)
+    ws.Cells(r, col("Тип")).value = code
+    ws.Cells(r, col("D")).value = d
+    ws.Cells(r, col("S")).value = s
+    ws.Cells(r, col("Группа")).value = grp
+    ws.Cells(r, col("Сталь")).value = st
+    ws.Cells(r, col("КлючБазы")).value = code & "|" & NumKey(d) & "|" & NumKey(s)
+    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & grp & "|" & st
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField(code, 10)
+    k = PipeRowEx(code, d, s)
+    If k > 0 Then
+    ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 4)
+    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.Cells(r, col("Площадь")).value = BVal(k, 5)
+    ws.Cells(r, col("Объём")).value = BVal(k, 6)
+    ws.Cells(r, col("DNсорт")).value = BVal(k, 3)
+    found = True
+    End If
+    If found Then
+    ws.Cells(r, col("Статус")).value = "ОК"
+    Else
+    ws.Cells(r, col("Масса 1 ед")).value = "нет в базе"
+    ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+    End If
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then ws.Cells(r, col("№ввода")).value = NextInputNo()
+    ПеренумероватьБлок h, r
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then
+    On Error Resume Next
+    ShSv().Cells(r, col("Статус")).value = "ОШИБКА"
+    ПеренумероватьБлок h, r
+    On Error GoTo 0
+    MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+    End If
+End Sub
+
+Public Sub WritePipe(ByVal tgt As Range, ByVal d As Double, ByVal s As Double, _
+ByVal grp As String, ByVal st As String)
+    WritePipeEx tgt, "PIPE_SMLS", d, s, grp, st
+End Sub
+
+

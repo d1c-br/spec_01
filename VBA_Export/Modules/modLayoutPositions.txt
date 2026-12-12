@@ -1,0 +1,283 @@
+==============================================================================
+COMPONENT: modLayoutPositions   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Операции со строками позиций, сортировка и нумерация.
+
+Public Sub ПеренумероватьБлок(ByVal h As Long, Optional ByVal changedRow As Long = 0)
+    Dim r As Long, n As Long, cB As Long, cA As Long
+    cB = col("Наименование"): cA = col("№")
+    n = 0
+    For r = h + 1 To BlockEnd(h)
+    If Len(Trim$(CStr(ShSv().Cells(r, cB).value))) > 0 Then
+    n = n + 1
+    ShSv().Cells(r, cA).value = n
+    Else
+    ShSv().Cells(r, cA).ClearContents
+    End If
+    Next r
+    On Error Resume Next
+    ПодсветитьДублиУчастка h, True
+    Err.Clear
+    modCategory.RecalcCategories SecOfHdr(h)
+    Err.Clear
+    ОбновитьСтыкиУчастка SecOfHdr(h)
+    Err.Clear
+    Err.Clear
+    On Error GoTo 0
+    If changedRow > h Then FormatPositionRows changedRow, changedRow
+End Sub
+
+Public Function NextInputNo() As Long
+    Dim c As Range, mx As Double, last As Long, k As Long
+    k = col("№ввода"): last = LastUsedRow()
+    If last = 0 Then NextInputNo = 1: Exit Function
+    For Each c In ShSv().Range(ShSv().Cells(1, k), ShSv().Cells(last, k))
+        If IsNumeric(c.value) And Not IsEmpty(c.value) Then
+            If CDbl(c.value) > mx Then mx = CDbl(c.value)
+        End If
+    Next c
+    NextInputNo = CLng(mx) + 1
+End Function
+
+Public Sub ДобавитьПозицию()
+    Dim h As Long, e As Long, ins As Long, ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Application.EnableEvents = False
+    СброситьКэш
+    If CStr(ShSv().Cells(ActiveCell.row, MARKCOL).value) = "GAP" Then
+        Err.Raise vbObjectError + 41, , "Курсор на служебной строке-разделителе."
+    End If
+    h = HdrOf(ActiveCell.row)
+    If h = 0 Then Err.Raise vbObjectError + 40, , "Курсор не внутри блока позиций."
+    e = BlockEnd(h)
+    ins = e + 1
+    ShSv().Rows(ins).Insert Shift:=xlDown
+    With ShSv().Range(ShSv().Cells(ins, 1), ShSv().Cells(ins, 40))
+        .UnMerge
+        .ClearContents
+        .RowHeight = 15
+        .Font.Bold = False
+        .Interior.Pattern = xlNone
+        .VerticalAlignment = xlCenter
+    End With
+    ShSv().Range(ShSv().Cells(ins, 7), ShSv().Cells(ins, 8)).Merge
+    SetListDV ShSv().Cells(ins, COL_HEIGHT), HEIGHT_LIST
+    НаследоватьВысоту h, ins
+    SetBlockBorders SecOfHdr(h), ins
+    ПеренумероватьБлок h, ins
+    ShSv().Cells(ins, col("Наименование")).Select
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+End Sub
+
+Public Sub ВставитьСтрокуПозиции(ByVal r As Long, Optional ByVal above As Boolean = False, _
+Optional ByVal cnt As Long = 1)
+    Dim h As Long, s As Long, ins As Long, ev As Boolean, i As Long
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Application.EnableEvents = False
+    СброситьКэш
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 40, , "Курсор не внутри блока позиций."
+    If cnt < 1 Then cnt = 1
+    If cnt > 100 Then cnt = 100
+    If above Then ins = r Else ins = r + 1
+    ShSv().Rows(ins & ":" & ins + cnt - 1).Insert Shift:=xlDown
+    With ShSv().Range(ShSv().Cells(ins, 1), ShSv().Cells(ins + cnt - 1, 40))
+    .UnMerge
+    .ClearContents
+    .RowHeight = 15
+    .Font.Bold = False
+    .Interior.Pattern = xlNone
+    .HorizontalAlignment = xlGeneral
+    .VerticalAlignment = xlCenter
+    .NumberFormat = "General"
+    .WrapText = False
+    End With
+    For i = ins To ins + cnt - 1
+    ShSv().Range(ShSv().Cells(i, 7), ShSv().Cells(i, 8)).Merge
+    SetListDV ShSv().Cells(i, COL_HEIGHT), HEIGHT_LIST
+    НаследоватьВысоту h, i
+    Next i
+    СброситьКэш
+    s = SecOfHdr(h)
+    If s > 0 Then SetBlockBorders s, ins + cnt - 1
+    ПеренумероватьБлок h
+    FormatPositionRows ins, ins + cnt - 1
+    ShSv().Cells(ins, col("Наименование")).Select
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+End Sub
+
+Public Sub ОчиститьПозицию(ByVal r As Long)
+    Dim h As Long, ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Application.EnableEvents = False
+    СброситьКэш
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 40, , "Курсор не внутри блока позиций."
+    ClearPosRow r
+    ПеренумероватьБлок h
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+End Sub
+
+Public Sub УдалитьСтрокуПозиции(ByVal r As Long)
+    Dim h As Long, s As Long, ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Application.EnableEvents = False
+    СброситьКэш
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 40, , "Курсор не внутри блока позиций."
+    If MsgBox("Удалить строку позиции " & r & "? Нумерация блока будет пересчитана.", _
+vbQuestion + vbYesNo, "Удаление строки") <> vbYes Then GoTo fin
+    ShSv().Rows(r).Delete Shift:=xlUp
+    СброситьКэш
+    s = SecOfHdr(h)
+    If s > 0 Then SetBlockBorders s
+    ПеренумероватьБлок h
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+End Sub
+
+'' ==================== СОРТИРОВКА ПОЗИЦИЙ ====================
+
+Public Sub СортироватьУчасток(ByVal h As Long, Optional ByVal silent As Boolean = False, _
+                              Optional ByVal sortPrepared As Boolean = False)
+    Dim ws As Worksheet, e As Long, n As Long, i As Long, j As Long, p As Long, q As Long
+    Dim keys() As ElementSortKey
+    Dim ord() As Long, cur() As Long
+    Dim tmpL As Long, s As Long, moved As Long
+    Dim ev As Boolean, scr As Boolean
+    ev = Application.EnableEvents
+    scr = Application.ScreenUpdating
+    On Error GoTo fin
+    Set ws = ShSv()
+    СброситьКэш
+    e = BlockEnd(h)
+    n = e - h
+    If n < 2 Then
+    If Not silent Then MsgBox "В этом участке нечего сортировать.", vbInformation
+    GoTo fin
+    End If
+    If Not sortPrepared Then modSort.PrepareElementSort
+    ReDim keys(1 To n)
+    ReDim cur(1 To n)
+    Application.EnableEvents = False
+    Application.ScreenUpdating = False
+    For i = 1 To n
+    modSort.FillElementSortKey ws, h + i, keys(i)
+    cur(i) = i
+    Next i
+    modSort.SortElementOrder keys, n, ord
+    ws.Activate
+    For p = 1 To n
+    If cur(p) <> ord(p) Then
+    q = 0
+    For j = p + 1 To n
+    If cur(j) = ord(p) Then q = j: Exit For
+    Next j
+    If q > 0 Then
+    ws.Rows(h + q).Cut
+    ws.Rows(h + p).Insert Shift:=xlDown
+    tmpL = cur(q)
+    For j = q To p + 1 Step -1
+    cur(j) = cur(j - 1)
+    Next j
+    cur(p) = tmpL
+    moved = moved + 1
+    End If
+    End If
+    Next p
+    Application.CutCopyMode = False
+    СброситьКэш
+    ПеренумероватьБлок h
+    s = SecOfHdr(h)
+    If s > 0 Then SetBlockBorders s
+    FormatPositionRows h + 1, h + n
+fin:
+    Application.CutCopyMode = False
+    Application.EnableEvents = ev
+    Application.ScreenUpdating = scr
+    If Err.Number <> 0 Then
+    MsgBox "Ошибка сортировки: " & Err.Description, vbExclamation
+    ElseIf Not silent Then
+    MsgBox "Участок отсортирован." & vbCrLf & _
+"Строк в блоке: " & n & ", перемещено: " & moved, vbInformation
+    End If
+End Sub
+
+Public Sub СортироватьВсеУчастки()
+    Dim ws As Worksheet, hs As Collection, r As Long, i As Long, n As Long
+    Dim ev As Boolean, scr As Boolean
+    ev = Application.EnableEvents
+    scr = Application.ScreenUpdating
+    On Error GoTo fin
+    Set ws = ShSv()
+    СброситьКэш
+    Set hs = New Collection
+    For r = 1 To LastUsedRow()
+    If CStr(ws.Cells(r, MARKCOL).value) = "HDR" Then hs.Add r
+    Next r
+    If hs.count = 0 Then
+    MsgBox "На листе нет участков.", vbExclamation
+    GoTo fin
+    End If
+    If MsgBox("Отсортировать позиции ВО ВСЕХ участках?" & vbCrLf & vbCrLf & _
+"Участков: " & hs.count & vbCrLf & _
+"Группы: по «ПорядокГруппы» (по возрастанию)." & vbCrLf & _
+"Внутри типа: по согласованному порядку его характеристик." & vbCrLf & _
+"Пустые строки уйдут в конец каждого участка." & vbCrLf & vbCrLf & _
+"Отменить через Ctrl+Z не получится — лучше сохранить книгу." & vbCrLf & _
+"Продолжить?", vbQuestion + vbYesNo + vbDefaultButton2, _
+"Сортировка всех участков") <> vbYes Then GoTo fin
+    Application.EnableEvents = False
+    Application.ScreenUpdating = False
+    modSort.PrepareElementSort
+    For i = hs.count To 1 Step -1
+    СортироватьУчасток CLng(hs(i)), True, True
+    n = n + 1
+    Next i
+fin:
+    Application.CutCopyMode = False
+    Application.EnableEvents = ev
+    Application.ScreenUpdating = scr
+    If Err.Number <> 0 Then
+    MsgBox "Ошибка сортировки: " & Err.Description, vbExclamation
+    ElseIf n > 0 Then
+    MsgBox "Отсортировано участков: " & n, vbInformation
+    End If
+End Sub
+
+Public Sub ClearPosRow(ByVal r As Long)
+    Dim ws As Worksheet
+    Set ws = ShSv()
+    ws.Cells(r, col("Наименование")).MergeArea.ClearContents
+    ClearPosParams r
+    ws.Cells(r, col("Опросной лист")).MergeArea.ClearContents
+    ws.Cells(r, col("Ед.изм.")).MergeArea.ClearContents
+    ws.Cells(r, col("Кол-во")).MergeArea.ClearContents
+    ws.Cells(r, col("Масса 1 ед")).MergeArea.ClearContents
+    ws.Cells(r, col("Примечание")).MergeArea.ClearContents
+    ws.Cells(r, COL_SERVICE_LIFE).ClearContents
+    ws.Cells(r, WORK_COMMENT_COL).MergeArea.ClearContents
+    ws.Cells(r, VALVE_CANONICAL_COL).ClearContents
+    ws.Cells(r, col("№ввода")).MergeArea.ClearContents
+    ws.Cells(r, col("УплПов")).MergeArea.ClearContents
+    ws.Cells(r, col("№")).MergeArea.ClearContents
+
+    On Error Resume Next
+    On Error GoTo 0
+    FormatPositionRows r, r
+End Sub
+
+

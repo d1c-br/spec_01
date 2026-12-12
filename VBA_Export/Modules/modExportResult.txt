@@ -1,0 +1,120 @@
+==============================================================================
+COMPONENT: modExportResult   TYPE: Module
+==============================================================================
+Option Explicit
+
+Private mExportIssues As Object
+
+Public Sub BeginExportResult()
+    Set mExportIssues = CreateObject("Scripting.Dictionary")
+End Sub
+
+Public Sub AddExportIssue(ByVal categoryText As String, ByVal detailText As String)
+    Dim details As Object
+    If mExportIssues Is Nothing Then Exit Sub
+    If Not mExportIssues.Exists(categoryText) Then
+        Set details = CreateObject("Scripting.Dictionary")
+        mExportIssues.Add categoryText, details
+    End If
+    Set details = mExportIssues(categoryText)
+    details(detailText) = True
+End Sub
+
+Public Function PositiveCellValue(ByVal rawValue As Variant) As Double
+    Select Case VarType(rawValue)
+        Case vbByte, vbInteger, vbLong, vbSingle, vbDouble, vbCurrency, vbDecimal
+            If rawValue > 0 Then PositiveCellValue = CDbl(rawValue)
+    End Select
+End Function
+
+Public Function ReportAreaLabel(ByVal ws As Worksheet, ByVal sectionRow As Long) As String
+    Dim areaText As String, productText As String
+    If sectionRow <= 0 Then Exit Function
+    areaText = CStr(ws.Cells(sectionRow, 1).Value2)
+    productText = CStr(ws.Cells(sectionRow, 2).Value2)
+    ReportAreaLabel = productText & " / " & areaText
+End Function
+
+Public Function QuantityIssue(ByVal rawQty As Variant) As String
+    If IsError(rawQty) Then
+        QuantityIssue = "ошибка формулы"
+    ElseIf VarType(rawQty) = vbEmpty Then
+        QuantityIssue = "количество не указано"
+    ElseIf VarType(rawQty) = vbString Then
+        If Len(Trim$(rawQty)) = 0 Then
+            QuantityIssue = "количество не указано"
+        Else
+            QuantityIssue = "некорректное значение"
+        End If
+    Else
+        Select Case VarType(rawQty)
+            Case vbByte, vbInteger, vbLong, vbSingle, vbDouble, vbCurrency, vbDecimal
+                If rawQty = 0 Then QuantityIssue = "количество равно нулю"
+                If rawQty < 0 Then QuantityIssue = "отрицательное количество"
+            Case Else
+                QuantityIssue = "некорректное значение"
+        End Select
+    End If
+End Function
+
+Public Sub ReviewReportPosition(ByVal ws As Worksheet, ByVal r As Long, ByVal areaHeader As Long, _
+                                ByVal itemName As String, ByVal qtyIssueText As String, ByVal massOK As Boolean, _
+                                ByVal massColumn As Long, ByVal quizText As String, ByVal isSpec As Boolean)
+    Dim sectionRow As Long, location As String, classifiedCode As String
+    sectionRow = SecOfHdr(areaHeader)
+    If sectionRow > 0 Then location = ReportAreaLabel(ws, sectionRow) & ", "
+    location = location & "строка " & r & ": " & Replace(Replace(itemName, vbCr, ""), vbLf, " ")
+    If Len(qtyIssueText) > 0 Then AddExportIssue "Количество отсутствует или некорректно", _
+        location & " — " & qtyIssueText
+    If Not massOK And massColumn > 0 Then AddExportIssue "Масса единицы отсутствует или некорректна", location
+    If Len(Trim$(quizText)) = 0 And ValveDrivePowered(ValvePositionDrive(ws, r)) Then
+        AddExportIssue "Отсутствуют номера опросных листов", location
+    End If
+    If isSpec Then
+        classifiedCode = LocalNonstandardType(ws, r)
+        If Len(classifiedCode) > 0 Then
+            If NonstandardReportSection(NonstandardGroup(classifiedCode)) = 2 Then _
+                AddExportIssue "Нестандартные элементы исключены из АКЗ", location
+        End If
+    End If
+End Sub
+
+Public Sub ReviewStampRows(ByVal stampSheet As Worksheet)
+    Dim rowNo As Long, stampColumn As Variant, missed As String, filled As Long
+    For rowNo = 6 To 11
+        missed = "": filled = 0
+        For Each stampColumn In Array(1, 3, 6)
+            If Len(Trim$(CStr(stampSheet.Cells(rowNo, stampColumn).Value2))) = 0 Then
+                If Len(missed) > 0 Then missed = missed & ", "
+                missed = missed & Choose((stampColumn + 1) \ 2, "должность", "фамилия", "дата")
+            Else
+                filled = filled + 1
+            End If
+        Next stampColumn
+        If filled > 0 And filled < 3 Then AddExportIssue "Частично заполненные строки штампа", _
+                                                        "Строка " & rowNo & ": " & missed
+    Next rowNo
+End Sub
+
+Public Sub ShowExportResult(ByVal savedPath As String)
+    Dim outputText As String, categoryText As Variant, detailText As Variant, details As Object
+    outputText = "Документ сохранён:" & vbCrLf & savedPath
+    On Error GoTo fallback
+    If Not mExportIssues Is Nothing Then
+        For Each categoryText In mExportIssues.keys
+            outputText = outputText & vbCrLf & vbCrLf & categoryText
+            Set details = mExportIssues(categoryText)
+            For Each detailText In details.keys
+                outputText = outputText & vbCrLf & "  " & detailText
+            Next detailText
+        Next categoryText
+    End If
+    Set mExportIssues = Nothing
+    frmExportResult.ShowReport outputText
+    Exit Sub
+fallback:
+    Set mExportIssues = Nothing
+    MsgBox outputText, vbInformation, "Результат выпуска"
+End Sub
+
+

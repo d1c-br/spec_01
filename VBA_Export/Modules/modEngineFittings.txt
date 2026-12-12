@@ -1,0 +1,395 @@
+==============================================================================
+COMPONENT: modEngineFittings   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Отводы, тройники, переходы и эллиптические заглушки.
+
+Public Function ElbowDesEx(ByVal code As String, ByVal d As Variant, ByVal s As Variant, _
+ByVal ang As Variant, ByVal st As String, ByVal podk As Boolean) As String
+    Dim tk As Object
+    Set tk = CreateObject("Scripting.Dictionary")
+    tk("D") = NumTxt(d): tk("S") = NumTxt(s): tk("ANG") = NumTxt(ang)
+    tk("P") = TokPodk(podk)
+    tk("STSEG") = TokSteelSeg(st)
+    ElbowDesEx = BuildFromDict(code, tk)
+End Function
+
+' обёртка для совместимости со старыми вызовами
+
+Public Function ElbowDes(ByVal d As Variant, ByVal s As Variant, ByVal ang As Variant, _
+ByVal st As String, ByVal podk As Boolean) As String
+    ElbowDes = ElbowDesEx("ELBOW", d, s, ang, st, podk)
+End Function
+
+' ==================== ОТВОДЫ ====================
+
+Public Sub WriteElbowEx(ByVal tgt As Range, ByVal code As String, _
+ByVal d As Double, ByVal s As Double, ByVal ang As Double, _
+ByVal st As String, ByVal podk As Boolean)
+    Dim ws As Worksheet, r As Long, k As Long, h As Long
+    Dim ev As Boolean, found As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    UseBase code
+    Application.EnableEvents = False
+    ClearPosParams r
+    ws.Cells(r, col("Наименование")).value = ElbowDesEx(code, d, s, ang, st, podk)
+    ws.Cells(r, col("Ед.изм.")).value = TypeField(code, 6)
+    ws.Cells(r, col("Тип")).value = code
+    ws.Cells(r, col("D")).value = d
+    ws.Cells(r, col("S")).value = s
+    ws.Cells(r, col("Угол")).value = ang
+    ws.Cells(r, col("Сталь")).value = st
+    ws.Cells(r, col("Подк")).value = IIf(podk, "П", "")
+    ws.Cells(r, col("КлючБазы")).value = code & "|" & NumKey(d) & "|" & NumKey(s) & "|90"
+    ws.Cells(r, col("КлючПозиции")).value = code & "|" & NumKey(d) & "|" & NumKey(s) & "|" & NumKey(ang) & "|" & st & "|" & IIf(podk, "П", "-")
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField(code, 10)
+    For k = 1 To BRows()
+    If Abs(BNum(k, 2, code) - d) < 0.001 _
+And Abs(BNum(k, 3, code) - s) < 0.001 _
+And BNum(k, 4, code) = 90 Then
+    ws.Cells(r, col("Масса 1 ед")).value = Application.WorksheetFunction.Round(CDbl(BVal(k, 6)) * ang / 90#, 2)
+    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.Cells(r, col("DNсорт")).value = BVal(k, 5)
+    found = True
+    Exit For
+    End If
+    Next k
+    If found Then
+    ws.Cells(r, col("Статус")).value = "ОК"
+    Else
+    ws.Cells(r, col("Масса 1 ед")).value = "нет в базе"
+    ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+    End If
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then
+    ws.Cells(r, col("№ввода")).value = NextInputNo()
+    End If
+    ПеренумероватьБлок h, r
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then
+    On Error Resume Next
+    ShSv().Cells(r, col("Статус")).value = "ОШИБКА"
+    ПеренумероватьБлок h, r
+    On Error GoTo 0
+    MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+    End If
+End Sub
+
+Public Sub WriteElbow(ByVal tgt As Range, ByVal d As Double, ByVal s As Double, _
+ByVal ang As Double, ByVal st As String, ByVal podk As Boolean)
+    WriteElbowEx tgt, "ELBOW", d, s, ang, st, podk
+End Sub
+
+' ==================== ТРОЙНИКИ ====================
+
+Public Function TeeRow(ByVal d As Double, ByVal t As Double, ByVal d1 As Double, ByVal T1 As Double) As Long
+    Dim r As Long
+    UseBase "TEE"
+    For r = 1 To BRows()
+    If Abs(BNum(r, 1, "tTees") - d) < 0.001 _
+And Abs(BNum(r, 2, "tTees") - t) < 0.001 _
+And Abs(BNum(r, 3, "tTees") - d1) < 0.001 _
+And Abs(BNum(r, 4, "tTees") - T1) < 0.001 Then
+    TeeRow = r: Exit Function
+    End If
+    Next r
+    TeeRow = 0
+End Function
+
+Public Function TeePositionRow(ByVal ws As Worksheet, ByVal r As Long) As Long
+    Dim d As Double, t As Double, d1 As Double, T1 As Double
+    d = CDbl(ws.Cells(r, col("D")).Value2)
+    t = CDbl(ws.Cells(r, col("S")).Value2)
+    d1 = CDbl(ws.Cells(r, col("D2")).Value2)
+    T1 = CDbl(ws.Cells(r, col("S2")).Value2)
+    If d1 = 0 Then d1 = d
+    If d = d1 Then T1 = t
+    If d > 0 And t > 0 And d1 > 0 And T1 > 0 Then TeePositionRow = TeeRow(d, t, d1, T1)
+End Function
+
+Public Function TeeDes(ByVal d As Variant, ByVal t As Variant, ByVal d1 As Variant, _
+                       ByVal T1 As Variant, ByVal st As String, ByVal podk As Boolean) As String
+    Dim tk As Object
+    Set tk = CreateObject("Scripting.Dictionary")
+    tk("P") = TokPodk(podk)
+    tk("D") = NumTxt(d)
+    tk("T") = NumTxt(t)
+    If Abs(CDbl(d1) - CDbl(d)) < 0.001 Then
+        tk("BR") = ""
+    Else
+        tk("BR") = "-" & NumTxt(d1) & "х" & NumTxt(T1)
+    End If
+    tk("STSEG") = TokSteelSeg(st)
+    TeeDes = BuildFromDict("TEE", tk)
+End Function
+
+Public Sub WriteTee(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
+                    ByVal d1 As Double, ByVal T1 As Double, ByVal st As String, ByVal podk As Boolean)
+    Dim ws As Worksheet, r As Long, k As Long, h As Long
+    Dim ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    k = TeeRow(d, t, d1, T1)
+    If k = 0 Then Err.Raise vbObjectError + 31, , "Нет такого тройника в базе tTees."
+    UseBase "TEE"
+    Application.EnableEvents = False
+    ClearPosParams r
+    ws.Cells(r, col("Наименование")).value = TeeDes(d, t, d1, T1, st, podk)
+    ws.Cells(r, col("Ед.изм.")).value = TypeField("TEE", 6)
+    ws.Cells(r, col("Тип")).value = "TEE"
+    ws.Cells(r, col("D")).value = d
+    ws.Cells(r, col("S")).value = t
+    ws.Cells(r, col("D2")).value = d1
+    ws.Cells(r, col("S2")).value = T1
+    ws.Cells(r, col("Сталь")).value = st
+    ws.Cells(r, col("Подк")).value = IIf(podk, "П", "")
+    ws.Cells(r, col("КлючБазы")).value = "TEE|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1) & "|" & NumKey(T1)
+    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & st & "|" & IIf(podk, "П", "-")
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("TEE", 10)
+    ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 9)
+    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.Cells(r, col("DNсорт")).value = BVal(k, 5)
+    ws.Cells(r, col("Статус")).value = "ОК"
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then
+        ws.Cells(r, col("№ввода")).value = NextInputNo()
+    End If
+    
+    ПеренумероватьБлок h, r
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+End Sub
+
+' ==================== ПЕРЕХОДЫ ====================
+
+Public Function FittingValues(ByVal fittingCode As String, ByVal field As Long, _
+                              ByVal d As Variant, ByVal t As Variant, ByVal d1 As Variant, ByVal T1 As Variant, _
+                              Optional ByVal teeMode As Long = 0) As Collection
+    Dim r As Long, i As Long, filters As Variant, matching As Boolean, v As Variant
+    Dim result As New Collection
+    filters = Array(d, t, d1, T1)
+    UseBase fittingCode
+    For r = 1 To BRows()
+        matching = True
+        For i = 0 To 3
+            If Not IsEmpty(filters(i)) Then
+                If Abs(CDbl(BVal(r, i + 1)) - CDbl(filters(i))) >= 0.001 Then
+                    matching = False
+                    Exit For
+                End If
+            End If
+        Next i
+        If matching And teeMode <> 0 Then
+            If teeMode = 1 Then
+                matching = (BVal(r, 1) = BVal(r, 3) And BVal(r, 2) = BVal(r, 4))
+            Else
+                matching = (BVal(r, 1) <> BVal(r, 3))
+            End If
+        End If
+        If matching Then
+            v = BVal(r, field)
+            On Error Resume Next
+            result.Add v, NumKey(v)
+            On Error GoTo 0
+        End If
+    Next r
+    Set FittingValues = result
+End Function
+
+Public Function TransValues(ByVal field As Long, ByVal d As Variant, ByVal t As Variant, _
+                            ByVal d1 As Variant, ByVal T1 As Variant) As Collection
+    Set TransValues = FittingValues("TRANS", field, d, t, d1, T1)
+End Function
+
+Public Function TransRow(ByVal d As Double, ByVal t As Double, ByVal d1 As Double, _
+ByVal T1 As Double, ByVal L As Double) As Long
+    Dim r As Long
+    UseBase "TRANS"
+    For r = 1 To BRows()
+    If Abs(BNum(r, 1, "tTransitions") - d) < 0.001 _
+And Abs(BNum(r, 2, "tTransitions") - t) < 0.001 _
+And Abs(BNum(r, 3, "tTransitions") - d1) < 0.001 _
+And Abs(BNum(r, 4, "tTransitions") - T1) < 0.001 _
+And Abs(BNum(r, 6, "tTransitions") - L) < 0.001 Then
+    TransRow = r: Exit Function
+    End If
+    Next r
+    TransRow = 0
+End Function
+
+Public Function TransDes(ByVal d As Variant, ByVal t As Variant, ByVal d1 As Variant, _
+                         ByVal T1 As Variant, ByVal st As String, ByVal podk As Boolean, _
+                         Optional ByVal L As Variant, Optional ByVal lMulti As Boolean) As String
+    Dim tk As Object, s As String
+    Set tk = CreateObject("Scripting.Dictionary")
+    tk("P") = TokPodk(podk)
+    tk("D") = NumTxt(d)
+    tk("T") = NumTxt(t)
+    tk("D1") = NumTxt(d1)
+    tk("T1") = NumTxt(T1)
+    tk("STSEG") = TokSteelSeg(st)
+    s = BuildFromDict("TRANS", tk)
+    If lMulti And Not IsEmpty(L) Then s = s & ", L=" & NumTxt(L) & "мм"
+    TransDes = s
+End Function
+
+Public Sub WriteTrans(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
+                      ByVal d1 As Double, ByVal T1 As Double, ByVal L As Double, _
+                      ByVal st As String, ByVal podk As Boolean, Optional ByVal transExec As String = "К")
+    Dim ws As Worksheet, r As Long, k As Long, h As Long
+    Dim ev As Boolean, lMulti As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    Application.EnableEvents = False
+
+    k = TransRow(d, t, d1, T1, L)
+    If k = 0 Then Err.Raise vbObjectError + 32, , "Нет такого перехода в базе tTransitions."
+    lMulti = (TransValues(6, d, t, d1, T1).count > 1)
+    UseBase "TRANS"
+
+    ClearPosParams r
+    ws.Cells(r, col("Наименование")).value = TransNameWithExec(TransDes(d, t, d1, T1, st, podk, L, lMulti), transExec)
+    ws.Cells(r, col("Ед.изм.")).value = TypeField("TRANS", 6)
+    ws.Cells(r, col("Тип")).value = "TRANS"
+    ws.Cells(r, col("Исполн")).value = transExec
+    ws.Cells(r, col("D")).value = d
+    ws.Cells(r, col("S")).value = t
+    ws.Cells(r, col("D2")).value = d1
+    ws.Cells(r, col("S2")).value = T1
+    ws.Cells(r, col("Длина")).value = L
+    ws.Cells(r, col("Сталь")).value = st
+    ws.Cells(r, col("Подк")).value = IIf(podk, "П", "")
+    ws.Cells(r, col("КлючБазы")).value = "TRANS|" & NumKey(d) & "|" & NumKey(t) & "|" & _
+        NumKey(d1) & "|" & NumKey(T1) & "|" & NumKey(L)
+    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & st & "|" & IIf(podk, "П", "-") & "|" & transExec
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("TRANS", 10)
+    ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 7)
+    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.Cells(r, col("DNсорт")).value = BVal(k, 5)
+    ws.Cells(r, col("Статус")).value = "ОК"
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then
+        ws.Cells(r, col("№ввода")).value = NextInputNo()
+    End If
+    
+    ПеренумероватьБлок h, r
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+End Sub
+
+Public Sub ДиагностикаПереходов()
+    Dim r As Long, msg As String, c As Collection, v As Variant
+    UseBase "TRANS"
+    msg = "tTransitions: " & BRows() & " строк" & vbCrLf & vbCrLf
+    For r = 1 To 10
+        msg = msg & r & ": D=" & BVal(r, 1) & " T=" & BVal(r, 2) & _
+              " D1=" & BVal(r, 3) & " T1=" & BVal(r, 4) & vbCrLf
+    Next r
+    Set c = TransValues(2, 426, Empty, Empty, Empty)
+    msg = msg & vbCrLf & "Толщины для D=426: " & c.count & vbCrLf
+    For Each v In c
+        msg = msg & v & " "
+    Next v
+    MsgBox msg, vbInformation, "Диагностика переходов"
+End Sub
+
+' ==================== ЗАГЛУШКИ ЭЛЛИПТИЧЕСКИЕ (ГОСТ 17379) ====================
+
+Public Function CapRow(ByVal d As Double, ByVal t As Double) As Long
+    Dim r As Long, key As String
+    key = "CAP|" & NumKey(d) & "|" & NumKey(t)
+    UseBase "CAP"
+    For r = 1 To BRows()
+        If CStr(BVal(r, 6)) = key Then CapRow = r: Exit Function
+    Next r
+    CapRow = 0
+End Function
+
+Public Function CapDes(ByVal d As Variant, ByVal t As Variant, _
+                       ByVal st As String, ByVal podk As Boolean) As String
+    Dim tk As Object
+    Set tk = CreateObject("Scripting.Dictionary")
+    tk("P") = TokPodk(podk)
+    tk("D") = NumTxt(d)
+    tk("T") = NumTxt(t)
+    tk("STSEG") = TokSteelSeg(st)
+    CapDes = BuildFromDict("CAP", tk)
+End Function
+
+Public Sub WriteCap(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
+                    ByVal st As String, ByVal podk As Boolean)
+    Dim ws As Worksheet, r As Long, k As Long, h As Long
+    Dim ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    k = CapRow(d, t)
+    If k = 0 Then Err.Raise vbObjectError + 35, , "Нет такой заглушки в базе tCaps."
+    UseBase "CAP"
+    Application.EnableEvents = False
+    ClearPosParams r
+    ws.Cells(r, col("Наименование")).value = CapDes(d, t, st, podk)
+    ws.Cells(r, col("Ед.изм.")).value = TypeField("CAP", 6)
+    ws.Cells(r, col("Тип")).value = "CAP"
+    ws.Cells(r, col("D")).value = d
+    ws.Cells(r, col("S")).value = t
+    ws.Cells(r, col("DN")).value = BVal(k, 1)
+    ws.Cells(r, col("Сталь")).value = st
+    ws.Cells(r, col("Подк")).value = IIf(podk, "П", "")
+    ws.Cells(r, col("Длина")).value = BVal(k, 5)
+    ws.Cells(r, col("КлючБазы")).value = "CAP|" & NumKey(d) & "|" & NumKey(t)
+    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & st & "|" & IIf(podk, "П", "-")
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("CAP", 10)
+    ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 4)
+    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.Cells(r, col("DNсорт")).value = BVal(k, 1)
+    ws.Cells(r, col("Статус")).value = "ОК"
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then ws.Cells(r, col("№ввода")).value = NextInputNo()
+    
+    ПеренумероватьБлок h, r
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+End Sub
+
+' ==================== ПЕРЕХОДЫ: ИСПОЛНЕНИЕ К / Э ====================
+' Вставляет букву исполнения после префикса "Переход" / "Переход П"
+
+Public Function TransNameWithExec(ByVal nm As String, ByVal exec As String) As String
+    Dim letter As String
+    letter = IIf(UCase$(Trim$(exec)) = "Э", "Э", "К")
+    If Left$(nm, 10) = "Переход П " Then
+        TransNameWithExec = "Переход П " & letter & "-" & Mid$(nm, 11)
+    ElseIf Left$(nm, 8) = "Переход " Then
+        TransNameWithExec = "Переход " & letter & "-" & Mid$(nm, 9)
+    Else
+        TransNameWithExec = nm
+    End If
+End Function
+
+' Пишет переход через штатный WriteTrans, затем проставляет букву и исполнение
+
+Public Sub WriteTransExec(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
+                          ByVal d1 As Double, ByVal T1 As Double, ByVal L As Double, _
+                          ByVal st As String, ByVal podk As Boolean, ByVal exec As String)
+    WriteTrans tgt, d, t, d1, T1, L, st, podk, IIf(UCase$(Trim$(exec)) = "Э", "Э", "К")
+End Sub
+
+

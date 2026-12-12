@@ -1,0 +1,132 @@
+==============================================================================
+COMPONENT: modWordPagination   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Страницы, разделители категорий и целостность строк.
+
+Public Sub AddSpecCategorySeparators(ByVal wdDoc As Object, ByVal tbl As Object, ByVal headingRows As Variant)
+    Dim r As Long, headingRow As Long, added As Long, i As Long, pageNo As Long
+    Dim spacer As Object, spacerRows() As Long, removed As Boolean
+    If Not IsArray(headingRows) Then Exit Sub
+    ReDim spacerRows(1 To UBound(headingRows))
+    For r = 3 To UBound(headingRows)
+        If headingRows(r) Then
+            headingRow = r + added
+            pageNo = SpecRowPage(tbl, headingRow - 1)
+            If pageNo > 0 And pageNo = SpecRowPage(tbl, headingRow) Then
+                Set spacer = tbl.Rows.Add(tbl.Rows(headingRow))
+                With spacer
+                    .HeadingFormat = False
+                    .AllowBreakAcrossPages = False
+                    .HeightRule = 2 ' wdRowHeightExactly
+                    .Height = wdDoc.Application.CentimetersToPoints(0.8)
+                    .Range.ParagraphFormat.KeepWithNext = False
+                    .Range.ParagraphFormat.PageBreakBefore = False
+                End With
+                wdDoc.Repaginate
+                ' Оставляем разделитель только между строками на одном фактическом листе.
+                If IsSpecSeparatorOnPage(tbl, headingRow) Then
+                    added = added + 1
+                    spacerRows(added) = headingRow
+                Else
+                    spacer.Delete
+                    wdDoc.Repaginate
+                End If
+            End If
+        End If
+    Next r
+
+    ' Поля и последующие вставки могут изменить разбивку. Удаляем пограничные строки.
+    If added = 0 Then Exit Sub
+    Do
+        removed = False
+        UpdateFieldsEverywhere wdDoc
+        wdDoc.Repaginate
+        For i = added To 1 Step -1
+            headingRow = spacerRows(i)
+            If headingRow > 0 Then
+                If Not IsSpecSeparatorOnPage(tbl, headingRow) Then
+                    tbl.Rows(headingRow).Delete
+                    spacerRows(i) = 0
+                    For r = i + 1 To added
+                        If spacerRows(r) > 0 Then spacerRows(r) = spacerRows(r) - 1
+                    Next r
+                    removed = True
+                End If
+            End If
+        Next i
+    Loop While removed
+End Sub
+
+Private Function IsSpecSeparatorOnPage(ByVal tbl As Object, ByVal spacerRow As Long) As Boolean
+    Dim pageNo As Long
+    pageNo = SpecRowPage(tbl, spacerRow)
+    IsSpecSeparatorOnPage = (pageNo > 0 And pageNo = SpecRowPage(tbl, spacerRow - 1) _
+                           And pageNo = SpecRowPage(tbl, spacerRow + 1))
+End Function
+
+Private Function SpecRowPage(ByVal tbl As Object, ByVal r As Long) As Long
+    Dim marker As Object
+    Set marker = tbl.cell(r, 1).Range.Duplicate
+    marker.Collapse 1 ' wdCollapseStart
+    SpecRowPage = marker.Information(3) ' wdActiveEndPageNumber
+End Function
+
+Public Sub ValidateVtPages(ByVal wdDoc As Object)
+    Dim tbl As Object, rowItem As Object, rowCursor As Object, sectionNo As Long
+    For Each tbl In wdDoc.Tables
+        If tbl.NestingLevel = 1 Then
+            sectionNo = sectionNo + 1
+            Set rowCursor = tbl.Range.Duplicate
+            ' Вложенные ячейки не имеют номеров позиций наружной таблицы.
+            For Each rowItem In tbl.Rows
+                CheckVtRowPages rowCursor, rowItem.Range.Start, rowItem.Range.End - 2, sectionNo, rowItem.Index
+            Next rowItem
+        End If
+    Next tbl
+End Sub
+
+Private Sub CheckVtRowPages(ByVal rowCursor As Object, ByVal rowStart As Long, ByVal rowEnd As Long, _
+                            ByVal sectionNo As Long, ByVal rowNo As Long)
+    Dim firstPage As Long, rowLabel As String
+    rowCursor.SetRange rowStart, rowStart
+    firstPage = rowCursor.Information(3)
+    rowCursor.SetRange rowEnd, rowEnd
+    If firstPage <> rowCursor.Information(3) Then
+        If rowNo = 1 Then rowLabel = "паспорт" Else rowLabel = "позиция " & (rowNo - 1)
+        Err.Raise vbObjectError + 125, , "Участок " & sectionNo & ", " & rowLabel & _
+            ": строка не помещается целиком на странице ВТ."
+    End If
+End Sub
+
+Public Sub NormalizeReportEnd(ByVal wdDoc As Object, ByVal lastTable As Object)
+    Dim lastPara As Object, testPara As Object, drawing As Object, i As Long
+    Set lastPara = wdDoc.Paragraphs.last.Range
+    If lastPara.Start < lastTable.Range.End Or lastPara.Text <> vbCr Then Exit Sub
+    If lastPara.InlineShapes.count > 0 Or lastPara.Bookmarks.count > 0 Or lastPara.Fields.count > 0 Then Exit Sub
+    For i = wdDoc.Paragraphs.count - 1 To 1 Step -1
+        Set testPara = wdDoc.Paragraphs(i).Range
+        If testPara.Start < lastTable.Range.End Or testPara.Text <> vbCr Then Exit For
+        If testPara.InlineShapes.count > 0 Or testPara.Bookmarks.count > 0 Or testPara.Fields.count > 0 Then Exit For
+        For Each drawing In wdDoc.Shapes
+            If drawing.Anchor.Start >= testPara.Start And drawing.Anchor.Start < testPara.End Then GoTo retainLast
+        Next drawing
+        testPara.Delete
+    Next i
+retainLast:
+    Set lastPara = wdDoc.Paragraphs.last.Range
+    lastPara.Font.Size = 1
+    With lastPara.ParagraphFormat
+        .SpaceBefore = 0
+        .SpaceAfter = 0
+        .LineSpacingRule = 4
+        .LineSpacing = 1
+        .KeepWithNext = False
+        .KeepTogether = False
+        .PageBreakBefore = False
+        .WidowControl = False
+    End With
+End Sub
+
+

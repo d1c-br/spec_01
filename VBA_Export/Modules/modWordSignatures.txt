@@ -1,0 +1,193 @@
+==============================================================================
+COMPONENT: modWordSignatures   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Масштаб подписи. Например, 1,5 соответствует 150 %.
+Private Const STAMP_SIGNATURE_SCALE As Double = 1.5
+
+Public Function PrepareStampSignatures(ByVal stampSheet As Worksheet, ByRef signatures As Object) As Boolean
+    Dim fs As Object, folderPath As String, missing As Object, resolved As Object
+    Dim surname As String, selectedPath As String, n As Long, names As Variant, missingName As Variant
+    Dim signatureFiles As Object
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Set signatures = CreateObject("Scripting.Dictionary")
+    Set missing = CreateObject("Scripting.Dictionary")
+    Set resolved = CreateObject("Scripting.Dictionary")
+    missing.CompareMode = vbTextCompare
+    resolved.CompareMode = vbTextCompare
+    folderPath = StampSignatureFolder()
+    On Error Resume Next
+    Set signatureFiles = fs.GetFolder(folderPath).Files
+    On Error GoTo 0
+    names = Array("разраб", "пров", "глав_спец", "нач_отд", "н_контр", "гип")
+    For n = 0 To 5
+        surname = Trim$(CStr(stampSheet.Cells(6 + n, 3).Value2))
+        If Len(surname) > 0 Then
+            If Not resolved.Exists(surname) Then resolved(surname) = ResolveSignature(fs, signatureFiles, surname)
+            selectedPath = CStr(resolved(surname))
+            If Len(selectedPath) > 0 Then
+                signatures.Add "Штамп_" & names(n) & "_ф", selectedPath
+            Else
+                missing(surname) = True
+            End If
+        End If
+    Next n
+    For Each missingName In missing.keys
+        AddExportIssue "Нет выбранных изображений подписей", CStr(missingName)
+    Next missingName
+    PrepareStampSignatures = True
+End Function
+
+' Сопоставляем отдельный компонент имени файла, чтобы не спутать похожие фамилии.
+Private Function ResolveSignature(ByVal fs As Object, ByVal signatureFiles As Object, ByVal surname As String) As String
+    Dim candidates As Object, fileEntry As Object, tokens As Variant, ext As String, leaf As String
+    Dim previousFile As String, bindingCell As Range, searchCell As Range, bindingRow As Long
+    Dim picker As frmTypePick, selectedKey As Variant, isCandidate As Boolean
+    If signatureFiles Is Nothing Then Exit Function
+    Set candidates = CreateObject("Scripting.Dictionary")
+    candidates.CompareMode = vbTextCompare
+    For Each fileEntry In signatureFiles
+        leaf = CStr(fileEntry.name)
+        ext = LCase$(fs.GetExtensionName(leaf))
+        tokens = Split(fs.GetBaseName(leaf), "_")
+        isCandidate = False
+        If UBound(tokens) = 2 And ext = "png" Then
+            isCandidate = (StrComp(CStr(tokens(1)), surname, vbTextCompare) = 0)
+        ElseIf ext = "png" Or ext = "jpg" Or ext = "jpeg" Then
+            isCandidate = (StrComp(fs.GetBaseName(leaf), surname, vbTextCompare) = 0)
+        End If
+        If isCandidate Then
+            If ReadableSignature(CStr(fileEntry.path), ext) Then candidates(leaf) = fileEntry.path
+        End If
+    Next fileEntry
+    If candidates.count = 0 Then Exit Function
+
+    ' D:E листа «Настройки» хранит фамилию и имя файла, независимо от папки.
+    With Лист3
+        bindingRow = .Cells(.Rows.count, 4).End(xlUp).row
+        For Each searchCell In .Range(.Cells(2, 4), .Cells(Application.Max(2, bindingRow), 4))
+            If StrComp(CStr(searchCell.Value2), surname, vbTextCompare) = 0 Then
+                Set bindingCell = searchCell
+                previousFile = CStr(searchCell.Offset(0, 1).Value2)
+                Exit For
+            End If
+        Next searchCell
+    End With
+    If candidates.Exists(previousFile) Then
+        ResolveSignature = CStr(candidates(previousFile))
+        Exit Function
+    End If
+    If candidates.count = 1 And Len(previousFile) = 0 Then
+        For Each selectedKey In candidates.keys
+            ResolveSignature = CStr(candidates(selectedKey))
+        Next selectedKey
+        Exit Function
+    End If
+    Set picker = New frmTypePick
+    picker.InitSignatures surname, candidates.keys
+    picker.show vbModal
+    leaf = picker.Picked
+    Unload picker
+    If Len(leaf) = 0 Then Exit Function
+    ResolveSignature = CStr(candidates(leaf))
+    If bindingCell Is Nothing Then Set bindingCell = Лист3.Cells(Application.Max(2, bindingRow + 1), 4)
+    bindingCell.Resize(1, 2).NumberFormat = "@"
+    bindingCell.Value2 = surname
+    bindingCell.Offset(0, 1).Value2 = leaf
+End Function
+
+Private Function ReadableSignature(ByVal signaturePath As String, ByVal ext As String) As Boolean
+    Dim unitNo As Integer, marker(0 To 3) As Byte
+    unitNo = FreeFile
+    On Error GoTo finish
+    Open signaturePath For Binary Access Read Shared As #unitNo
+    If LOF(unitNo) > 4 Then
+        Get #unitNo, , marker
+        If ext = "png" Then
+            ReadableSignature = (marker(0) = &H89 And marker(1) = &H50 And marker(2) = &H4E And marker(3) = &H47)
+        Else
+            ReadableSignature = (marker(0) = &HFF And marker(1) = &HD8 And marker(2) = &HFF)
+        End If
+    End If
+finish:
+    On Error Resume Next
+    Close #unitNo
+End Function
+
+Public Sub InsertStampSignatures(ByVal wdDoc As Object, ByVal signatures As Object)
+    Dim sectionObj As Object, footerObj As Object, fieldObj As Object, fieldKey As Variant
+    Dim instruction As String
+    If signatures.count = 0 Then Exit Sub
+    For Each sectionObj In wdDoc.Sections
+        For Each footerObj In sectionObj.Footers
+            If footerObj.Exists Then
+                If sectionObj.Index = 1 Or Not footerObj.LinkToPrevious Then
+                    For Each fieldObj In footerObj.Range.Fields
+                        If fieldObj.Type = 64 Then ' wdFieldDocVariable
+                            instruction = fieldObj.code.Text
+                            For Each fieldKey In signatures.keys
+                                If InStr(1, instruction, Chr$(34) & CStr(fieldKey) & Chr$(34), vbTextCompare) > 0 Then
+                                    InsertFooterSignature footerObj.Shapes, fieldObj, CStr(signatures(fieldKey)), CStr(fieldKey)
+                                    Exit For
+                                End If
+                            Next fieldKey
+                        End If
+                    Next fieldObj
+                End If
+            End If
+        Next footerObj
+    Next sectionObj
+End Sub
+
+Private Sub InsertFooterSignature(ByVal footerShapes As Object, ByVal surnameField As Object, _
+                                  ByVal imagePath As String, ByVal fieldKey As String)
+    Dim surnameCell As Object, signatureCell As Object, insertionPoint As Object, picture As Object
+    Dim widthLimit As Double, heightLimit As Double, lineHeight As Double, pictureName As String
+    On Error GoTo failed
+    Set surnameCell = surnameField.result.Cells(1)
+    Set signatureCell = surnameCell.Next
+    If signatureCell Is Nothing Then GoTo failed
+    If signatureCell.RowIndex <> surnameCell.RowIndex Then GoTo failed
+    pictureName = "StampSignature_" & fieldKey
+    For Each picture In footerShapes
+        If picture.name = pictureName Then Exit Sub
+    Next picture
+    Set picture = Nothing
+    widthLimit = signatureCell.Width - signatureCell.LeftPadding - signatureCell.RightPadding
+    ' Строки подписей в обоих шаблонах имеют фиксированную высоту 5 мм.
+    heightLimit = 14.2 - signatureCell.TopPadding - signatureCell.BottomPadding
+    If widthLimit <= 0 Or heightLimit <= 0 Then GoTo failed
+    Set insertionPoint = signatureCell.Range.Duplicate
+    insertionPoint.Collapse 1
+    lineHeight = insertionPoint.ParagraphFormat.LineSpacing
+    Set picture = footerShapes.AddPicture(Filename:=imagePath, LinkToFile:=False, _
+                                          SaveWithDocument:=True, Anchor:=insertionPoint)
+    If picture.Width <= 0 Or picture.Height <= 0 Then GoTo failed
+    picture.LockAspectRatio = -1
+    picture.name = pictureName
+    If picture.Width > widthLimit Then picture.Width = widthLimit
+    If picture.Height > heightLimit Then picture.Height = heightLimit
+    ' После масштабирования подпись может намеренно выходить за границы ячейки.
+    picture.Width = picture.Width * STAMP_SIGNATURE_SCALE
+    ' Пустая строка ячейки уже центрирована по обеим осям в шаблоне.
+    With picture
+        .WrapFormat.Type = 3 ' wdWrapFront
+        .WrapFormat.AllowOverlap = True
+        .LayoutInCell = False
+        .RelativeHorizontalPosition = 3 ' wdRelativeHorizontalPositionCharacter
+        .RelativeVerticalPosition = 3 ' wdRelativeVerticalPositionLine
+        .Left = -.Width / 2
+        .Top = (lineHeight - .Height) / 2
+    End With
+    Exit Sub
+failed:
+    If Not picture Is Nothing Then picture.Delete
+    AddExportIssue "Подписи не удалось разместить", fieldKey
+End Sub
+
+Public Function StampSignatureFolder() As String
+    StampSignatureFolder = ResolveProjectFolder(CStr(Лист3.Range("B3").Value2), "Подписи")
+End Function
+
+

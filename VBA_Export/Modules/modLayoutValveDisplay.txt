@@ -1,0 +1,68 @@
+==============================================================================
+COMPONENT: modLayoutValveDisplay   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Каноническое и компактное отображение арматуры.
+
+Public Function CanonicalPositionCaption(ByVal ws As Worksheet, ByVal r As Long, ByVal visibleText As String) As String
+    Dim storedCaption As String
+    CanonicalPositionCaption = visibleText
+    If Not IsValveType(CStr(ws.Cells(r, col("Тип")).Value2)) Then Exit Function
+    storedCaption = CStr(ws.Cells(r, VALVE_CANONICAL_COL).Value2)
+    If Len(storedCaption) = 0 Then Exit Function
+    If visibleText = storedCaption Or visibleText = CompactSpecName(storedCaption) Then _
+        CanonicalPositionCaption = storedCaption
+End Function
+
+' B показывает выбранный вид. BF содержит исходный текст, а не изменённую копию B.
+
+Public Sub WriteValveDisplay(ByVal ws As Worksheet, ByVal r As Long, ByVal originalCaption As String)
+    With ws.Cells(r, VALVE_CANONICAL_COL)
+        .NumberFormat = "@"
+        .WrapText = False
+        .Value2 = originalCaption
+    End With
+    If CompactValveDisplay() Then originalCaption = CompactSpecName(originalCaption)
+    ws.Cells(r, col("Наименование")).Value2 = originalCaption
+End Sub
+
+Public Sub RefreshValveDisplayRow(ByVal ws As Worksheet, ByVal r As Long)
+    Dim valveCode As String, visibleCaption As String, canonicalCaption As String
+    valveCode = CStr(ws.Cells(r, col("Тип")).Value2)
+    If Not IsValveType(valveCode) Then Exit Sub
+    If modSort.IsOutsideBase(valveCode, CStr(ws.Cells(r, col("Статус")).Value2)) Then Exit Sub
+    visibleCaption = CStr(ws.Cells(r, col("Наименование")).Value2)
+    canonicalCaption = ValveTypography(CanonicalPositionCaption(ws, r, visibleCaption), valveCode)
+    If Len(canonicalCaption) > 0 Then WriteValveDisplay ws, r, canonicalCaption
+End Sub
+
+Public Sub RefreshValveDisplay()
+    Dim ws As Worksheet, h As Long, r As Long, lastRow As Long, blockEndRow As Long, beforeCaption As String
+    Dim oldEvents As Boolean, oldScreen As Boolean, e As Long, errorText As String
+    Set ws = ShSv()
+    oldEvents = Application.EnableEvents: oldScreen = Application.ScreenUpdating
+    On Error GoTo failed
+    Application.EnableEvents = False: Application.ScreenUpdating = False
+    ws.Columns(VALVE_CANONICAL_COL).Hidden = True
+    lastRow = LastUsedRow()
+    For h = 1 To lastRow
+        If CStr(ws.Cells(h, MARKCOL).Value2) = "HDR" Then
+            blockEndRow = BlockEnd(h)
+            For r = h + 1 To blockEndRow
+                beforeCaption = CStr(ws.Cells(r, col("Наименование")).Value2)
+                RefreshValveDisplayRow ws, r
+                If beforeCaption <> CStr(ws.Cells(r, col("Наименование")).Value2) Then FormatPositionRows r, r
+            Next r
+        End If
+    Next h
+cleanup:
+    Application.EnableEvents = oldEvents: Application.ScreenUpdating = oldScreen
+    If e <> 0 Then Err.Raise e, , errorText
+    Exit Sub
+failed:
+    e = Err.Number: errorText = Err.Description
+    Resume cleanup
+End Sub
+
+

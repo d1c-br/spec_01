@@ -1,0 +1,251 @@
+==============================================================================
+COMPONENT: modLayoutWelds   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Ведение матрицы сварных стыков.
+
+' ==================== ФАСАД ДЛЯ modSpecExport ====================
+' ==================== МАТРИЦА СВАРНЫХ СТЫКОВ ====================
+
+Private Sub AddDN(d As Object, ByVal v As Double)
+    If v > 0 Then
+        If Not d.Exists(CStr(v)) Then d.Add CStr(v), v
+    End If
+End Sub
+
+Private Function PosDN(ByVal r As Long, ByVal second As Boolean) As Double
+    Dim ws As Worksheet, v As Variant, d As Double
+    Set ws = ShSv()
+    If second Then
+        v = ws.Cells(r, col("D2")).value
+        If IsNumeric(v) And Not IsEmpty(v) Then
+            d = CDbl(v)
+            If d > 0 Then PosDN = modCategory.DnFromD(d)
+        End If
+    Else
+        v = ws.Cells(r, col("DN")).value
+        If IsNumeric(v) And Not IsEmpty(v) Then
+            If CDbl(v) > 0 Then PosDN = CDbl(v): Exit Function
+        End If
+        v = ws.Cells(r, col("D")).value
+        If IsNumeric(v) And Not IsEmpty(v) Then
+            d = CDbl(v)
+            If d > 0 Then PosDN = modCategory.DnFromD(d)
+        End If
+    End If
+End Function
+
+Public Function SectionDiameters(ByVal s As Long) As Collection
+    Dim ws As Worksheet, h As Long, e As Long, r As Long
+    Dim d As Object, k As Variant, t As String
+    Dim a() As Double, n As Long, i As Long, j As Long, tmp As Double
+    Dim res As Collection
+    Set ws = ShSv()
+    Set d = CreateObject("Scripting.Dictionary")
+    h = s + 4
+    If CStr(ws.Cells(h, MARKCOL).value) = "HDR" Then
+        e = BlockEnd(h)
+        For r = h + 1 To e
+            If Len(Trim$(CStr(ws.Cells(r, col("Наименование")).value))) > 0 Then
+                t = UCase$(Trim$(CStr(ws.Cells(r, col("Тип")).value)))
+                If WeldedType(t, r) Then
+                    AddDN d, PosDN(r, False)
+                    AddDN d, PosDN(r, True)
+                End If
+            End If
+        Next r
+    End If
+    Set res = New Collection
+    n = d.count
+    If n > 0 Then
+        ReDim a(1 To n)
+        n = 0
+        For Each k In d.keys
+            n = n + 1: a(n) = CDbl(k)
+        Next k
+        For i = 1 To n - 1
+            For j = i + 1 To n
+                If a(j) < a(i) Then tmp = a(i): a(i) = a(j): a(j) = tmp
+            Next j
+        Next i
+        For i = 1 To n
+            res.Add a(i)
+        Next i
+    End If
+    Set SectionDiameters = res
+End Function
+
+' Даёт ли тип сварные стыки (и попадает ли он в матрицу).
+' Резьбовая арматура, фланцевые заглушки и опоры стыков не создают.
+
+Private Function WeldedType(ByVal t As String, ByVal r As Long) As Boolean
+    Dim c As String
+    c = UCase$(Trim$(t))
+    If Left$(c, 4) = "PIPE" Then WeldedType = True: Exit Function
+    Select Case c
+        Case "ELBOW", "ELBOW_1DN", "TEE", "TRANS", "CAP", "FLANGE"
+            WeldedType = True
+        Case "VALVE", "GATE_VALVE_FL", "CHECK_VALVE_F"
+            WeldedType = HasCompanionFlanges(r)   ' сварка есть только если в комплекте ответные фланцы
+        Case Else
+            WeldedType = False                    ' VALVE_M, BLIND_FL, BLIND_INT, SUPPORT* и прочие
+    End Select
+End Function
+
+Private Function HasCompanionFlanges(ByVal r As Long) As Boolean
+    Dim p() As String
+    On Error Resume Next
+    p = Split(CStr(ShSv().Cells(r, col("ПарамАрм")).value), "|")
+    If Err.Number = 0 Then
+        If UBound(p) >= 12 Then HasCompanionFlanges = (p(12) = "1")
+    End If
+    Err.Clear
+    On Error GoTo 0
+End Function
+
+Public Sub ОбновитьСтыкиУчастка(ByVal s As Long)
+    Dim ws As Worksheet, i As Long, c As Long, n As Long
+    Dim dns As Collection, old As Object, k As String
+    Dim v As Variant
+    Set ws = ShSv()
+    If CStr(ws.Cells(s, MARKCOL).value) <> "SEC" Then Exit Sub
+    If IsDemolitionSection(s) Then Exit Sub
+
+    ' сохранить введённое по диаметрам
+    Set old = CreateObject("Scripting.Dictionary")
+    For i = 0 To JNT_MAX - 1
+        c = JNT_FIRST + i * 2
+        v = ws.Cells(s, c).value
+        If IsNumeric(v) And Not IsEmpty(v) Then
+            If CDbl(v) > 0 Then
+                old(CStr(CDbl(v))) = Array( _
+                    ws.Cells(s + 1, c).value, ws.Cells(s + 1, c + 1).value, _
+                    ws.Cells(s + 2, c).value, ws.Cells(s + 2, c + 1).value)
+            End If
+        End If
+    Next i
+
+    ' очистить всю зону матрицы, включая четвёртую строку
+    With ws.Range(ws.Cells(s, JNT_FIRST), ws.Cells(s + 3, SEC_LAST))
+        .UnMerge
+        .ClearContents
+        .ClearFormats
+        .Validation.Delete
+    End With
+
+    Set dns = SectionDiameters(s)
+    If dns.count > JNT_MAX Then
+        MsgBox "В участке больше " & JNT_MAX & " диаметров. Лишние в матрицу стыков не попали.", vbExclamation
+    End If
+    n = dns.count
+    If n > JNT_MAX Then n = JNT_MAX
+
+    For i = 1 To n
+        c = JNT_FIRST + (i - 1) * 2
+        ws.Range(ws.Cells(s, c), ws.Cells(s, c + 1)).Merge
+        ws.Cells(s, c).value = dns(i)
+        k = CStr(CDbl(dns(i)))
+        If old.Exists(k) Then
+            v = old(k)
+            ws.Cells(s + 1, c).value = v(0)
+            ws.Cells(s + 1, c + 1).value = v(1)
+            ws.Cells(s + 2, c).value = v(2)
+            ws.Cells(s + 2, c + 1).value = v(3)
+        End If
+    Next i
+
+    ФорматМатрицыСтыков s, n
+    ПроверитьСтыкиУчастка s, False
+End Sub
+
+Public Sub ФорматМатрицыСтыков(ByVal s As Long, ByVal n As Long)
+    Dim ws As Worksheet, i As Long, c As Long, lastCol As Long
+    Set ws = ShSv()
+
+    If IsDemolitionSection(s) Then Exit Sub
+
+    ' подписи — три строки; четвёртая в этой зоне пустая
+    ws.Range(ws.Cells(s, 10), ws.Cells(s + 2, 10)).Interior.Color = RGB(217, 217, 217)
+    With ws.Cells(s + 3, 10)
+        .ClearContents
+        .ClearFormats
+    End With
+
+    lastCol = JNT_FIRST + n * 2 - 1   ' при n=0 остаётся только колонка подписей
+
+    For i = 1 To n
+        c = JNT_FIRST + (i - 1) * 2
+        ws.Range(ws.Cells(s, c), ws.Cells(s, c + 1)).Interior.Color = RGB(217, 217, 217)
+        ws.Range(ws.Cells(s + 1, c), ws.Cells(s + 2, c + 1)).Interior.Color = RGB(255, 255, 0)
+        SetNumDV ws.Range(ws.Cells(s + 1, c), ws.Cells(s + 2, c + 1))
+    Next i
+
+    With ws.Range(ws.Cells(s, 10), ws.Cells(s + 2, lastCol))
+        .HorizontalAlignment = xlCenter
+        .VerticalAlignment = xlCenter
+        .Borders.LineStyle = xlContinuous
+        .Borders.Weight = xlThin
+    End With
+
+    ' жирные разделители между парами
+    For c = 10 To lastCol - 2 Step 2
+        With ws.Range(ws.Cells(s, c), ws.Cells(s + 2, c)).Borders(xlEdgeRight)
+            .LineStyle = xlContinuous
+            .Weight = xlMedium
+        End With
+    Next c
+
+    ws.Range(ws.Cells(s, 10), ws.Cells(s + 2, lastCol)).BorderAround _
+        LineStyle:=xlContinuous, Weight:=xlMedium
+End Sub
+
+Private Sub SetNumDV(ByVal rng As Range)
+    With rng.Validation
+        .Delete
+        .Add Type:=xlValidateWholeNumber, AlertStyle:=xlValidAlertStop, _
+             Operator:=xlGreaterEqual, Formula1:="0"
+        .IgnoreBlank = True
+        .showError = True
+        .ErrorTitle = "Недопустимое значение"
+        .ErrorMessage = "Количество стыков — целое число от 0 и выше."
+    End With
+End Sub
+
+Private Function NumOf(ByVal v As Variant) As Double
+    If IsNumeric(v) And Not IsEmpty(v) Then NumOf = CDbl(v)
+End Function
+
+Public Sub ПроверитьСтыкиУчастка(ByVal s As Long, Optional ByVal showMsg As Boolean = False)
+    Dim ws As Worksheet, i As Long, c As Long, dn As Variant
+    Dim tot As Double, ang As Double, gar As Double, gau As Double
+    Dim msg As String, bad As Boolean
+    If IsDemolitionSection(s) Then Exit Sub
+    Set ws = ShSv()
+    For i = 0 To JNT_MAX - 1
+        c = JNT_FIRST + i * 2
+        dn = ws.Cells(s, c).value
+        If IsNumeric(dn) And Not IsEmpty(dn) Then
+            If CDbl(dn) > 0 Then
+                tot = NumOf(ws.Cells(s + 1, c).value)
+                ang = NumOf(ws.Cells(s + 1, c + 1).value)
+                gar = NumOf(ws.Cells(s + 2, c).value)
+                gau = NumOf(ws.Cells(s + 2, c + 1).value)
+                bad = False
+                If ang > tot Then bad = True: msg = msg & "DN" & dn & ": угловых больше, чем всего" & vbCrLf
+                If gar > tot Then bad = True: msg = msg & "DN" & dn & ": гарантийных больше, чем всего" & vbCrLf
+                If gau > ang Or gau > gar Then bad = True: msg = msg & "DN" & dn & ": гарантийных угловых больше, чем угловых или гарантийных" & vbCrLf
+                If bad Then
+                    ws.Range(ws.Cells(s + 1, c), ws.Cells(s + 2, c + 1)).Interior.Color = RGB(255, 199, 206)
+                Else
+                    ws.Range(ws.Cells(s + 1, c), ws.Cells(s + 2, c + 1)).Interior.Color = RGB(255, 255, 0)
+                End If
+            End If
+        End If
+    Next i
+    If showMsg And Len(msg) > 0 Then
+        MsgBox "Проверьте количество стыков:" & vbCrLf & vbCrLf & msg, vbExclamation, "Стыки"
+    End If
+End Sub
+
+

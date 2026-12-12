@@ -1,0 +1,954 @@
+==============================================================================
+COMPONENT: modBuilder   TYPE: Module
+==============================================================================
+Option Explicit
+
+Public Sub СобратьВсеФормы()
+Собрать_frmTee
+Собрать_frmSection
+Собрать_frmTrans
+Собрать_frmFlange
+Собрать_frmCap
+Собрать_frmElbow
+Собрать_frmBlindFl
+Собрать_frmBlindInt
+Собрать_frmValve
+Собрать_frmValveM
+Собрать_frmSpecFormat
+Собрать_frmSettings
+Собрать_frmExportResult
+Собрать_frmNonstandard
+Собрать_frmBoss
+Собрать_frmPipe
+Собрать_frmTypePick
+Собрать_frmSupportVP
+Собрать_frmSupportTO
+Собрать_frmSupportHB
+Собрать_frmSupportKP
+Собрать_frmSupportKH
+MsgBox "Все формы пересобраны.", vbInformation
+End Sub
+
+Private Function GetForm(ByVal nm As String) As Object
+    Dim proj As Object, comp As Object, i As Long
+    Set proj = ThisWorkbook.VBProject
+    For i = 1 To proj.VBComponents.count
+        If LCase$(proj.VBComponents(i).name) = LCase$(nm) Then
+            Set GetForm = proj.VBComponents(i)
+            Exit Function
+        End If
+    Next i
+    Set comp = proj.VBComponents.Add(3)   '3 = UserForm
+    On Error GoTo renameFail
+    comp.name = nm
+    On Error GoTo 0
+    Set GetForm = comp
+    Exit Function
+renameFail:
+    Err.Raise vbObjectError + 50, , "Не удалось переименовать новую форму в «" & nm & _
+        "». Скорее всего, в проекте уже есть компонент с таким именем, или открыто окно дизайнера. " & _
+        "Закройте окна форм в VBE, удалите дубликат и повторите."
+End Function
+
+Private Sub ClearControls(ByVal comp As Object)
+    Do While comp.Designer.Controls.count > 0
+        comp.Designer.Controls.Remove 0
+    Loop
+End Sub
+
+Private Sub AddLabel(ByVal comp As Object, ByVal nm As String, ByVal cap As String, _
+                     ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single, _
+                     Optional ByVal border As Long = 0)
+    Dim c As Object
+    Set c = comp.Designer.Controls.Add("Forms.Label.1")
+    c.name = nm: c.Caption = cap
+    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.BorderStyle = border
+End Sub
+
+Private Sub AddCombo(ByVal comp As Object, ByVal nm As String, _
+                     ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
+    Dim c As Object
+    Set c = comp.Designer.Controls.Add("Forms.ComboBox.1")
+    c.name = nm: c.style = 2 ' 2 = DropDownList (только выбор из списка)
+    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+End Sub
+
+Private Sub AddCheck(ByVal comp As Object, ByVal nm As String, ByVal cap As String, _
+                     ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
+    Dim c As Object
+    Set c = comp.Designer.Controls.Add("Forms.CheckBox.1")
+    c.name = nm: c.Caption = cap
+    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+End Sub
+
+Private Sub AddOption(ByVal comp As Object, ByVal nm As String, ByVal cap As String, _
+                      ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
+    Dim c As Object
+    Set c = comp.Designer.Controls.Add("Forms.OptionButton.1")
+    c.name = nm: c.Caption = cap
+    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+End Sub
+
+Private Sub AddButton(ByVal comp As Object, ByVal nm As String, ByVal cap As String, _
+                      ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
+    Dim c As Object
+    Set c = comp.Designer.Controls.Add("Forms.CommandButton.1")
+    c.name = nm: c.Caption = cap
+    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+End Sub
+
+Private Sub AddButtonIn(ByVal host As Object, ByVal nm As String, ByVal cap As String, _
+                        ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
+    Dim c As Object
+    Set c = host.Controls.Add("Forms.CommandButton.1")
+    c.name = nm: c.Caption = cap
+    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+End Sub
+
+Private Function AddFrame(ByVal host As Object, ByVal nm As String, ByVal cap As String, _
+                          ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single) As Object
+    Dim f As Object
+    Set f = host.Controls.Add("Forms.Frame.1")
+    f.name = nm: f.Caption = cap
+    f.Left = L: f.Top = t: f.Width = w: f.Height = h
+    Set AddFrame = f
+End Function
+
+Private Sub AddLabelIn(ByVal host As Object, ByVal nm As String, ByVal cap As String, _
+                       ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single, _
+                       Optional ByVal border As Long = 0)
+    Dim c As Object
+    Set c = host.Controls.Add("Forms.Label.1")
+    c.name = nm: c.Caption = cap
+    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.BorderStyle = border
+End Sub
+
+Private Sub AddComboIn(ByVal host As Object, ByVal nm As String, _
+                       ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
+    Dim c As Object
+    Set c = host.Controls.Add("Forms.ComboBox.1")
+    c.name = nm: c.style = 2
+    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+End Sub
+
+Private Sub AddTextIn(ByVal host As Object, ByVal nm As String, _
+                      ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
+    Dim c As Object
+    Set c = host.Controls.Add("Forms.TextBox.1")
+    c.name = nm
+    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+End Sub
+
+' =========================================================================
+' БАЗОВЫЕ ФОРМЫ ЭЛЕМЕНТОВ ТРУБОПРОВОДА (Созданные через билдер)
+' =========================================================================
+
+Public Sub Собрать_frmTee()
+    Dim comp As Object
+    Set comp = GetForm("frmTee")
+    ClearControls comp
+    comp.Properties("Caption").value = "Тройник"
+    comp.Properties("Width").value = 560
+    comp.Properties("Height").value = 200
+
+    'строка 1: переключатель вида
+    AddOption comp, "optEqual", "равнопроходной", 24, 10, 150, 18
+    AddOption comp, "optReducing", "переходной", 180, 10, 150, 18
+    'строка 2: параметры (полная раскладка переходного)
+    AddLabel comp, "lblPrefix", "Тройник", 10, 42, 48, 16
+    AddCombo comp, "cboD", 62, 38, 54, 20
+    AddLabel comp, "lblX", "х", 118, 42, 10, 16
+    AddCombo comp, "cboT", 130, 38, 54, 20
+    AddLabel comp, "lblDash1", "-", 186, 42, 8, 16
+    AddCombo comp, "cboD1", 196, 38, 54, 20
+    AddLabel comp, "lblX2", "х", 252, 42, 10, 16
+    AddLabel comp, "lblT1", "", 264, 38, 40, 20, 1
+    AddCombo comp, "cboT1", 264, 38, 40, 20
+    AddLabel comp, "lblDash2", "-", 306, 42, 8, 16
+    AddCombo comp, "cboSteel", 316, 38, 72, 20
+    AddLabel comp, "lblGost", "", 394, 42, 140, 16
+    'строка 3: подконтрольность
+    AddCheck comp, "chkPodk", "Подконтрольная деталь (П)", 10, 66, 210, 18
+    'строка 4: превью
+    AddLabel comp, "lblPreview", "", 10, 92, 522, 36, 1
+    'строка 5: кнопки
+    AddButton comp, "btnOK", "ОК", 352, 140, 85, 24
+    AddButton comp, "btnCancel", "Отмена", 447, 140, 85, 24
+End Sub
+
+Public Sub Собрать_frmSection()
+Dim comp As Object
+Set comp = GetForm("frmSection")
+ClearControls comp
+comp.Properties("Caption").value = "Участок"
+comp.Properties("Width").value = 876     ' было 860: запас на рамки
+comp.Properties("Height").value = 254    ' было 226: запас на заголовок+рамки
+comp.Properties("BackColor").value = vbButtonFace   ' стандартный серый фон формы
+
+' --- колонка 1: отметка участка ---
+AddLabel comp, "lblMark", "Участок", 8, 8, 70, 14
+AddTextIn comp.Designer, "txtMark", 8, 24, 70, 20
+
+' --- колонка 2: поток / начало / конец / изоляция ---
+AddLabel comp, "lblProduct", "Наименование потока", 84, 8, 210, 14
+AddTextIn comp.Designer, "txtProduct", 84, 24, 210, 20
+AddLabel comp, "lblStart", "Начало", 84, 52, 210, 14
+AddTextIn comp.Designer, "txtStart", 84, 68, 210, 20
+AddLabel comp, "lblEnd", "Конец", 84, 96, 210, 14
+AddTextIn comp.Designer, "txtEnd", 84, 112, 210, 20
+AddLabel comp, "lblIns", "Изоляция", 84, 140, 210, 14
+AddCombo comp, "cboIns", 84, 156, 210, 20
+
+' --- колонка 3: температуры и давления ---
+AddLabel comp, "lblTw", "Рабочая температура, °C:", 300, 8, 170, 14
+AddTextIn comp.Designer, "txtTw", 300, 24, 170, 20
+AddLabel comp, "lblTd", "Расчетная температура, °C:", 300, 52, 170, 14
+AddTextIn comp.Designer, "txtTd", 300, 68, 170, 20
+AddLabel comp, "lblPw", "Рабочее давление, МПа:", 300, 96, 170, 14
+AddTextIn comp.Designer, "txtPw", 300, 112, 170, 20
+AddLabel comp, "lblPd", "Расчетное давление, МПа:", 300, 140, 170, 14
+AddTextIn comp.Designer, "txtPd", 300, 156, 170, 20
+
+' --- блок испытаний ---
+AddLabel comp, "lblTestHead", "Давление испытаний, МПа:", 476, 8, 200, 14
+AddLabel comp, "lblH1", "прочность", 476, 52, 64, 14
+AddLabel comp, "lblH2", "плотность", 544, 52, 64, 14
+AddLabel comp, "lblH3", "герметичность", 612, 52, 64, 14
+AddCombo comp, "cboTestMed", 476, 112, 132, 20
+AddCombo comp, "cboTightMed", 612, 112, 64, 20
+AddLabel comp, "lblP1", "", 476, 156, 64, 20, 1
+AddLabel comp, "lblP2", "", 544, 156, 64, 20, 1
+AddLabel comp, "lblP3", "", 612, 156, 64, 20, 1
+
+' --- правая колонка ---
+AddLabel comp, "lblState", "Состояние среды:", 682, 8, 170, 14
+AddCombo comp, "cboState", 682, 24, 170, 20
+AddLabel comp, "lblClassG", "Класс среды:", 682, 52, 170, 14
+AddCombo comp, "cboClassG", 682, 68, 80, 20
+AddLabel comp, "lblCatG", "", 768, 68, 84, 20, 1
+AddLabel comp, "lblGroupTR", "Группа по ТР ТС:", 682, 96, 170, 14
+AddCombo comp, "cboGroupTR", 682, 112, 80, 20
+AddLabel comp, "lblCatTR", "", 768, 112, 84, 20, 1
+AddLabel comp, "lblHeight", "Отметка всего участка", 682, 140, 170, 14
+AddCombo comp, "cboHeight", 682, 156, 170, 20
+
+' --- расчётные поля и результаты категорий: белые "окошки" на сером фоне ---
+With comp.Designer.Controls("lblP1"): .BackStyle = 1: .BackColor = vbWhite: End With
+With comp.Designer.Controls("lblP2"): .BackStyle = 1: .BackColor = vbWhite: End With
+With comp.Designer.Controls("lblP3"): .BackStyle = 1: .BackColor = vbWhite: End With
+With comp.Designer.Controls("lblCatG"): .BackStyle = 1: .BackColor = vbWhite: End With
+With comp.Designer.Controls("lblCatTR"): .BackStyle = 1: .BackColor = vbWhite: End With
+
+' --- центрирование ---
+comp.Designer.Controls("lblTestHead").TextAlign = 2
+comp.Designer.Controls("lblH1").TextAlign = 2
+comp.Designer.Controls("lblH2").TextAlign = 2
+comp.Designer.Controls("lblH3").TextAlign = 2
+comp.Designer.Controls("lblP1").TextAlign = 2
+comp.Designer.Controls("lblP2").TextAlign = 2
+comp.Designer.Controls("lblP3").TextAlign = 2
+comp.Designer.Controls("lblCatG").TextAlign = 2
+comp.Designer.Controls("lblCatTR").TextAlign = 2
+
+AddButton comp, "btnOK", "ОК", 676, 190, 85, 24
+AddButton comp, "btnCancel", "Отмена", 767, 190, 85, 24
+With comp.Designer.Controls.Add("Forms.CheckBox.1", "chkDemolition", True)
+    .Caption = "Участок для демонтажа"
+    .Left = 84
+    .Top = 190
+    .Width = 210
+    .Height = 24
+End With
+End Sub
+
+Public Sub Собрать_frmTrans()
+    Dim comp As Object
+    Set comp = GetForm("frmTrans")
+    ClearControls comp
+    comp.Properties("Caption").value = "Переход"
+    comp.Properties("Width").value = 560
+    comp.Properties("Height").value = 200
+    'строка 0: исполнение К / Э
+    AddLabel comp, "lblExec", "Исполнение:", 10, 12, 62, 16
+    AddCombo comp, "cboExec", 76, 8, 46, 20
+    'строка 1: параметры
+    AddLabel comp, "lblPrefix", "Переход", 10, 42, 48, 16
+    AddCombo comp, "cboD", 62, 38, 54, 20
+    AddLabel comp, "lblX", "х", 118, 42, 10, 16
+    AddCombo comp, "cboT", 130, 38, 54, 20
+    AddLabel comp, "lblDash1", "-", 186, 42, 8, 16
+    AddCombo comp, "cboD1", 196, 38, 54, 20
+    AddLabel comp, "lblX2", "х", 252, 42, 10, 16
+    AddLabel comp, "lblT1", "", 264, 38, 40, 20, 1
+    AddCombo comp, "cboT1", 264, 38, 40, 20
+    AddLabel comp, "lblDash2", "-", 306, 42, 8, 16
+    AddCombo comp, "cboSteel", 316, 38, 72, 20
+    AddLabel comp, "lblGost", "", 394, 42, 140, 16
+    'строка 2: длина + подконтрольность
+    AddLabel comp, "lblL", "L, мм", 10, 66, 40, 16
+    AddLabel comp, "lblLVal", "", 52, 66, 54, 20, 1
+    AddCombo comp, "cboL", 52, 62, 54, 20
+    AddCheck comp, "chkPodk", "Подконтрольная деталь (П)", 120, 66, 210, 18
+    'строка 3: превью
+    AddLabel comp, "lblPreview", "", 10, 92, 522, 36, 1
+    'строка 4: кнопки
+    AddButton comp, "btnOK", "ОК", 352, 140, 85, 24
+    AddButton comp, "btnCancel", "Отмена", 447, 140, 85, 24
+End Sub
+
+' =========================================================================
+' ФОРМЫ ДЛЯ ОПОР
+' =========================================================================
+
+Public Sub Собрать_frmSupportPick()
+    Dim comp As Object
+    Set comp = GetForm("frmSupportPick")
+    ClearControls comp
+    comp.Properties("Caption").value = "Выбор типа опоры"
+    comp.Properties("Width").value = 260
+    comp.Properties("Height").value = 120
+    
+    AddCombo comp, "cboSupport", 10, 15, 240, 20
+    AddButton comp, "btnOK", "Выбрать", 60, 50, 70, 24
+    AddButton comp, "btnCancel", "Отмена", 140, 50, 70, 24
+End Sub
+
+Public Sub Собрать_frmSupportTO()
+    Dim comp As Object
+    Set comp = GetForm("frmSupportTO")
+    ClearControls comp
+    comp.Properties("Caption").value = "Опора типа ТО"
+    comp.Properties("Width").value = 340
+    comp.Properties("Height").value = 250
+    
+    AddLabel comp, "lblD", "Диаметр", 10, 12, 50, 16
+    AddCombo comp, "cboD", 65, 10, 80, 20
+    AddLabel comp, "lblExec", "Исполнение", 155, 12, 60, 16
+    AddCombo comp, "cboExec", 220, 10, 60, 20
+    
+    AddLabel comp, "lblSteel", "Сталь", 10, 42, 50, 16
+    AddCombo comp, "cboSteel", 65, 40, 80, 20
+    
+    AddCheck comp, "chkHole", "Отверстия в плите (О)", 10, 70, 150, 18
+    
+    AddLabel comp, "lblPreview", "", 10, 100, 315, 36, 1
+    AddButton comp, "btnOK", "ОК", 150, 170, 80, 24
+    AddButton comp, "btnCancel", "Отмена", 240, 170, 80, 24
+End Sub
+
+Public Sub Собрать_frmSupportVP()
+    Dim comp As Object
+    Set comp = GetForm("frmSupportVP")
+    ClearControls comp
+    comp.Properties("Caption").value = "Опора типа ВП"
+    comp.Properties("Width").value = 340
+    comp.Properties("Height").value = 250
+    
+    AddLabel comp, "lblD", "Диаметр", 10, 12, 50, 16
+    AddCombo comp, "cboD", 65, 10, 80, 20
+    AddLabel comp, "lblExec", "Исполнение", 155, 12, 60, 16
+    AddCombo comp, "cboExec", 220, 10, 60, 20
+    
+    AddLabel comp, "lblSteel", "Сталь", 10, 42, 50, 16
+    AddCombo comp, "cboSteel", 65, 40, 80, 20
+    
+    AddCheck comp, "chkWelded", "Сварной корпус (С)", 10, 70, 150, 18
+    
+    AddLabel comp, "lblPreview", "", 10, 100, 315, 36, 1
+    AddButton comp, "btnOK", "ОК", 150, 170, 80, 24
+    AddButton comp, "btnCancel", "Отмена", 240, 170, 80, 24
+End Sub
+
+Public Sub Собрать_frmSupportHB()
+    Dim comp As Object
+    Set comp = GetForm("frmSupportHB")
+    ClearControls comp
+    comp.Properties("Caption").value = "Опора типа ХБ"
+    comp.Properties("Width").value = 340
+    comp.Properties("Height").value = 230
+    
+    AddLabel comp, "lblD", "Диаметр", 10, 12, 50, 16
+    AddCombo comp, "cboD", 65, 10, 80, 20
+    AddLabel comp, "lblExec", "Исполнение", 155, 12, 60, 16
+    AddCombo comp, "cboExec", 220, 10, 60, 20
+    
+    AddLabel comp, "lblSteel", "Сталь", 10, 42, 50, 16
+    AddCombo comp, "cboSteel", 65, 40, 80, 20
+    
+    AddLabel comp, "lblPreview", "", 10, 80, 315, 36, 1
+    AddButton comp, "btnOK", "ОК", 150, 150, 80, 24
+    AddButton comp, "btnCancel", "Отмена", 240, 150, 80, 24
+End Sub
+
+Public Sub Собрать_frmSupportKP()
+    Dim comp As Object
+    Set comp = GetForm("frmSupportKP")
+    ClearControls comp
+    comp.Properties("Caption").value = "Опора типа КП"
+    comp.Properties("Width").value = 360
+    comp.Properties("Height").value = 290
+    
+    AddLabel comp, "lblD", "Диаметр", 10, 12, 50, 16
+    AddCombo comp, "cboD", 65, 10, 80, 20
+    AddLabel comp, "lblExec", "Исполнение", 155, 12, 60, 16
+    AddCombo comp, "cboExec", 220, 10, 60, 20
+    
+    AddLabel comp, "lblSteel", "Сталь", 10, 42, 50, 16
+    AddCombo comp, "cboSteel", 65, 40, 80, 20
+    
+    AddCheck comp, "chkWelded", "Сварной корпус (С)", 10, 70, 150, 18
+    AddCheck comp, "chkWaste", "Вырез для спутника (в)", 10, 90, 130, 14
+    
+    AddLabel comp, "lblPreview", "", 10, 120, 335, 36, 1
+    AddButton comp, "btnOK", "ОК", 160, 210, 80, 24
+    AddButton comp, "btnCancel", "Отмена", 250, 210, 80, 24
+End Sub
+
+Public Sub Собрать_frmSupportKH()
+    Dim comp As Object
+    Set comp = GetForm("frmSupportKH")
+    ClearControls comp
+    comp.Properties("Caption").value = "Опора типа КХ"
+    comp.Properties("Width").value = 360
+    comp.Properties("Height").value = 310
+    
+    AddLabel comp, "lblD", "Диаметр", 10, 12, 50, 16
+    AddCombo comp, "cboD", 65, 10, 80, 20
+    AddLabel comp, "lblExec", "Исполнение", 155, 12, 60, 16
+    AddCombo comp, "cboExec", 220, 10, 60, 20
+    
+    AddLabel comp, "lblSteel", "Сталь", 10, 42, 50, 16
+    AddCombo comp, "cboSteel", 65, 40, 80, 20
+    
+    AddCheck comp, "chkWelded", "Сварной корпус (С)", 10, 70, 150, 18
+    AddCheck comp, "chkWaste", "Вырез для спутника (в)", 10, 90, 130, 14
+    AddCheck comp, "chkFixed", "Использовать как неподвижную (с упорами)", 10, 110, 250, 18
+    
+    AddLabel comp, "lblPreview", "", 10, 140, 335, 40, 1
+    AddButton comp, "btnOK", "ОК", 160, 230, 80, 24
+    AddButton comp, "btnCancel", "Отмена", 250, 230, 80, 24
+End Sub
+
+Public Sub СписокКомпонентов()
+    Dim i As Long, msg As String
+    For i = 1 To ThisWorkbook.VBProject.VBComponents.count
+        msg = msg & i & ": " & ThisWorkbook.VBProject.VBComponents(i).name & _
+              "  (тип " & ThisWorkbook.VBProject.VBComponents(i).Type & ")" & vbCrLf
+    Next i
+    MsgBox msg, vbInformation, "Компоненты проекта"
+End Sub
+
+Public Sub Собрать_frmFlange()
+    Dim comp As Object
+    Set comp = GetForm("frmFlange")
+    ClearControls comp
+    comp.Properties("Caption").value = "Фланец"
+    comp.Properties("Width").value = 560
+    comp.Properties("Height").value = 170
+    'строка 1: тип фланца
+    AddOption comp, "opt11", "Тип 11 (приварной встык)", 24, 8, 150, 18
+    AddOption comp, "opt01", "Тип 01 (плоский)", 180, 8, 150, 18
+    'строка 2: параметры (без лишних дефисов — поля и так визуально разделены)
+    AddLabel comp, "lblPrefix", "Фланец", 10, 38, 48, 16
+    AddCombo comp, "cboDN", 62, 34, 54, 20
+    AddCombo comp, "cboPN", 120, 34, 54, 20
+    AddLabel comp, "lblTyp", "", 178, 38, 30, 20
+    AddLabel comp, "lblRow", "1", 210, 38, 20, 20
+    AddCombo comp, "cboUpl", 234, 34, 40, 20
+    AddCombo comp, "cboSteel", 278, 34, 60, 20
+    AddCombo comp, "cboGrK", 342, 34, 50, 20
+    AddLabel comp, "lblGost", "", 396, 38, 140, 16
+    'строка 3: превью
+    AddLabel comp, "lblPreview", "", 10, 64, 522, 36, 1
+    'строка 4: кнопки
+    AddButton comp, "btnOK", "ОК", 352, 110, 85, 24
+    AddButton comp, "btnCancel", "Отмена", 447, 110, 85, 24
+End Sub
+
+Public Sub Собрать_frmCap()
+    Dim comp As Object
+    Set comp = GetForm("frmCap")
+    ClearControls comp
+    comp.Properties("Caption").value = "Заглушка эллиптическая"
+    comp.Properties("Width").value = 480
+    comp.Properties("Height").value = 190
+    AddLabel comp, "lblPrefix", "Заглушка", 10, 42, 48, 16
+    AddCombo comp, "cboD", 62, 38, 54, 20
+    AddLabel comp, "lblX", "х", 118, 42, 10, 16
+    AddCombo comp, "cboT", 130, 38, 54, 20
+    AddLabel comp, "lblDash1", "-", 186, 42, 8, 16
+    AddCombo comp, "cboSteel", 196, 38, 72, 20
+    AddLabel comp, "lblGost", "", 274, 42, 150, 16
+    AddCheck comp, "chkPodk", "Подконтрольная деталь (П)", 10, 66, 210, 18
+    AddLabel comp, "lblPreview", "", 10, 92, 440, 36, 1
+    AddButton comp, "btnOK", "ОК", 292, 140, 85, 24
+    AddButton comp, "btnCancel", "Отмена", 387, 140, 85, 24
+End Sub
+
+Public Sub Собрать_frmBlindFl()
+    Dim comp As Object
+    Set comp = GetForm("frmBlindFl")
+    ClearControls comp
+    comp.Properties("Caption").value = "Заглушка фланцевая"
+    comp.Properties("Width").value = 560
+    comp.Properties("Height").value = 185
+    AddLabel comp, "lblPrefix", "Заглушка", 10, 42, 48, 16
+    AddCombo comp, "cboDN", 62, 38, 54, 20
+    AddLabel comp, "lblDash1", "-", 118, 42, 8, 16
+    AddCombo comp, "cboPN", 128, 38, 54, 20
+    AddLabel comp, "lblDash2", "-", 184, 42, 8, 16
+    AddCombo comp, "cboUpl", 194, 38, 40, 20
+    AddLabel comp, "lblDash3", "-", 236, 42, 8, 16
+    AddLabel comp, "lblRow", "1", 246, 38, 20, 20, 1
+    AddLabel comp, "lblDash4", "-", 268, 42, 8, 16
+    AddCombo comp, "cboSteel", 278, 38, 60, 20
+    AddLabel comp, "lblDash5", "-", 340, 42, 8, 16
+    AddCombo comp, "cboGrK", 350, 38, 50, 20
+    AddLabel comp, "lblGost", "", 404, 42, 140, 16
+    AddLabel comp, "lblPreview", "", 10, 72, 522, 36, 1
+    AddButton comp, "btnOK", "ОК", 352, 120, 85, 24
+    AddButton comp, "btnCancel", "Отмена", 447, 120, 85, 24
+End Sub
+
+Public Sub Собрать_frmBlindInt()
+    Dim comp As Object
+    Set comp = GetForm("frmBlindInt")
+    ClearControls comp
+    comp.Properties("Caption").value = "Заглушка межфланцевая"
+    comp.Properties("Width").value = 520
+    comp.Properties("Height").value = 190
+    AddOption comp, "optTurn", "поворотная", 24, 8, 120, 18
+    AddOption comp, "optTail", "с хвостовиком", 150, 8, 140, 18
+    AddLabel comp, "lblPrefix", "Заглушка", 10, 42, 48, 16
+    AddCombo comp, "cboTyp", 62, 38, 40, 20
+    AddLabel comp, "lblDash1", "-", 104, 42, 8, 16
+    AddCombo comp, "cboDN", 114, 38, 54, 20
+    AddLabel comp, "lblDash2", "-", 170, 42, 8, 16
+    AddCombo comp, "cboPN", 180, 38, 54, 20
+    AddLabel comp, "lblDash3", "-", 236, 42, 8, 16
+    AddCombo comp, "cboSteel", 246, 38, 72, 20
+    AddLabel comp, "lblGost", "", 324, 42, 170, 16
+    AddLabel comp, "lblPreview", "", 10, 72, 482, 36, 1
+    AddButton comp, "btnOK", "ОК", 322, 120, 85, 24
+    AddButton comp, "btnCancel", "Отмена", 417, 120, 85, 24
+End Sub
+
+Public Sub Собрать_frmPipe()
+Dim comp As Object
+Set comp = GetForm("frmPipe")
+ClearControls comp
+comp.Properties("Caption").value = "Труба"
+comp.Properties("Width").value = 560
+comp.Properties("Height").value = 180
+AddLabel comp, "lblPrefix", "Труба", 10, 14, 48, 16
+AddCombo comp, "cboD", 62, 10, 54, 20
+AddLabel comp, "lblX", "х", 118, 14, 10, 16
+AddCombo comp, "cboS", 130, 10, 54, 20
+AddLabel comp, "lblDash1", "-", 186, 14, 8, 16
+AddCombo comp, "cboGroup", 196, 10, 54, 20
+AddCombo comp, "cboSteel", 254, 10, 72, 20
+AddLabel comp, "lblND1", "", 10, 40, 260, 16
+AddLabel comp, "lblND2", "", 274, 40, 260, 16
+AddLabel comp, "lblPreview", "", 10, 66, 522, 36, 1
+AddButton comp, "btnOK", "ОК", 352, 112, 85, 24
+AddButton comp, "btnCancel", "Отмена", 447, 112, 85, 24
+End Sub
+
+Public Sub Собрать_frmPipePick()
+Dim comp As Object
+Set comp = GetForm("frmPipePick")
+ClearControls comp
+comp.Properties("Caption").value = "Выбор типа трубы"
+comp.Properties("Width").value = 300
+comp.Properties("Height").value = 120
+AddCombo comp, "cboPipe", 10, 15, 260, 20
+AddButton comp, "btnOK", "Выбрать", 70, 50, 80, 24
+AddButton comp, "btnCancel", "Отмена", 160, 50, 80, 24
+End Sub
+
+Private Sub AddList(ByVal comp As Object, ByVal nm As String, _
+ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
+Dim c As Object
+Set c = comp.Designer.Controls.Add("Forms.ListBox.1")
+c.name = nm
+c.Left = L: c.Top = t: c.Width = w: c.Height = h
+End Sub
+
+Public Sub Собрать_frmTypePick()
+Dim comp As Object
+Set comp = GetForm("frmTypePick")
+ClearControls comp
+comp.Properties("Caption").value = "Выбор типа элемента"
+comp.Properties("Width").value = 560
+comp.Properties("Height").value = 290
+AddLabel comp, "lblGroups", "Группы:", 10, 8, 180, 16
+AddLabel comp, "lblItems", "Элементы группы:", 200, 8, 340, 16
+AddList comp, "lstGroups", 10, 26, 180, 200
+AddList comp, "lstItems", 200, 26, 340, 200
+AddButton comp, "btnOK", "ОК", 350, 236, 85, 24
+AddButton comp, "btnCancel", "Отмена", 445, 236, 85, 24
+comp.Designer.Controls("btnOK").Default = True
+comp.Designer.Controls("btnCancel").Cancel = True
+End Sub
+
+Public Sub Собрать_frmValve()
+    Dim comp As Object, f As Object
+    Set comp = GetForm("frmValve")
+    ClearControls comp
+    comp.Properties("Caption").value = "Кран шаровой фланцевый"
+    comp.Properties("Width").value = 520
+    comp.Properties("Height").value = 560
+
+    AddLabel comp, "lblDN", "DN", 10, 10, 30, 16
+    AddCombo comp, "cboDN", 44, 8, 60, 20
+    AddLabel comp, "lblPN", "PN, МПа", 110, 10, 50, 16
+    AddCombo comp, "cboPN", 164, 8, 60, 20
+
+    AddLabel comp, "lblKL", "Класс герм.", 10, 38, 70, 16
+    AddCombo comp, "cboKL", 84, 36, 140, 20
+
+    AddLabel comp, "lblTFrom", "от", 10, 66, 20, 16
+    AddTextIn comp.Designer, "txtTFrom", 34, 64, 60, 20
+    AddLabel comp, "lblTTo", "до", 100, 66, 20, 16
+    AddTextIn comp.Designer, "txtTTo", 124, 64, 60, 20
+    AddLabel comp, "lblTUnit", "°С", 190, 66, 20, 16
+
+    AddLabel comp, "lblKorp", "Корпус", 10, 94, 50, 16
+    AddCombo comp, "cboKorp", 64, 92, 160, 20
+    AddLabel comp, "lblKlim", "Климат", 10, 122, 50, 16
+    AddCombo comp, "cboKlim", 64, 120, 80, 20
+    AddLabel comp, "lblSred", "Среда", 10, 150, 50, 16
+    AddTextIn comp.Designer, "txtSred", 64, 148, 160, 20
+    AddLabel comp, "lblUpl", "Упл. пов.", 10, 178, 60, 16
+    AddCombo comp, "cboUpl", 74, 176, 80, 20
+
+    AddLabel comp, "lblKompl", "В комплекте с:", 10, 206, 200, 16
+    AddCheck comp, "chkZP", "Межфланцевая заглушка", 10, 228, 200, 18
+    AddCombo comp, "cboZPExec", 220, 226, 140, 20
+    AddCombo comp, "cboZPSteel", 370, 226, 80, 20
+    AddCheck comp, "chkZF", "Фланцевая заглушка", 10, 252, 200, 18
+    AddCombo comp, "cboZFSteel", 220, 250, 80, 20
+    AddCheck comp, "chkOF", "Ответные фланцы", 10, 276, 200, 18
+    AddCombo comp, "cboOFTyp", 220, 274, 60, 20
+    AddCheck comp, "chkPR", "Прокладки", 10, 300, 200, 18
+    AddCombo comp, "cboPRTyp", 220, 298, 80, 20
+    AddCheck comp, "chkSH", "Шпильки", 10, 324, 200, 18
+    AddCheck comp, "chkG", "Гайки", 10, 348, 200, 18
+
+    ' === блок массы справа ===
+    Set f = AddFrame(comp.Designer, "fraMass", "Масса", 248, 6, 262, 100)
+    BuildValveMassFrame comp, f
+
+    AddButton comp, "btnOK", "ОК", 322, 390, 85, 24
+    AddButton comp, "btnCancel", "Отмена", 417, 390, 85, 24
+    ArrangeValveDriveDesigner comp
+End Sub
+
+Public Sub Собрать_frmValveM()
+    Dim comp As Object, f As Object
+    Set comp = GetForm("frmValveM")
+    ClearControls comp
+    comp.Properties("Caption").value = "Кран шаровой муфтовый"
+    comp.Properties("Width").value = 400
+    comp.Properties("Height").value = 270
+
+    AddLabel comp, "lblDN", "DN", 10, 10, 30, 16
+    AddCombo comp, "cboDN", 44, 8, 60, 20
+    AddLabel comp, "lblPN", "PN, МПа", 110, 10, 50, 16
+    AddCombo comp, "cboPN", 164, 8, 60, 20
+
+    AddLabel comp, "lblKL", "Класс герм.", 10, 38, 70, 16
+    AddCombo comp, "cboKL", 84, 36, 140, 20
+
+    AddLabel comp, "lblTFrom", "от", 10, 66, 20, 16
+    AddTextIn comp.Designer, "txtTFrom", 34, 64, 60, 20
+    AddLabel comp, "lblTTo", "до", 100, 66, 20, 16
+    AddTextIn comp.Designer, "txtTTo", 124, 64, 60, 20
+    AddLabel comp, "lblTUnit", "°С", 190, 66, 20, 16
+
+    AddLabel comp, "lblKorp", "Корпус", 10, 94, 50, 16
+    AddCombo comp, "cboKorp", 64, 92, 160, 20
+    AddLabel comp, "lblKlim", "Климат", 10, 122, 50, 16
+    AddCombo comp, "cboKlim", 64, 120, 80, 20
+    AddLabel comp, "lblSred", "Среда", 10, 150, 50, 16
+    AddTextIn comp.Designer, "txtSred", 64, 148, 160, 20
+
+    AddLabel comp, "lblJoin", "Присоед.", 10, 178, 50, 16
+    AddCombo comp, "cboJoin", 64, 176, 110, 20
+    AddTextIn comp.Designer, "txtThread", 180, 176, 90, 20
+    AddCombo comp, "cboThreadDir", 276, 176, 100, 20
+
+    ' === блок массы справа ===
+    Set f = AddFrame(comp.Designer, "fraMass", "Масса", 232, 6, 158, 112)
+    BuildValveMassFrame comp, f
+
+    AddButton comp, "btnOK", "ОК", 200, 210, 85, 24
+    AddButton comp, "btnCancel", "Отмена", 295, 210, 85, 24
+    ArrangeValveDriveDesigner comp
+End Sub
+
+Private Sub BuildValveMassFrame(ByVal comp As Object, ByVal frameControl As Object)
+    Dim massIndex As Long, labelID As String, textID As String, buttonID As String
+    Dim labelCaption As String, widthInside As Single, topLine As Single, nameList As Variant
+    nameList = Array("lblMassCap", "txtBaseMass", "btnMassCat", "lblMassTotal", _
+                     "lblDriveMass", "txtDriveMass", "btnMassDrive", "lblTotalMass", "txtTotalMass", "btnMassTotal")
+    For massIndex = LBound(nameList) To UBound(nameList)
+        On Error Resume Next
+        frameControl.Controls.Remove CStr(nameList(massIndex))
+        On Error GoTo 0
+    Next massIndex
+    frameControl.Height = 182
+    widthInside = frameControl.Width - 16
+    For massIndex = 0 To 2
+        labelID = Choose(massIndex + 1, "lblMassCap", "lblDriveMass", "lblTotalMass")
+        textID = Choose(massIndex + 1, "txtBaseMass", "txtDriveMass", "txtTotalMass")
+        buttonID = Choose(massIndex + 1, "btnMassCat", "btnMassDrive", "btnMassTotal")
+        labelCaption = Choose(massIndex + 1, "Масса арматуры с комплектностью, без привода, кг", _
+                             "Масса привода, кг", "Итоговая масса единицы, кг")
+        topLine = 14 + massIndex * 53
+        AddLabelIn frameControl, labelID, labelCaption, 8, topLine, widthInside, 27
+        AddTextIn frameControl, textID, 8, topLine + 27, 55, 18
+        AddButtonIn frameControl, buttonID, "Расчётная", 67, topLine + 26, widthInside - 61, 20
+    Next massIndex
+End Sub
+
+Private Sub ArrangeValveDriveDesigner(ByVal comp As Object)
+    Dim fieldControl As Object, quizTop As Single
+    For Each fieldControl In comp.Designer.Controls
+        If fieldControl.Top >= 35 Then fieldControl.Top = fieldControl.Top + 28
+    Next fieldControl
+    quizTop = comp.Designer.Controls("btnOK").Top
+    comp.Designer.Controls("btnOK").Top = quizTop + 26
+    comp.Designer.Controls("btnCancel").Top = quizTop + 26
+    comp.Properties("Height").value = quizTop + 76
+    AddLabel comp, "lblDriveMode", "Тип управления", 10, 38, 104, 16
+    AddCombo comp, "cboDrive", 116, 36, 108, 20
+    With comp.Designer.Controls("cboDrive")
+        .Width = 110
+        .ColumnCount = 2
+        .ColumnWidths = "110 pt;0 pt"
+        .ListWidth = 145
+    End With
+    AddLabel comp, "lblDriveQuiz", "Опросной лист", 10, quizTop + 3, 104, 16
+    AddTextIn comp.Designer, "txtDriveQuiz", 116, quizTop, 230, 20
+End Sub
+
+Public Sub Собрать_frmSpecFormat()
+    Dim comp As Object
+    Set comp = GetForm("frmSpecFormat")
+    ClearControls comp
+    comp.Properties("Caption").value = "Формирование сводной спецификации"
+    comp.Properties("Width").value = 370
+    comp.Properties("Height").value = 147
+    AddLabel comp, "lblPrompt", "Выберите формат наименований позиций:", 12, 12, 340, 16
+    AddLabel comp, "lblExpanded", "Развёрнутый — каждая характеристика с новой строки.", 12, 36, 340, 16
+    AddLabel comp, "lblCompact", "Компактный — все характеристики последовательно, в одном абзаце.", 12, 54, 340, 25
+    AddButton comp, "btnExpanded", "Развёрнутый", 12, 87, 108, 24
+    AddButton comp, "btnCompact", "Компактный", 127, 87, 108, 24
+    AddButton comp, "btnCancel", "Отмена", 242, 87, 108, 24
+    comp.Designer.Controls("btnCancel").Cancel = True
+End Sub
+
+Public Sub Собрать_frmSettings()
+    Dim comp As Object, settingsTabs As Object, pathsPage As Object, displayPage As Object, previewBox As Object, releasePage As Object
+    Dim labelText As Variant, suffix As Variant, i As Long, topEdge As Single
+    Set comp = GetForm("frmSettings")
+    ClearControls comp
+    comp.Properties("Caption").value = "Настройки проекта"
+    comp.Properties("Width").value = 486
+    comp.Properties("Height").value = 365
+    Set settingsTabs = comp.Designer.Controls.Add("Forms.MultiPage.1", "mpSettings", True)
+    settingsTabs.Left = 12: settingsTabs.Top = 12
+    settingsTabs.Width = 450: settingsTabs.Height = 276
+    Set pathsPage = settingsTabs.Pages(0)
+    Set displayPage = settingsTabs.Pages(1)
+    pathsPage.Caption = "Расположение файлов"
+    displayPage.Caption = "Оформление документов"
+    Set releasePage = settingsTabs.Pages.Add
+    releasePage.Caption = "Режим выпуска"
+    AddLabelIn releasePage, "lblReleaseSignatures", "Графические подписи", 14, 18, 220, 16
+    AddSettingsSegment releasePage, "btnReleaseSignatures", "С подписями", 14, 41, 140
+    AddLabelIn releasePage, "lblReleaseHelp", "Режим применяется при выпуске СО и ВТ.", 14, 75, 414, 16
+    AddLabelIn releasePage, "lblReleaseProtection", "Редактирование Word", 14, 166, 220, 16
+    releasePage.Controls("lblReleaseProtection").Visible = False
+    With releasePage.Controls.Add("Forms.CheckBox.1", "chkReleaseProtection", True)
+        .Caption = "Защита документа от редактирования"
+        .Visible = False
+        .Left = 14: .Top = 188: .Width = 350: .Height = 20
+    End With
+
+    labelText = Array("Папка справочных баз", "Папка шаблонов документов", "Папка изображений подписей")
+    suffix = Array("Bases", "Templates", "Signatures")
+    For i = 0 To 2
+        topEdge = 18 + i * 58
+        AddLabelIn pathsPage, "lbl" & suffix(i), labelText(i), 14, topEdge, 412, 16
+        AddTextIn pathsPage, "txt" & suffix(i), 14, topEdge + 17, 342, 21
+        AddButtonIn pathsPage, "btnBrowse" & suffix(i), "Обзор…", 364, topEdge + 16, 62, 23
+    Next i
+
+    AddLabelIn displayPage, "lblNameFormat", "Формат наименований арматуры", 14, 11, 412, 16
+    displayPage.Controls("lblNameFormat").Font.Bold = True
+    AddLabelIn displayPage, "lblFormatSo", "Сводная спецификация", 14, 34, 196, 16
+    AddLabelIn displayPage, "lblFormatVt", "Ведомость трубопроводов", 14, 59, 196, 16
+    AddSettingsSegment displayPage, "btnSoExpanded", "Развёрнутый", 228, 29, 99
+    AddSettingsSegment displayPage, "btnSoCompact", "Компактный", 327, 29, 99
+    AddSettingsSegment displayPage, "btnVtExpanded", "Развёрнутый", 228, 54, 99
+    AddSettingsSegment displayPage, "btnVtCompact", "Компактный", 327, 54, 99
+
+    AddLabelIn displayPage, "lblPreviewHead", "Предварительный просмотр", 14, 87, 292, 16
+    displayPage.Controls("lblPreviewHead").Font.Bold = True
+    AddSettingsSegment displayPage, "btnPreviewSo", "СО", 348, 81, 39
+    AddSettingsSegment displayPage, "btnPreviewVt", "ВТ", 387, 81, 39
+    AddLabelIn displayPage, "lblPreviewMode", "", 14, 106, 412, 16
+    displayPage.Controls("lblPreviewMode").ForeColor = RGB(84, 95, 109)
+    AddTextIn displayPage, "txtNamePreview", 14, 124, 412, 104
+    Set previewBox = displayPage.Controls("txtNamePreview")
+    With previewBox
+        .MultiLine = True
+        .WordWrap = True
+        .Locked = True
+        .BackColor = vbWhite
+        .ForeColor = vbBlack
+        .BorderStyle = 1
+        .SpecialEffect = 0
+        .ScrollBars = 2
+        .Font.name = "Times New Roman"
+        .Font.Size = 10
+    End With
+    AddLabelIn displayPage, "lblPreviewHelp", _
+        "Настройки применяются при последующем формировании документов", 14, 234, 412, 16
+    displayPage.Controls("lblPreviewHelp").ForeColor = RGB(84, 95, 109)
+    AddButton comp, "btnSave", "ОК", 262, 299, 94, 25
+    AddButton comp, "btnCancel", "Отмена", 368, 299, 94, 25
+    comp.Designer.Controls("btnSave").Default = True
+    comp.Designer.Controls("btnCancel").Cancel = True
+End Sub
+
+Private Sub AddSettingsSegment(ByVal host As Object, ByVal segmentName As String, ByVal segmentCaption As String, _
+                               ByVal leftEdge As Single, ByVal topEdge As Single, ByVal segmentWidth As Single)
+    Dim segment As Object
+    Set segment = host.Controls.Add("Forms.ToggleButton.1", segmentName, True)
+    segment.Caption = segmentCaption
+    segment.Left = leftEdge: segment.Top = topEdge
+    segment.Width = segmentWidth: segment.Height = 21
+End Sub
+
+Public Sub Собрать_frmExportResult()
+    Dim comp As Object, reportText As Object
+    Set comp = GetForm("frmExportResult")
+    ClearControls comp
+    comp.Properties("Caption").value = "Результат выпуска документа"
+    comp.Properties("Width").value = 620
+    comp.Properties("Height").value = 420
+    AddTextIn comp.Designer, "txtReport", 12, 12, 590, 342
+    Set reportText = comp.Designer.Controls("txtReport")
+    reportText.MultiLine = True
+    reportText.ScrollBars = 2
+    reportText.Locked = True
+    AddButton comp, "btnCopy", "Копировать", 390, 365, 100, 25
+    AddButton comp, "btnClose", "Закрыть", 500, 365, 100, 25
+    AddButton comp, "btnProceed", "Да", 440, 365, 75, 25
+    comp.Designer.Controls("btnProceed").Visible = False
+    comp.Designer.Controls("btnClose").Cancel = True
+End Sub
+
+Public Sub Собрать_frmNonstandard()
+    Dim comp As Object, cbo As Object
+    Set comp = GetForm("frmNonstandard")
+    ClearControls comp
+    comp.Properties("Caption").value = "Нестандартный элемент"
+    comp.Properties("Width").value = 510
+    comp.Properties("Height").value = 285
+    AddLabel comp, "lblName", "Наименование", 12, 12, 460, 16
+    AddTextIn comp.Designer, "txtName", 12, 30, 470, 68
+    comp.Designer.Controls("txtName").MultiLine = True
+    comp.Designer.Controls("txtName").EnterKeyBehavior = True
+    AddLabel comp, "lblUnit", "Единица измерения", 12, 108, 175, 16
+    AddTextIn comp.Designer, "txtUnit", 12, 126, 160, 20
+    AddLabel comp, "lblMass", "Масса единицы, кг", 200, 108, 175, 16
+    AddTextIn comp.Designer, "txtMass", 200, 126, 160, 20
+    AddLabel comp, "lblKind", "Тип элемента", 12, 154, 460, 16
+    AddCombo comp, "cboKind", 12, 174, 470, 22
+    Set cbo = comp.Designer.Controls("cboKind")
+    cbo.ColumnCount = 2
+    cbo.ColumnWidths = "470 pt;0 pt"
+    AddButton comp, "btnSave", "Сохранить", 270, 218, 100, 25
+    AddButton comp, "btnCancel", "Отмена", 382, 218, 100, 25
+    comp.Designer.Controls("btnCancel").Cancel = True
+End Sub
+
+Public Sub Собрать_frmElbow()
+Dim comp As Object
+Set comp = GetForm("frmElbow")
+ClearControls comp
+comp.Properties("Caption").value = "Отвод"
+comp.Properties("Width").value = 520
+comp.Properties("Height").value = 190
+AddLabel comp, "lblPrefix", "Отвод", 10, 42, 48, 16
+AddCombo comp, "cboAngle", 62, 38, 54, 20
+AddLabel comp, "lblDeg", "°", 118, 42, 10, 16
+AddLabel comp, "lblDash0", "-", 130, 42, 8, 16
+AddCombo comp, "cboD", 140, 38, 54, 20
+AddLabel comp, "lblX", "х", 196, 42, 10, 16
+AddCombo comp, "cboS", 208, 38, 54, 20
+AddLabel comp, "lblDash1", "-", 264, 42, 8, 16
+AddCombo comp, "cboSteel", 274, 38, 72, 20
+AddLabel comp, "lblND", "", 352, 42, 150, 16
+AddCheck comp, "chkPodk", "Подконтрольная деталь (П)", 10, 66, 210, 18
+AddLabel comp, "lblPreview", "", 10, 92, 482, 36, 1
+AddButton comp, "btnOK", "ОК", 322, 140, 85, 24
+AddButton comp, "btnCancel", "Отмена", 417, 140, 85, 24
+End Sub
+
+Public Sub Собрать_frmExportPick()
+Dim comp As Object, lb As Object, b As Object
+Set comp = GetForm("frmExportPick")
+ClearControls comp
+comp.Properties("Caption").value = "Экспорт компонентов VBA"
+comp.Properties("Width").value = 380
+comp.Properties("Height").value = 320
+Set lb = comp.Designer.Controls.Add("Forms.ListBox.1", "lbPick", True)
+lb.Left = 8: lb.Top = 8: lb.Width = 356: lb.Height = 230
+lb.MultiSelect = 1
+lb.ColumnCount = 3
+lb.ColumnWidths = "170;70;60"
+Set b = comp.Designer.Controls.Add("Forms.CommandButton.1", "btnAll", True)
+b.Left = 8: b.Top = 246: b.Width = 70: b.Height = 22: b.Caption = "Все"
+Set b = comp.Designer.Controls.Add("Forms.CommandButton.1", "btnNone", True)
+b.Left = 84: b.Top = 246: b.Width = 70: b.Height = 22: b.Caption = "Снять"
+Set b = comp.Designer.Controls.Add("Forms.CommandButton.1", "btnOK", True)
+b.Left = 200: b.Top = 246: b.Width = 80: b.Height = 22: b.Caption = "Экспорт"
+Set b = comp.Designer.Controls.Add("Forms.CommandButton.1", "btnCancel", True)
+b.Left = 286: b.Top = 246: b.Width = 80: b.Height = 22: b.Caption = "Отмена"
+End Sub
+
+
+Public Sub Собрать_frmBoss()
+    Dim bossForm As Object
+    Set bossForm = GetForm("frmBoss")
+    ClearControls bossForm
+    bossForm.Properties("Caption").value = "Бобышка по ОСТ 26.260.460-99"
+    bossForm.Properties("Width").value = 548
+    bossForm.Properties("Height").value = 181
+    AddLabel bossForm, "lblExec", "Исполнение", 84, 12, 72, 15
+    AddLabel bossForm, "lblThread", "Резьба", 170, 12, 84, 15
+    AddLabel bossForm, "lblLength", "Длина", 268, 12, 60, 15
+    AddLabel bossForm, "lblSteel", "Сталь", 342, 12, 72, 15
+    AddLabel bossForm, "lblPrefix", "Бобышка 1-", 12, 34, 72, 15
+    AddCombo bossForm, "cboExec", 84, 30, 72, 20
+    AddLabel bossForm, "lblDash1", "-", 160, 34, 10, 15
+    AddCombo bossForm, "cboThread", 170, 30, 84, 20
+    AddLabel bossForm, "lblDash2", "-", 258, 34, 10, 15
+    AddCombo bossForm, "cboLength", 268, 30, 60, 20
+    AddLabel bossForm, "lblDash3", "-", 332, 34, 10, 15
+    AddCombo bossForm, "cboSteel", 342, 30, 72, 20
+    AddLabel bossForm, "lblSuffix", "ОСТ 26.260.460-99", 422, 34, 110, 15
+    AddLabel bossForm, "lblPreview", "", 12, 64, 520, 20
+    AddButton bossForm, "btnSave", "Сохранить", 330, 112, 94, 25
+    AddButton bossForm, "btnCancel", "Отмена", 436, 112, 94, 25
+    bossForm.Designer.Controls("btnCancel").Cancel = True
+End Sub
+
+

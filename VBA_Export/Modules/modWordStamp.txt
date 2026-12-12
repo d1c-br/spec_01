@@ -1,0 +1,193 @@
+==============================================================================
+COMPONENT: modWordStamp   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Именованные диапазоны, реквизиты штампов и обновление полей Word.
+
+Private mFldDoc As Long, mFldHF As Long, mFldShp As Long
+
+' ==================== ПАРЫ: ДИАПАЗОН -> МЕТКА ====================
+
+Public Sub BuildStampPairs(ByRef namesArr() As String, ByRef tagsArr() As String, ByRef cnt As Long)
+    ReDim namesArr(1 To 1)
+    ReDim tagsArr(1 To 1)
+    cnt = 0
+
+    AddPair namesArr, tagsArr, cnt, "Штамп_Шифр", "[ШИФР]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_договор", "[Договор]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_объект", "[Объект]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_содержание", "[Содержание]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_стадия", "[Ст]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_организация", "[Организация]"
+
+    AddPair namesArr, tagsArr, cnt, "Штамп_разраб", "[Разработал]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_пров", "[Проверил]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_глав_спец", "[Глав.спец.]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_нач_отд", "[Нач.отд.]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_н_контр", "[Н.контр.]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_гип", "[ГИП]"
+
+    AddPair namesArr, tagsArr, cnt, "Штамп_разраб_ф", "[Разработал_]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_пров_ф", "[Проверил_]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_глав_спец_ф", "[Глав.спец._]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_нач_отд_ф", "[Нач.отд._]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_н_контр_ф", "[Н.контр._]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_гип_ф", "[ГИП_]"
+
+    AddPair namesArr, tagsArr, cnt, "Штамп_д1", "[д1]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_д2", "[д2]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_д3", "[д3]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_д4", "[д4]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_д5", "[д5]"
+    AddPair namesArr, tagsArr, cnt, "Штамп_д6", "[д6]"
+End Sub
+
+' ==================== ШТАМП: ПЕРЕМЕННЫЕ + ПОЛЯ ====================
+
+Public Sub ApplyStampTagsToWord(ByVal wdDoc As Object, ByRef namesArr() As String, _
+                                 ByRef tagsArr() As String, ByVal cnt As Long, _
+                                 Optional ByVal sheetNamePrefix As String = "")
+    Dim i As Long, v As String, nSet As Long, nMiss As Long
+    Dim miss As String, rangeName As String
+
+    For i = 1 To cnt
+        If Len(namesArr(i)) > 0 Then
+            rangeName = namesArr(i)
+            If Len(sheetNamePrefix) > 0 Then rangeName = sheetNamePrefix & Mid$(rangeName, Len("Штамп_") + 1)
+            If TryReadRangeText(rangeName, v) Then
+                SetDocVar wdDoc, namesArr(i), v
+                nSet = nSet + 1
+            Else
+                SetDocVar wdDoc, namesArr(i), ""
+                nMiss = nMiss + 1
+                miss = miss & namesArr(i) & " "
+            End If
+        End If
+    Next i
+
+    UpdateFieldsEverywhere wdDoc
+
+    Tick "штамп: переменных " & nSet & "; полей тело/колонтитулы/фигуры " & _
+         mFldDoc & "/" & mFldHF & "/" & mFldShp
+    If nMiss > 0 Then Tick "штамп: НЕТ диапазонов (" & nMiss & "): " & miss
+End Sub
+
+Private Sub SetDocVar(ByVal wdDoc As Object, ByVal nm As String, ByVal val As String)
+    val = Replace(val, vbLf, Chr(11))
+    If Len(val) = 0 Then val = ChrW(160)
+    On Error Resume Next
+    wdDoc.Variables.Add nm, val
+    If Err.Number <> 0 Then
+        Err.Clear
+        wdDoc.Variables(nm).value = val
+    End If
+    Err.Clear
+End Sub
+
+Public Sub UpdateFieldsEverywhere(ByVal wdDoc As Object)
+    Dim sec As Object, shp As Object
+    mFldDoc = 0: mFldHF = 0: mFldShp = 0
+    On Error Resume Next
+    mFldDoc = wdDoc.Fields.count
+    wdDoc.Fields.Update
+    For Each sec In wdDoc.Sections
+        UpdHF sec.headers(2)
+        UpdHF sec.headers(1)
+        UpdHF sec.headers(3)
+        UpdHF sec.Footers(2)
+        UpdHF sec.Footers(1)
+        UpdHF sec.Footers(3)
+    Next sec
+    For Each shp In wdDoc.Shapes
+        UpdShape shp
+    Next shp
+End Sub
+
+Private Sub UpdHF(ByVal hf As Object)
+    Dim shp As Object
+    If hf Is Nothing Then Exit Sub
+    On Error Resume Next
+    If Not hf.Exists Then Exit Sub
+    mFldHF = mFldHF + hf.Range.Fields.count
+    hf.Range.Fields.Update
+    For Each shp In hf.Shapes
+        UpdShape shp
+    Next shp
+End Sub
+
+Private Sub UpdShape(ByVal shp As Object)
+    Dim subShp As Object, tr As Object
+    If shp Is Nothing Then Exit Sub
+    On Error Resume Next
+    If shp.Type = 6 Then
+        For Each subShp In shp.GroupItems
+            UpdShape subShp
+        Next subShp
+    Else
+        If shp.HasTextFrame Then
+            If shp.TextFrame.HasText Then
+                Set tr = shp.TextFrame.TextRange
+                mFldShp = mFldShp + tr.Fields.count
+                tr.Fields.Update
+            End If
+        End If
+    End If
+End Sub
+
+' ==================== ИМЕНОВАННЫЕ ДИАПАЗОНЫ ====================
+
+Private Sub AddPair(ByRef namesArr() As String, ByRef tagsArr() As String, _
+                    ByRef cnt As Long, ByVal nmRange As String, ByVal tagWord As String)
+    cnt = cnt + 1
+    If cnt > UBound(namesArr) Then
+        ReDim Preserve namesArr(1 To cnt + 16)
+        ReDim Preserve tagsArr(1 To cnt + 16)
+    End If
+    namesArr(cnt) = Trim$(nmRange)
+    tagsArr(cnt) = Trim$(tagWord)
+End Sub
+
+Public Function TryReadRangeText(ByVal nmRange As String, ByRef outText As String) As Boolean
+    Dim nm As name
+    Dim rng As Range
+
+    outText = ""
+    On Error Resume Next
+    Set nm = ThisWorkbook.names(nmRange)
+    If Not nm Is Nothing Then Set rng = nm.RefersToRange
+    If rng Is Nothing Then Set rng = ThisWorkbook.Range(nmRange)
+    If rng Is Nothing Then Exit Function
+    outText = Trim$(CStr(rng.Cells(1, 1).Text))
+    If Err.Number <> 0 Then
+        Err.Clear
+        Exit Function
+    End If
+    On Error GoTo 0
+    TryReadRangeText = True
+End Function
+
+Public Function TryGetNamedRangeText(ByRef namesArr() As String, ByRef tagsArr() As String, _
+                                      ByVal cnt As Long, ByVal targetTag As String) As String
+    Dim i As Long, txt As String
+    For i = 1 To cnt
+        If UCase$(tagsArr(i)) = UCase$(targetTag) Then
+            If TryReadRangeText(namesArr(i), txt) Then TryGetNamedRangeText = txt
+            Exit Function
+        End If
+    Next i
+End Function
+
+' ==================== ВЕДОМОСТЬ ТРУБОПРОВОДОВ ====================
+
+Public Sub ВыбратьВыходнойДокумент()
+    Select Case Trim$(InputBox("1 — спецификация (СО)" & vbCrLf & _
+                              "2 — ведомость трубопроводов (ВТ)", "Выходной документ"))
+        Case "1": ExportSpecToWord
+        Case "2": ExportVtToWord
+        Case vbNullString
+        Case Else: MsgBox "Введите 1 для СО или 2 для ВТ.", vbExclamation
+    End Select
+End Sub
+
+

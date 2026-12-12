@@ -1,0 +1,218 @@
+==============================================================================
+COMPONENT: modEngineFlanges   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Фланцы, фланцевые и межфланцевые заглушки.
+
+' ==================== ФЛАНЦЫ ====================
+
+Public Function FlangeValues(ByVal field As Long, ByVal dn As Variant, _
+ByVal pn As Variant, ByVal typ As Variant) As Collection
+    Dim r As Long, c As New Collection, v As Variant, ok As Boolean
+    UseBase "FLANGE"
+    For r = 1 To BRows()
+    ok = True
+    If Not IsEmpty(dn) Then ok = (Abs(BNum(r, 1, "tFlanges") - CDbl(dn)) < 0.001)
+    If ok And Not IsEmpty(pn) Then ok = (Abs(BNum(r, 2, "tFlanges") - CDbl(pn)) < 0.001)
+    If ok And Not IsEmpty(typ) Then ok = (Abs(BNum(r, 3, "tFlanges") - CDbl(typ)) < 0.001)
+    If ok Then
+    v = BVal(r, field)
+    On Error Resume Next
+    c.Add v, CStr(v)
+    On Error GoTo 0
+    End If
+    Next r
+    Set FlangeValues = c
+End Function
+
+Public Function FlangeRow(ByVal dn As Double, ByVal pn As Double, ByVal typ As String) As Long
+    Dim r As Long
+    UseBase "FLANGE"
+    For r = 1 To BRows()
+    If Abs(BNum(r, 1, "tFlanges") - dn) < 0.001 _
+And Abs(BNum(r, 2, "tFlanges") - pn) < 0.001 _
+And Abs(BNum(r, 3, "tFlanges") - CDbl(typ)) < 0.001 Then
+    FlangeRow = r: Exit Function
+    End If
+    Next r
+    FlangeRow = 0
+End Function
+
+Public Function FlangeDes(ByVal dn As Variant, ByVal pn As Variant, ByVal typ As Variant, _
+                          ByVal upl As Variant, ByVal st As String, ByVal grk As String) As String
+    Dim tk As Object
+    Set tk = CreateObject("Scripting.Dictionary")
+    tk("DN") = NumTxt(dn)
+    tk("PN") = NumTxt(pn)
+    tk("Тип") = CStr(typ)
+    tk("Ряд") = "1"
+    tk("Упл") = CStr(upl)
+    tk("ST") = st
+    tk("ГрК") = grk
+    FlangeDes = BuildFromDict("FLANGE", tk)
+End Function
+
+Public Sub WriteFlange(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Double, _
+                       ByVal typ As String, ByVal upl As String, _
+                       ByVal st As String, ByVal grk As String)
+    Dim ws As Worksheet, r As Long, k As Long, h As Long
+    Dim ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    k = FlangeRow(dn, pn, typ)
+    If k = 0 Then Err.Raise vbObjectError + 32, , "Нет такого фланца в базе tFlanges."
+    UseBase "FLANGE"
+    Application.EnableEvents = False
+    ClearPosParams r
+    ws.Cells(r, col("Наименование")).value = FlangeDes(dn, pn, typ, upl, st, grk)
+    ws.Cells(r, col("Ед.изм.")).value = TypeField("FLANGE", 6)
+    ws.Cells(r, col("Тип")).value = "FLANGE"
+    ws.Cells(r, col("DN")).value = dn
+    ws.Cells(r, col("PN")).value = pn
+    ws.Cells(r, col("ТипФ")).value = typ
+    ws.Cells(r, col("Ряд")).value = 1
+    ws.Cells(r, col("УплПов")).value = upl
+    ws.Cells(r, col("Сталь")).value = st
+    ws.Cells(r, col("ГрК")).value = grk
+    ws.Cells(r, col("КлючБазы")).value = "FLANGE|" & NumKey(dn) & "|" & NumKey(pn) & "|" & typ & "|1"
+    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & upl & "|" & st & "|" & grk
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("FLANGE", 10)
+    ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 6)
+    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.Cells(r, col("DNсорт")).value = dn
+    ws.Cells(r, col("Статус")).value = "ОК"
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then
+        ws.Cells(r, col("№ввода")).value = NextInputNo()
+    End If
+    
+    ПеренумероватьБлок h, r
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+End Sub
+
+Public Function BlindFlDes(ByVal dn As Variant, ByVal pn As Variant, ByVal upl As Variant, _
+                           ByVal ryad As Variant, ByVal st As String, ByVal grk As String) As String
+    Dim tk As Object
+    Set tk = CreateObject("Scripting.Dictionary")
+    tk("DN") = NumTxt(dn)
+    tk("PN") = NumTxt(pn)
+    tk("Упл") = CStr(upl)
+    tk("Ряд") = CStr(ryad)
+    tk("ST") = st
+    tk("ГрК") = grk
+    BlindFlDes = BuildFromDict("BLIND_FL", tk)
+End Function
+
+Public Sub WriteBlindFl(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Double, _
+                        ByVal upl As String, ByVal st As String, ByVal grk As String)
+    Dim ws As Worksheet, r As Long, k As Long, h As Long
+    Dim ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    k = BlindFlRow(dn, pn, upl)
+    If k = 0 Then Err.Raise vbObjectError + 36, , "В базе нет фланцевой заглушки DN " & dn & ", PN " & pn & ", поверхность " & upl & "."
+    UseBase "BLIND_FL"
+    Application.EnableEvents = False
+    ClearPosParams r
+    ws.Cells(r, col("Наименование")).value = BlindFlDes(dn, pn, upl, 1, st, grk)
+    ws.Cells(r, col("Ед.изм.")).value = TypeField("BLIND_FL", 6)
+    ws.Cells(r, col("Тип")).value = "BLIND_FL"
+    ws.Cells(r, col("DN")).value = dn
+    ws.Cells(r, col("PN")).value = pn
+    ws.Cells(r, col("УплПов")).value = upl
+    ws.Cells(r, col("Ряд")).value = 1
+    ws.Cells(r, col("Сталь")).value = st
+    ws.Cells(r, col("ГрК")).value = grk
+    ws.Cells(r, col("КлючБазы")).value = "BLIND|" & NumKey(dn) & "|" & NumKey(pn) & "|1"
+    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & upl & "|" & st & "|" & grk
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("BLIND_FL", 10)
+    ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 5)
+    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.Cells(r, col("DNсорт")).value = dn
+    ws.Cells(r, col("Статус")).value = "ОК"
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then ws.Cells(r, col("№ввода")).value = NextInputNo()
+    
+    ПеренумероватьБлок h, r
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+End Sub
+
+' ==================== ЗАГЛУШКИ МЕЖФЛАНЦЕВЫЕ (ГОСТ Р 71797) ====================
+
+Public Function BlindIntExecBase(ByVal isTurn As Boolean) As String
+    If isTurn Then BlindIntExecBase = "Поворотная заглушка" Else BlindIntExecBase = "Заглушка с хвостовиком"
+End Function
+
+Public Function BlindIntRow(ByVal typ As Long, ByVal dn As Double, _
+                            ByVal pn As Double, ByVal isTurn As Boolean) As Long
+    Dim r As Long, key As String
+    key = "BLIND_INT|" & typ & "|" & BlindIntExecBase(isTurn) & "|" & NumKey(dn) & "|" & NumKey(pn)
+    UseBase "BLIND_INT"
+    For r = 1 To BRows()
+        If CStr(BVal(r, 6)) = key Then BlindIntRow = r: Exit Function
+    Next r
+    BlindIntRow = 0
+End Function
+
+Public Function BlindIntDes(ByVal typ As Long, ByVal dn As Variant, ByVal pn As Variant, _
+                            ByVal st As String, ByVal isTurn As Boolean) As String
+    Dim tk As Object
+    Set tk = CreateObject("Scripting.Dictionary")
+    tk("EXEC") = IIf(isTurn, "поворотная", "с хвостовиком")
+    tk("TYP") = CStr(typ)
+    tk("DN") = NumTxt(dn)
+    tk("PN") = NumTxt(pn)
+    tk("ST") = st
+    BlindIntDes = BuildFromDict("BLIND_INT", tk)
+End Function
+
+Public Sub WriteBlindInt(ByVal tgt As Range, ByVal typ As Long, ByVal dn As Double, _
+                         ByVal pn As Double, ByVal st As String, ByVal isTurn As Boolean)
+    Dim ws As Worksheet, r As Long, k As Long, h As Long
+    Dim ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo fin
+    Set ws = ShSv()
+    r = tgt.row
+    h = HdrOf(r)
+    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    k = BlindIntRow(typ, dn, pn, isTurn)
+    If k = 0 Then Err.Raise vbObjectError + 37, , "Нет такой заглушки в базе tBlinds_Int."
+    UseBase "BLIND_INT"
+    Application.EnableEvents = False
+    ClearPosParams r
+    ws.Cells(r, col("Наименование")).value = BlindIntDes(typ, dn, pn, st, isTurn)
+    ws.Cells(r, col("Ед.изм.")).value = TypeField("BLIND_INT", 6)
+    ws.Cells(r, col("Тип")).value = "BLIND_INT"
+    ws.Cells(r, col("ТипФ")).value = typ
+    ws.Cells(r, col("Исполн")).value = BlindIntExecBase(isTurn)
+    ws.Cells(r, col("DN")).value = dn
+    ws.Cells(r, col("PN")).value = pn
+    ws.Cells(r, col("Сталь")).value = st
+    ws.Cells(r, col("КлючБазы")).value = "BLIND_INT|" & typ & "|" & BlindIntExecBase(isTurn) & "|" & NumKey(dn) & "|" & NumKey(pn)
+    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & st
+    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("BLIND_INT", 10)
+    ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 5)
+    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.Cells(r, col("DNсорт")).value = dn
+    ws.Cells(r, col("Статус")).value = "ОК"
+    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then ws.Cells(r, col("№ввода")).value = NextInputNo()
+    
+    ПеренумероватьБлок h, r
+fin:
+    Application.EnableEvents = ev
+    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+End Sub
+
+

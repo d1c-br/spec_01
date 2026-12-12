@@ -1,0 +1,293 @@
+==============================================================================
+COMPONENT: modLayoutHighlight   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Подсветка дублей и полноты данных позиций.
+
+' ==================== ПОДСВЕТКА: ДУБЛИ + ВНЕ БАЗЫ ====================
+
+Private Function DupColor() As Long
+    DupColor = RGB(255, 199, 206)
+End Function
+
+Private Function OutPendingColor() As Long
+    OutPendingColor = RGB(255, 192, 0)
+End Function
+
+Private Function OutSentColor() As Long
+    OutSentColor = RGB(226, 239, 218)
+End Function
+
+Private Function NormDupText(ByVal s As String) As String
+    Dim t As String
+    t = Replace(s, vbLf, " ")
+    t = Replace(t, vbCr, " ")
+    t = Replace(t, Chr$(160), " ")
+    t = LCase$(Trim$(t))
+    Do While InStr(t, "  ") > 0
+    t = Replace(t, "  ", " ")
+    Loop
+    NormDupText = t
+End Function
+
+Private Function IsOurFill(ByVal rg As Range) As Boolean
+    Dim c As Long
+    If rg.Interior.Pattern = xlNone Then Exit Function
+    c = rg.Interior.Color
+    If c = DupColor() Then IsOurFill = True
+    If c = OutPendingColor() Then IsOurFill = True
+    If c = OutSentColor() Then IsOurFill = True
+End Function
+
+Private Function ColArray(ByVal ws As Worksheet, ByVal c As Long, _
+ByVal r1 As Long, ByVal r2 As Long) As Variant
+    Dim a As Variant
+    Dim one() As Variant
+    If r2 > r1 Then
+    a = ws.Range(ws.Cells(r1, c), ws.Cells(r2, c)).value
+    Else
+    ReDim one(1 To 1, 1 To 1)
+    one(1, 1) = ws.Cells(r1, c).value
+    a = one
+    End If
+    ColArray = a
+End Function
+
+Public Function СостояниеВнеБазы(ByVal r As Long) As String
+    Dim ws As Worksheet
+    Dim nm As String
+    Dim typ As String
+    Dim stt As String
+    Dim un As String
+    Set ws = ShSv()
+    nm = Trim$(CStr(ws.Cells(r, col("Наименование")).value))
+    If Len(nm) = 0 Then Exit Function
+    typ = Trim$(CStr(ws.Cells(r, col("Тип")).value))
+    stt = UCase$(Trim$(CStr(ws.Cells(r, col("Статус")).value)))
+    If Not modSort.IsOutsideBase(typ, stt) Then Exit Function
+    If stt = "НЕСТАНДАРТ ОТПРАВЛЕН" Then
+    СостояниеВнеБазы = "SENT"
+    Else
+    СостояниеВнеБазы = "NEW"
+    End If
+End Function
+
+Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
+                                  Optional ByVal silent As Boolean = True)
+    Dim ws As Worksheet
+    Dim e As Long, n As Long, i As Long, r As Long
+    Dim aName As Variant, aQuiz As Variant, aUnit As Variant
+    Dim aMass As Variant, aNote As Variant
+    Dim aType As Variant, aStat As Variant
+    Dim aHeight As Variant
+    Dim kArr() As String, outb() As Boolean, sent() As Boolean, quizMissing() As Boolean
+    Dim cnt As Object
+    Dim k As String, nm As String, qz As String, hVal As String
+    Dim typ As String, stt As String, mk As String
+    Dim v As Variant
+    Dim nGrp As Long, nRows As Long, nOut As Long, anyOut As Boolean
+    Dim wantRow As Long, wantA As Long
+    Dim cB As Long, cQ As Long, cU As Long, cm As Long, cN As Long
+    Dim cT As Long, cS As Long, cH As Long
+    Dim msg As String
+
+    If h = 0 Then Exit Sub
+    Set ws = ShSv()
+    If CStr(ws.Cells(h, MARKCOL).value) <> "HDR" Then Exit Sub
+
+    e = BlockEnd(h)
+    For i = h + 1 To e
+        mk = CStr(ws.Cells(i, MARKCOL).value)
+        If mk = "SEC" Or mk = "GAP" Or mk = "HDR" Then
+            e = i - 1
+            Exit For
+        End If
+    Next i
+    n = e - h
+    If n < 1 Then Exit Sub
+
+    cB = col("Наименование")
+    cQ = ColSafe("Опросной лист")
+    If cQ = 0 Then cQ = ColSafe("Опросный лист")
+    cU = col("Ед.изм.")
+    cm = col("Масса 1 ед")
+    cN = col("Примечание")
+    cT = col("Тип")
+    cS = col("Статус")
+    cH = ColSafe("Высота монтажа")
+
+    aName = ColArray(ws, cB, h + 1, e)
+    aUnit = ColArray(ws, cU, h + 1, e)
+    aMass = ColArray(ws, cm, h + 1, e)
+    aNote = ColArray(ws, cN, h + 1, e)
+    aType = ColArray(ws, cT, h + 1, e)
+    aStat = ColArray(ws, cS, h + 1, e)
+    If cQ > 0 Then aQuiz = ColArray(ws, cQ, h + 1, e)
+    If cH > 0 Then aHeight = ColArray(ws, cH, h + 1, e)
+
+    ReDim kArr(1 To n)
+    ReDim outb(1 To n)
+    ReDim sent(1 To n)
+    ReDim quizMissing(1 To n)
+    Set cnt = CreateObject("Scripting.Dictionary")
+    cnt.CompareMode = vbBinaryCompare
+
+    For i = 1 To n
+        nm = CStr(aName(i, 1))
+        If Len(nm) > 0 Then
+            If cQ > 0 Then qz = CStr(aQuiz(i, 1)) Else qz = ""
+            If cH > 0 Then hVal = UCase$(Trim$(CStr(aHeight(i, 1)))) Else hVal = ""
+            ' Ключ подсветки включает отметку монтажа: одинаковые позиции
+            ' на разной высоте дублями в Сводной не считаются.
+            ' На экспорт это не влияет: там свой ключ без отметки.
+            k = DupKeyExport(ValveTypography(CanonicalPositionCaption(ws, h + i, nm), CStr(aType(i, 1))), qz, CStr(aUnit(i, 1)), _
+                             CStr(aMass(i, 1)), CStr(aNote(i, 1))) & _
+                Chr$(2) & hVal
+            quizMissing(i) = ValveDrivePowered(ValvePositionDrive(ws, h + i)) And Len(Trim$(qz)) = 0
+            kArr(i) = k
+            If cnt.Exists(k) Then
+                cnt(k) = cnt(k) + 1
+            Else
+                cnt.Add k, 1
+            End If
+
+            typ = Trim$(CStr(aType(i, 1)))
+            stt = UCase$(Trim$(CStr(aStat(i, 1))))
+            If modSort.IsOutsideBase(typ, stt) Or PaintDataMissing(h + i, typ) Then
+                outb(i) = True
+                anyOut = True
+            End If
+        End If
+    Next i
+
+    If anyOut Then
+        For i = 1 To n
+            If outb(i) Then
+                nm = Trim$(CStr(aName(i, 1)))
+                sent(i) = (CStr(aStat(i, 1)) = "НЕСТАНДАРТ ОТПРАВЛЕН")
+                nOut = nOut + 1
+            End If
+        Next i
+    End If
+
+    For i = 1 To n
+        r = h + i
+        wantRow = 0
+        If Len(kArr(i)) > 0 Then
+            If cnt(kArr(i)) > 1 Then
+                wantRow = DupColor()
+                nRows = nRows + 1
+            End If
+        End If
+
+        If wantRow > 0 Then
+            If ws.Cells(r, 2).Interior.Color <> wantRow Then
+                ws.Range(ws.Cells(r, 2), ws.Cells(r, VIS_LAST)).Interior.Color = wantRow
+            End If
+        Else
+            If ws.Cells(r, 2).Interior.Pattern <> xlNone Then
+                ws.Range(ws.Cells(r, 2), ws.Cells(r, VIS_LAST)).Interior.Pattern = xlNone
+            End If
+        End If
+
+        If cQ > 0 Then
+            With ws.Cells(r, cQ).Interior
+                If quizMissing(i) Then
+                    .Color = RGB(221, 235, 247)
+                ElseIf .Color = RGB(221, 235, 247) Then
+                    If wantRow > 0 Then .Color = wantRow Else .Pattern = xlNone
+                End If
+            End With
+        End If
+
+        wantA = wantRow
+        If outb(i) Then
+            If sent(i) Then
+                wantA = OutSentColor()
+            Else
+                wantA = OutPendingColor()
+            End If
+        End If
+
+        If wantA > 0 Then
+            If ws.Cells(r, 1).Interior.Color <> wantA Then
+                ws.Cells(r, 1).Interior.Color = wantA
+            End If
+        Else
+            If ws.Cells(r, 1).Interior.Pattern <> xlNone Then
+                ws.Cells(r, 1).Interior.Pattern = xlNone
+            End If
+        End If
+    Next i
+
+    For Each v In cnt.keys
+        If cnt(v) > 1 Then nGrp = nGrp + 1
+    Next v
+
+    If Not silent Then
+        msg = "Блок HDR=" & h & ", строки " & (h + 1) & "-" & e & vbCrLf
+        msg = msg & "Правило: все поля кроме количества + отметка монтажа" & vbCrLf & vbCrLf
+        msg = msg & "Групп дублей: " & nGrp & vbCrLf
+        msg = msg & "Строк-дублей: " & nRows & vbCrLf
+        msg = msg & "Позиций вне базы: " & nOut
+        MsgBox msg, vbInformation
+    End If
+End Sub
+
+Private Function ColSafe(ByVal nm As String) As Long
+    On Error Resume Next
+    ColSafe = col(nm)
+    If Err.Number <> 0 Then
+        Err.Clear
+        ColSafe = 0
+    End If
+    On Error GoTo 0
+End Function
+
+' Ключ ровно как в экспорте: пять полей, количество не участвует
+
+Private Function DupKeyExport(ByVal nm As String, ByVal qz As String, _
+                              ByVal un As String, ByVal m1 As String, _
+                              ByVal nt As String) As String
+    DupKeyExport = nm & Chr$(1) & qz & Chr$(1) & un & Chr$(1) & m1 & Chr$(1) & nt
+End Function
+
+Public Sub СнятьПодсветкуДублей()
+    Dim ws As Worksheet
+    Dim r As Long
+    Dim last As Long
+    Dim n As Long
+    Dim scr As Boolean
+    scr = Application.ScreenUpdating
+    On Error GoTo fin
+    Set ws = ShSv()
+    last = LastUsedRow()
+    Application.ScreenUpdating = False
+    For r = 1 To last
+    If IsOurFill(ws.Cells(r, 1)) Or IsOurFill(ws.Cells(r, 2)) Then
+    ws.Range(ws.Cells(r, 1), ws.Cells(r, VIS_LAST)).Interior.Pattern = xlNone
+    n = n + 1
+    End If
+    Next r
+fin:
+    Application.ScreenUpdating = scr
+    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+End Sub
+
+Private Function PaintDataMissing(ByVal r As Long, ByVal typ As String) As Boolean
+    Dim t As String, v As Variant
+    t = UCase$(Trim$(typ))
+        If t = "ELBOW" Or t = "ELBOW_1DN" Then
+        v = ShSv().Cells(r, col("Угол")).value
+        If Not (IsNumeric(v) And Not IsEmpty(v)) Then PaintDataMissing = True: Exit Function
+    End If
+    ' Тройник не проверяем: длина магистрали берётся из базы (2*F), в листе не хранится.
+    ' Если тройника нет в базе, его и так подсветит статус "НЕТ В БАЗЕ" по массе.
+    If t = "TRANS" Or t = "CAP" Then
+        v = ShSv().Cells(r, col("Длина")).value
+        If Not (IsNumeric(v) And Not IsEmpty(v)) Then PaintDataMissing = True: Exit Function
+    End If
+End Function
+
+

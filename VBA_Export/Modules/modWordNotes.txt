@@ -1,0 +1,72 @@
+==============================================================================
+COMPONENT: modWordNotes   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Заполнение и контроль вместимости примечаний.
+
+Private Const REPORT_NOTES_WIDTH_MM As Double = 200
+Private Const REPORT_NOTES_HEIGHT_MM As Double = 55.1
+
+Public Function FillReportNotes(ByVal wdDoc As Object, ByVal notesTag As String, ByVal notesText As String) As Boolean
+    Dim matches As Object, noteRange As Object
+    Set matches = wdDoc.SelectContentControlsByTag(notesTag)
+    If matches.count <> 1 Then
+        Err.Raise vbObjectError + 131, "FillReportNotes", "В нижнем колонтитуле первого листа ожидается один тег " & notesTag & "."
+    End If
+    Set noteRange = matches(1).Range
+    If noteRange.StoryType <> 11 Then
+        Err.Raise vbObjectError + 132, "FillReportNotes", "Тег " & notesTag & " должен находиться в первом нижнем колонтитуле."
+    End If
+    notesText = Replace(Replace(Replace(notesText, vbCrLf, vbLf), vbCr, vbLf), vbLf, vbCr)
+    If Len(notesText) = 0 Then
+        noteRange.Text = " "
+    Else
+        noteRange.Text = notesText
+    End If
+    FormatReportNotes matches(1).Range
+    If Len(notesText) > 0 Then FillReportNotes = ReportNotesOverflow(wdDoc.Application, notesText)
+End Function
+
+Private Sub FormatReportNotes(ByVal noteRange As Object)
+    noteRange.Font.name = "Times New Roman"
+    noteRange.Font.Size = 11
+    With noteRange.ParagraphFormat
+        .Alignment = 0
+        .SpaceBefore = 0
+        .SpaceAfter = 0
+        .LineSpacingRule = 4
+        .LineSpacing = 13
+        .KeepTogether = False
+        .KeepWithNext = False
+        .WidowControl = False
+    End With
+End Sub
+
+Private Function ReportNotesOverflow(ByVal wdApp As Object, ByVal notesText As String) As Boolean
+    Dim measureDoc As Object, failureNumber As Long, failureText As String
+    On Error GoTo failed
+    ' Word измеряет переносы на странице шириной и высотой полезной области примечаний.
+    Set measureDoc = wdApp.Documents.Add(, , , False)
+    With measureDoc.PageSetup
+        .PageWidth = wdApp.CentimetersToPoints(REPORT_NOTES_WIDTH_MM / 10) + 20
+        .PageHeight = wdApp.CentimetersToPoints(REPORT_NOTES_HEIGHT_MM / 10) + 20
+        .LeftMargin = 10
+        .RightMargin = 10
+        .TopMargin = 10
+        .BottomMargin = 10
+    End With
+    measureDoc.Content.Text = notesText
+    FormatReportNotes measureDoc.Content
+    measureDoc.Repaginate
+    ReportNotesOverflow = (measureDoc.ComputeStatistics(2) > 1)
+done:
+    If Not measureDoc Is Nothing Then measureDoc.Close False
+    If failureNumber <> 0 Then Err.Raise failureNumber, "ReportNotesOverflow", failureText
+    Exit Function
+failed:
+    failureNumber = Err.Number: failureText = Err.Description
+    Resume done
+End Function
+
+

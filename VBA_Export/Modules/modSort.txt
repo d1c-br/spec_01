@@ -1,0 +1,347 @@
+==============================================================================
+COMPONENT: modSort   TYPE: Module
+==============================================================================
+Option Explicit
+
+Public Type ElementSortKey
+    Bucket As Long
+    ValvePriority As Long
+    TypePriority As Double
+    TypeSequence As Long
+    NonstandardLast As Long
+    NumberKey(1 To 8) As Double
+    TextKey(1 To 8) As String
+End Type
+
+Private mNonstandardAnchor(1 To 15) As ElementSortKey
+Private mType As Object
+Private mTypeSequence As Object
+Private mSteels As Object
+Private mGroups As Object
+Private Const UNKNOWN_RANK As Long = 2147483647
+
+Public Sub PrepareElementSort()
+    Dim n As Long, i As Long, code As String, priority As Variant
+    Set mType = CreateObject("Scripting.Dictionary")
+    Set mTypeSequence = CreateObject("Scripting.Dictionary")
+    n = SprRows("tTypes")
+    For i = 1 To n
+        code = UCase$(Trim$(CStr(SprVal("tTypes", i, 1))))
+        If Len(code) > 0 Then
+            priority = SprVal("tTypes", i, 10)
+            If Not IsNumeric(priority) Then Err.Raise vbObjectError + 145, , "В tTypes не задан ПорядокГруппы для " & code
+            mType(code) = CDbl(priority)
+            mTypeSequence(code) = i
+        End If
+    Next i
+    Set mSteels = CatalogOrder("tSteels")
+    Set mGroups = CatalogOrder("tGroups")
+    PrepareNonstandardAnchors
+End Sub
+
+Private Sub PrepareNonstandardAnchors()
+    Dim nsCode As Variant, nsGroup As Long, nsMode As Long, nsCandidate As ElementSortKey
+    Dim nsIndex As Long, nsFirstGroup As Long, nsLastGroup As Long
+    Erase mNonstandardAnchor
+    For Each nsCode In mType.keys
+        nsGroup = NonstandardGroup(CStr(nsCode))
+        nsCandidate.TypePriority = mType(nsCode)
+        nsCandidate.TypeSequence = mTypeSequence(nsCode)
+        nsCandidate.ValvePriority = 12
+        If IsValveType(CStr(nsCode)) Then
+            nsCandidate.ValvePriority = 0
+            For nsMode = 0 To 3
+                If ValveSortPriority(CStr(nsCode), nsMode) > nsCandidate.ValvePriority Then
+                    nsCandidate.ValvePriority = ValveSortPriority(CStr(nsCode), nsMode)
+                End If
+            Next nsMode
+        End If
+        If KeyComesBefore(mNonstandardAnchor(nsGroup), nsCandidate) Then mNonstandardAnchor(nsGroup) = nsCandidate
+    Next nsCode
+    ' Прочая арматура замыкает всю арматуру. Для групп без каталога используем
+    ' последнюю предшествующую группу, даже если на листе нет её элементов.
+    For nsGroup = 1 To UBound(mNonstandardAnchor)
+        nsFirstGroup = nsGroup
+        nsLastGroup = nsGroup - 1
+        If nsGroup = 3 Then nsFirstGroup = 1
+        If nsGroup = 14 Then nsFirstGroup = 13
+        If nsGroup = 15 Then nsFirstGroup = 1
+        If mNonstandardAnchor(nsGroup).TypeSequence = 0 Then nsFirstGroup = 1
+        For nsIndex = nsFirstGroup To nsLastGroup
+            nsCandidate = mNonstandardAnchor(nsIndex)
+            nsCandidate.NonstandardLast = 0
+            If KeyComesBefore(mNonstandardAnchor(nsGroup), nsCandidate) Then mNonstandardAnchor(nsGroup) = nsCandidate
+        Next nsIndex
+        mNonstandardAnchor(nsGroup).NonstandardLast = nsGroup
+    Next nsGroup
+End Sub
+
+Private Function CatalogOrder(ByVal tableName As String) As Object
+    Dim result As Object, i As Long, n As Long, labelText As String
+    Set result = CreateObject("Scripting.Dictionary")
+    n = SprRows(tableName)
+    For i = 1 To n
+        labelText = UCase$(Trim$(CStr(SprVal(tableName, i, 1))))
+        If Len(labelText) > 0 And Not result.Exists(labelText) Then result.Add labelText, i
+    Next i
+    Set CatalogOrder = result
+End Function
+
+Public Function IsOutsideBase(ByVal typeCode As String, ByVal statusText As String) As Boolean
+    IsOutsideBase = (Len(Trim$(typeCode)) = 0 Or UCase$(Trim$(statusText)) = "НЕТ В БАЗЕ")
+End Function
+
+Public Sub FillElementSortKey(ByVal ws As Worksheet, ByVal r As Long, ByRef result As ElementSortKey)
+    Dim data As Variant, code As String, steelCode As String, execCode As String
+    Dim d As Double, d2 As Double, wall As Double, wall2 As Double, nsKind As String
+    Dim dn As Double, pn As Double, checkedRank As Long
+
+    data = ws.Range(ws.Cells(r, 1), ws.Cells(r, SVC_FIRST + UBound(SvcNames()))).Value2
+    If Len(Trim$(SortFieldText(data, "Наименование"))) = 0 Then
+        result.Bucket = 2
+        Exit Sub
+    End If
+    code = UCase$(Trim$(SortFieldText(data, "Тип")))
+    nsKind = LocalNonstandardType(ws, r)
+    If Len(nsKind) > 0 Then
+        result = mNonstandardAnchor(NonstandardGroup(nsKind))
+        result.TextKey(1) = SortFieldText(data, "Наименование")
+        Exit Sub
+    End If
+    If IsOutsideBase(code, SortFieldText(data, "Статус")) Then
+        result.Bucket = 1
+        Exit Sub
+    End If
+    If Not mType.Exists(code) Then Err.Raise vbObjectError + 146, , "Строка " & r & ": в tTypes нет типа " & code
+    result.ValvePriority = 12
+    result.TypePriority = mType(code)
+    result.TypeSequence = mTypeSequence(code)
+    d = SortFieldNumber(data, "D")
+    d2 = SortFieldNumber(data, "D2")
+    wall = SortFieldNumber(data, "S")
+    wall2 = SortFieldNumber(data, "S2")
+    dn = SortFieldNumber(data, "DN")
+    pn = SortFieldNumber(data, "PN")
+    steelCode = UCase$(Trim$(SortFieldText(data, "Сталь")))
+    execCode = Trim$(SortFieldText(data, "Исполн"))
+    checkedRank = IIf(UCase$(Trim$(SortFieldText(data, "Подк"))) = "П", 0, 1)
+
+    With result
+        Select Case code
+            Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F"
+                .NumberKey(1) = -dn
+                .NumberKey(2) = -pn
+                .NumberKey(3) = SortFieldNumber(data, "№ввода")
+                .ValvePriority = ValveSortPriority(code, ValveDriveFromParams(code, SortFieldText(data, "ПарамАрм")))
+            Case "PIPE_SMLS", "PIPE_SMLS_CD", "PIPE_WELD"
+                .NumberKey(1) = -d
+                .NumberKey(2) = -wall
+                AddCatalogKey result, 3, mGroups, UCase$(Trim$(SortFieldText(data, "Группа"))), False
+                AddCatalogKey result, 4, mSteels, steelCode
+            Case "ELBOW", "ELBOW_1DN"
+                .NumberKey(1) = checkedRank
+                .NumberKey(2) = -d
+                .NumberKey(3) = -wall
+                AddCatalogKey result, 4, mSteels, steelCode
+                .NumberKey(5) = -SortFieldNumber(data, "Угол")
+            Case "TEE"
+                If d2 = 0 Then d2 = d
+                If d2 = d Then wall2 = wall
+                .NumberKey(1) = checkedRank
+                .NumberKey(2) = -d
+                .NumberKey(3) = -d2
+                .NumberKey(4) = -wall
+                .NumberKey(5) = -wall2
+                AddCatalogKey result, 6, mSteels, steelCode
+            Case "TRANS"
+                .NumberKey(1) = checkedRank
+                .NumberKey(2) = FixedOrder(UCase$(execCode), Array("К", "Э"))
+                .NumberKey(3) = -d
+                .NumberKey(4) = -d2
+                .NumberKey(5) = -wall
+                .NumberKey(6) = -wall2
+                .NumberKey(7) = -SortFieldNumber(data, "Длина")
+                AddCatalogKey result, 8, mSteels, steelCode
+            Case "CAP"
+                .NumberKey(1) = checkedRank
+                .NumberKey(2) = -d
+                .NumberKey(3) = -wall
+                AddCatalogKey result, 4, mSteels, steelCode
+            Case "SUP_KH", "SUP_KP", "SUP_HB", "SUP_VP", "SUP_TO"
+                .NumberKey(1) = -d
+                FillSupportOrder result, code, execCode, SortFieldText(data, "КлючБазы"), steelCode
+            Case "FLANGE", "BLIND_FL"
+                If code = "FLANGE" Then .NumberKey(1) = FixedOrder(CStr(SortFieldNumber(data, "ТипФ")), Array("11", "1"))
+                .NumberKey(2) = -dn
+                .NumberKey(3) = -pn
+                .NumberKey(4) = FixedOrder(SortFieldText(data, "Ряд"), Array("1", "2"))
+                .NumberKey(5) = FixedOrder(UCase$(SortFieldText(data, "УплПов")), Array("F", "E", "B"))
+                AddCatalogKey result, 6, mSteels, steelCode
+                .NumberKey(7) = FixedOrder(UCase$(SortFieldText(data, "ГрК")), Array("I", "II", "III", "IV", "V"))
+            Case "BOSS"
+                .NumberKey(1) = SortFieldNumber(data, "Исполн")
+                .TextKey(2) = SortFieldText(data, "ПарамАрм")
+                .NumberKey(3) = SortFieldNumber(data, "Длина")
+                AddCatalogKey result, 4, mSteels, steelCode
+            Case "BLIND_INT"
+                .NumberKey(1) = FixedOrder(SortFieldText(data, "ТипФ"), Array("2", "1"))
+                .NumberKey(2) = -dn
+                .NumberKey(3) = -pn
+                .NumberKey(4) = FixedOrder(execCode, Array(BlindIntExecBase(True), BlindIntExecBase(False)))
+                AddCatalogKey result, 5, mSteels, steelCode
+        End Select
+    End With
+End Sub
+
+Private Sub FillSupportOrder(ByRef result As ElementSortKey, ByVal code As String, _
+                             ByVal execCode As String, ByVal baseKeyText As String, ByVal steelCode As String)
+    Dim cutout As Boolean, hole As Boolean, welded As Boolean, plainExec As String, executionNo As String
+    plainExec = execCode
+    cutout = (Right$(plainExec, 1) = "в")
+    If cutout Then plainExec = Left$(plainExec, Len(plainExec) - 1)
+    hole = (Right$(plainExec, 1) = "О")
+    If hole Then plainExec = Left$(plainExec, Len(plainExec) - 1)
+    welded = (InStr(plainExec, "С") > 0)
+    plainExec = Replace(plainExec, "С", "")
+    With result
+        Select Case code
+            Case "SUP_KH", "SUP_KP"
+                .NumberKey(2) = IIf(welded, 1, 0)
+                executionNo = Mid$(plainExec, 2)
+                .NumberKey(3) = UNKNOWN_RANK
+                If IsNumeric(executionNo) Then .NumberKey(3) = CDbl(executionNo)
+                .NumberKey(4) = IIf(cutout, 0, 1)
+                If code = "SUP_KH" Then .NumberKey(5) = IIf(Right$(baseKeyText, 2) = "|У", 0, 1)
+            Case "SUP_HB"
+                .NumberKey(2) = FixedOrder(plainExec, Array("А", "Б", "В", "Г"))
+            Case "SUP_VP"
+                .NumberKey(2) = IIf(welded, 1, 0)
+                .NumberKey(3) = FixedOrder(plainExec, Array("А1", "А2", "Б1", "Б2"))
+            Case "SUP_TO"
+                .NumberKey(2) = FixedOrder(plainExec, Array("А1", "А2"))
+                .NumberKey(3) = IIf(hole, 0, 1)
+        End Select
+        .NumberKey(6) = FixedOrder(steelCode, Array("20", "09Г2С", "ВСТ3ПС"))
+        If .NumberKey(6) = UNKNOWN_RANK Then .TextKey(6) = steelCode
+    End With
+End Sub
+
+Private Function SortFieldText(ByRef data As Variant, ByVal fieldName As String) As String
+    Dim v As Variant
+    v = data(1, col(fieldName))
+    If Not IsError(v) Then SortFieldText = CStr(v)
+End Function
+
+Private Function SortFieldNumber(ByRef data As Variant, ByVal fieldName As String) As Double
+    Dim v As Variant
+    v = data(1, col(fieldName))
+    If IsNumeric(v) Then SortFieldNumber = CDbl(v)
+End Function
+
+Private Sub AddCatalogKey(ByRef result As ElementSortKey, ByVal k As Long, ByVal catalogRanks As Object, ByVal labelText As String, _
+                          Optional ByVal sortUnknown As Boolean = True)
+    If catalogRanks.Exists(labelText) Then
+        result.NumberKey(k) = catalogRanks(labelText)
+    Else
+        result.NumberKey(k) = UNKNOWN_RANK
+        If sortUnknown Then result.TextKey(k) = labelText
+    End If
+End Sub
+
+Private Function FixedOrder(ByVal labelText As String, ByVal sequence As Variant) As Long
+    Dim i As Long
+    For i = LBound(sequence) To UBound(sequence)
+        If Trim$(labelText) = sequence(i) Then
+            FixedOrder = i
+            Exit Function
+        End If
+    Next i
+    FixedOrder = UNKNOWN_RANK
+End Function
+
+Private Function ValveSortPriority(ByVal code As String, ByVal driveMode As Long) As Long
+    Select Case code
+        Case "VALVE": ValveSortPriority = Choose(driveMode + 1, 9, 7, 1, 2)
+        Case "VALVE_M": ValveSortPriority = Choose(driveMode + 1, 10, 10, 3, 4)
+        Case "GATE_VALVE_FL": ValveSortPriority = Choose(driveMode + 1, 11, 8, 5, 6)
+        Case "CHECK_VALVE_F": ValveSortPriority = 12
+    End Select
+End Function
+
+Private Function KeyComesBefore(ByRef a As ElementSortKey, ByRef b As ElementSortKey) As Boolean
+    Dim i As Long, comparison As Long
+    If a.Bucket <> b.Bucket Then
+        KeyComesBefore = (a.Bucket < b.Bucket)
+        Exit Function
+    End If
+    If a.Bucket > 0 Then Exit Function
+    If a.ValvePriority <> b.ValvePriority Then
+        KeyComesBefore = (a.ValvePriority < b.ValvePriority)
+        Exit Function
+    End If
+    If a.TypePriority <> b.TypePriority Then
+        KeyComesBefore = (a.TypePriority < b.TypePriority)
+        Exit Function
+    End If
+    If a.TypeSequence <> b.TypeSequence Then
+        KeyComesBefore = (a.TypeSequence < b.TypeSequence)
+        Exit Function
+    End If
+    If a.NonstandardLast <> b.NonstandardLast Then
+        KeyComesBefore = (a.NonstandardLast < b.NonstandardLast)
+        Exit Function
+    End If
+    For i = 1 To 8
+        If a.NumberKey(i) <> b.NumberKey(i) Then
+            KeyComesBefore = (a.NumberKey(i) < b.NumberKey(i))
+            Exit Function
+        End If
+        comparison = StrComp(a.TextKey(i), b.TextKey(i), vbTextCompare)
+        If comparison <> 0 Then
+            KeyComesBefore = (comparison < 0)
+            Exit Function
+        End If
+    Next i
+End Function
+
+Public Sub SortElementOrder(ByRef keys() As ElementSortKey, ByVal itemCount As Long, ByRef sortedIndex() As Long)
+    Dim workOrder() As Long, i As Long
+    If itemCount = 0 Then Exit Sub
+    ReDim sortedIndex(1 To itemCount)
+    ReDim workOrder(1 To itemCount)
+    For i = 1 To itemCount
+        sortedIndex(i) = i
+    Next i
+    MergeSortElements keys, sortedIndex, workOrder, 1, itemCount
+End Sub
+
+Private Sub MergeSortElements(ByRef keys() As ElementSortKey, ByRef sortedIndex() As Long, _
+                              ByRef workOrder() As Long, ByVal lo As Long, ByVal hi As Long)
+    Dim midIndex As Long, i As Long, j As Long, k As Long
+    If lo >= hi Then Exit Sub
+    midIndex = (lo + hi) \ 2
+    MergeSortElements keys, sortedIndex, workOrder, lo, midIndex
+    MergeSortElements keys, sortedIndex, workOrder, midIndex + 1, hi
+    i = lo
+    j = midIndex + 1
+    For k = lo To hi
+        If i > midIndex Then
+            workOrder(k) = sortedIndex(j)
+            j = j + 1
+        ElseIf j > hi Then
+            workOrder(k) = sortedIndex(i)
+            i = i + 1
+        ElseIf KeyComesBefore(keys(sortedIndex(j)), keys(sortedIndex(i))) Then
+            workOrder(k) = sortedIndex(j)
+            j = j + 1
+        Else
+            workOrder(k) = sortedIndex(i)
+            i = i + 1
+        End If
+    Next k
+    For k = lo To hi
+        sortedIndex(k) = workOrder(k)
+    Next k
+End Sub
+
+

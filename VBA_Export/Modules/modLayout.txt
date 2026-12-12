@@ -1,0 +1,181 @@
+==============================================================================
+COMPONENT: modLayout   TYPE: Module
+==============================================================================
+Option Explicit
+
+Public Const sh As String = "Сводная"
+Public Const MARKCOL As Long = 27      ' AA — метки блоков SEC/HDR/GAP
+Public Const SVC_FIRST As Long = 28    ' AB — начало служебных колонок
+Public Const POS_ROWS As Long = 3
+Public Const VALVE_CANONICAL_COL As Long = 58     ' BF
+Public Const WORK_COMMENT_COL As Long = 12         ' L:O
+Public Const NOTE_SIZING_COL As Long = 57    ' BE
+Public DeferPositionFormat As Boolean
+Public Const VAC_STRENGTH_DENSITY As Double = 0.2
+Public Const VAC_TIGHTNESS As Double = 0.1
+Public Const COL_SERVICE_LIFE As Long = 10
+Public Const VIS_LAST As Long = COL_SERVICE_LIFE
+Public Const SEC_LAST As Long = 22     ' V — последняя колонка блока участка
+Public Const JNT_FIRST As Long = 11    ' K — первая колонка матрицы стыков
+Public Const JNT_MAX As Long = 6       ' максимум диаметров на участок
+Public Const COL_HEIGHT As Long = 9    ' I — высота монтажа в строках позиций
+Public Const HEIGHT_LIST As String = "Подземная,До 5 м,выше 5 м до 10 м,выше 10 м до 15 м,выше 15 м до 20 м,выше 20 м до 25 м,выше 25 м до 30 м,выше 30 м"
+Public Const HEIGHT_DEFAULT As String = "До 5 м"
+Public Const GOST_CLASS_LIST As String = "А(а),А(б),Б(а),Б(б),Б(в),В"
+Public Const TRTS_CLASS_LIST As String = "1,2"
+Public Const STATE_LIST As String = "Г,Ж,Гж,вакуум"
+Public Const INS_LIST As String = "без изоляции,в изоляции,в изоляции с электрообогревом,в изоляции с парообогревом"
+Public Const TEST_MED_LIST As String = "гидр.,пневм.,(не проводить)"
+Public Const TIGHT_MED_LIST As String = "пневм.,(не проводить)"
+Private mCols As Object
+
+' ==================== Служебные ====================
+
+' Константы листа, служебные колонки, кэш и границы блоков.
+
+Public Function ShSv() As Worksheet
+    Set ShSv = ThisWorkbook.Worksheets(sh)
+End Function
+
+Public Function SvcNames() As Variant
+    SvcNames = Array("Тип", "D", "S", "Угол", "D2", "S2", "DN", "PN", "ТипФ", _
+                     "УплПов", "Ряд", "Исполн", "ГрК", "Группа", "Сталь", "Сталь2", "ТипО", _
+                     "Высота", "КлючБазы", "КлючПозиции", "Площадь", "Объём", _
+                     "Длина", "ПарамАрм", "№ввода", "Статус", "DNсорт", "ПорядокГруппы", "Подк")
+End Function
+
+Public Function LastUsedRow() As Long
+    Dim f As Range
+    Set f = ShSv().Cells.Find(What:="*", LookIn:=xlFormulas, _
+                              SearchOrder:=xlByRows, SearchDirection:=xlPrevious)
+    If Not f Is Nothing Then LastUsedRow = f.row
+End Function
+
+Public Function FirstHdr() As Long
+    Dim r As Long
+    For r = 1 To LastUsedRow()
+        If CStr(ShSv().Cells(r, MARKCOL).value) = "HDR" Then FirstHdr = r: Exit Function
+    Next r
+End Function
+
+Public Sub СброситьКэш()
+    Set mCols = Nothing
+End Sub
+
+Public Function col(ByVal nm As String) As Long
+    Dim h As Long, i As Long, s As String
+    If mCols Is Nothing Then
+        Set mCols = CreateObject("Scripting.Dictionary")
+        h = FirstHdr()
+        If h = 0 Then Err.Raise vbObjectError + 20, , "На листе нет ни одного блока."
+        For i = 1 To 60
+            If i <> MARKCOL Then
+                s = Trim$(CStr(ShSv().Cells(h, i).value))
+                If Len(s) > 0 Then mCols(s) = i
+            End If
+        Next i
+    End If
+    If nm = "Высота монтажа" And Not mCols.Exists(nm) Then
+        If mCols.Exists("Высота демонтажа") Then
+            col = COL_HEIGHT
+            Exit Function
+        End If
+    End If
+    If Not mCols.Exists(nm) Then Err.Raise vbObjectError + 21, , "Не найдена колонка «" & nm & "». Запустите ОбновитьСлужебныеЗаголовки."
+    col = mCols(nm)
+End Function
+
+Public Function HdrOf(ByVal r As Long) As Long
+    Dim i As Long, sec As Long, hdr As Long, m As String
+    For i = 1 To r
+        m = CStr(ShSv().Cells(i, MARKCOL).value)
+        If m = "SEC" Then sec = i
+        If m = "HDR" Then hdr = i
+    Next i
+    If hdr > sec And r > hdr Then HdrOf = hdr
+End Function
+
+Public Function SecOfHdr(ByVal h As Long) As Long
+    Dim i As Long, s As Long
+    For i = 1 To h
+        If CStr(ShSv().Cells(i, MARKCOL).value) = "SEC" Then s = i
+    Next i
+    SecOfHdr = s
+End Function
+
+Public Function SecOfRow(ByVal r As Long) As Long
+    Dim i As Long, s As Long, h As Long, m As String
+    For i = 1 To r
+        m = CStr(ShSv().Cells(i, MARKCOL).value)
+        If m = "SEC" Then s = i
+        If m = "HDR" Then h = i
+    Next i
+    If s > 0 And h < s Then SecOfRow = s Else SecOfRow = 0
+End Function
+
+Public Function BlockEnd(ByVal h As Long) As Long
+    Dim r As Long, last As Long, m As String
+    last = LastUsedRow()
+    If last < h + 1 Then last = h + 1
+    For r = h + 1 To last + 1
+        m = CStr(ShSv().Cells(r, MARKCOL).value)
+        If m = "SEC" Or m = "GAP" Then BlockEnd = r - 1: Exit Function
+    Next r
+    BlockEnd = last
+End Function
+
+Public Sub ОбновитьСлужебныеЗаголовки()
+    Dim r As Long, i As Long, nm As Variant, n As Long
+    Dim ws As Worksheet, lastSvc As Long
+    Set ws = ShSv()
+    nm = SvcNames()
+    lastSvc = SVC_FIRST + UBound(nm)
+    For r = 1 To LastUsedRow()
+        If CStr(ws.Cells(r, MARKCOL).value) = "HDR" Then
+            ws.Range(ws.Cells(r, SVC_FIRST), ws.Cells(r, lastSvc)).ClearContents
+            For i = 0 To UBound(nm)
+                ws.Cells(r, SVC_FIRST + i).value = nm(i)
+            Next i
+            n = n + 1
+        End If
+    Next r
+    ws.Range(ws.Columns(MARKCOL), ws.Columns(lastSvc)).Hidden = True
+    СброситьКэш
+    MsgBox "Блоков обработано: " & n, vbInformation
+End Sub
+
+Public Sub ДиагностикаКолонок()
+    Dim h As Long, i As Long, s As String, msg As String
+    Dim d As Object, dup As String, nm As Variant, v As Variant
+    h = FirstHdr()
+    If h = 0 Then MsgBox "Нет блоков.", vbExclamation: Exit Sub
+    Set d = CreateObject("Scripting.Dictionary")
+    For i = 1 To 60
+        s = Trim$(CStr(ShSv().Cells(h, i).value))
+        If Len(s) > 0 Then
+            If d.Exists(s) Then
+                dup = dup & "«" & s & "» -> колонки " & d(s) & " и " & i & vbCrLf
+            Else
+                d.Add s, i
+            End If
+        End If
+    Next i
+    msg = "HDR = строка " & h & vbCrLf & vbCrLf
+    If Len(dup) > 0 Then
+        msg = msg & "ДУБЛИ ЗАГОЛОВКОВ:" & vbCrLf & dup & vbCrLf
+    Else
+        msg = msg & "Дублей заголовков нет." & vbCrLf & vbCrLf
+    End If
+    nm = Array("Наименование", "Ед.изм.", "Кол-во", "Масса 1 ед", "Масса всего", _
+               "Тип", "УплПов", "№ввода", "Подк")
+    For Each v In nm
+        If d.Exists(CStr(v)) Then
+            msg = msg & CStr(v) & " -> " & col(CStr(v)) & vbCrLf
+        Else
+            msg = msg & CStr(v) & " -> НЕ НАЙДЕНА" & vbCrLf
+        End If
+    Next v
+    MsgBox msg, vbInformation, "Колонки блока"
+End Sub
+
+

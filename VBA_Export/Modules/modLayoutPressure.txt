@@ -1,0 +1,141 @@
+==============================================================================
+COMPONENT: modLayoutPressure   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Формулы испытаний, пересчёт и предупреждения.
+
+Public Function SectionIsVacuum(ByVal s As Long) As Boolean
+    SectionIsVacuum = (StrComp(Trim$(CStr(ShSv().Cells(s, 9).Value2)), "вакуум", vbTextCompare) = 0)
+End Function
+
+Public Sub SetTestFormulas(ByVal s As Long, Optional ByVal resetManual As Boolean = False)
+    Dim ws As Worksheet, designRef As String, workingRef As String, testRef As String, tightRef As String
+    Dim strengthRule As String, densityRule As String, tightRule As String
+    If IsDemolitionSection(s) Then Exit Sub
+    Set ws = ShSv()
+    designRef = "D" & (s + 3)
+    workingRef = "D" & (s + 2)
+    testRef = "$E$" & (s + 2)
+    tightRef = "G" & (s + 2)
+    If SectionIsVacuum(s) Then
+        strengthRule = TestPressureFormula(testRef, NumKey(VAC_STRENGTH_DENSITY))
+        densityRule = strengthRule
+        tightRule = TestPressureFormula(tightRef, NumKey(VAC_TIGHTNESS))
+    Else
+        strengthRule = TrialStrengthFormula(s, designRef)
+        densityRule = TestPressureFormula(testRef, "ROUNDUP(ROUND(" & workingRef & ",12),2)", workingRef)
+        tightRule = TestPressureFormula(tightRef, "ROUNDUP(ROUND(" & workingRef & ",12),2)", workingRef)
+    End If
+    SetPressureCell ws.Cells(s + 3, 5), ws.Cells(s + 2, 5), strengthRule, resetManual
+    SetPressureCell ws.Cells(s + 3, 6), ws.Cells(s + 2, 5), densityRule, resetManual
+    SetPressureCell ws.Cells(s + 3, 7), ws.Cells(s + 2, 7), tightRule, resetManual
+    ws.Range(ws.Cells(s + 3, 5), ws.Cells(s + 3, 7)).NumberFormat = "0.00"
+End Sub
+
+Private Function TestPressureFormula(ByVal mediumRef As String, ByVal expression As String, _
+                                     Optional ByVal pressureRef As String) As String
+    Dim disabled As String
+    disabled = "TRIM(" & mediumRef & ")="""""
+    If Len(pressureRef) > 0 Then disabled = "OR(" & disabled & "," & pressureRef & "="""")"
+    TestPressureFormula = "=IF(" & disabled & ",""""," & expression & ")"
+End Function
+
+Private Sub SetPressureCell(ByVal pressureCell As Range, ByVal mediumCell As Range, _
+                            ByVal pressureFormula As String, ByVal resetManual As Boolean)
+    Select Case Trim$(CStr(mediumCell.Value2))
+        Case "", "(не проводить)"
+            pressureCell.ClearContents
+        Case Else
+            If resetManual Or pressureCell.HasFormula Or VarType(pressureCell.Value2) = vbEmpty Then _
+                pressureCell.Formula = pressureFormula
+    End Select
+End Sub
+
+Public Sub RibbonRecalculateTestPressures(ByVal ribbonControl As Office.IRibbonControl)
+    modLayoutPressure.ПересчитатьИспытания
+End Sub
+
+Public Sub ПересчитатьИспытания()
+    Dim summary As String, reason As Variant, page As String
+    Const WARNING_TITLE As String = "Нет корректных данных для расчёта пробного давления"
+    On Error GoTo failed
+    summary = RecalculateTestPressures()
+    If Len(summary) = 0 Then Exit Sub
+    For Each reason In Split(summary, vbCrLf)
+        If Len(page) + Len(reason) > 900 Then
+            MsgBox page, vbExclamation, WARNING_TITLE
+            page = ""
+        End If
+        If Len(page) > 0 Then page = page & vbCrLf
+        page = page & reason
+    Next reason
+    If Len(page) > 0 Then MsgBox page, vbExclamation, WARNING_TITLE
+    Exit Sub
+failed:
+    MsgBox "Ошибка: " & Err.Description, vbExclamation
+End Sub
+
+' Возвращает причины только для участков без корректного автоматического результата.
+
+Public Function RecalculateTestPressures() As String
+    Dim r As Long, ev As Boolean, ws As Worksheet
+    Dim minRatio As Double, missing As String, summary As String, sectionName As String
+    Dim designPressure As Variant, failureNumber As Long, failureText As String
+    Set ws = ShSv()
+    ev = Application.EnableEvents
+    On Error GoTo failed
+    Application.EnableEvents = False
+    modTestPressure.ClearStressCache
+    For r = 1 To LastUsedRow()
+        If CStr(ws.Cells(r, MARKCOL).value) = "SEC" Then
+            If Not IsDemolitionSection(r) Then
+                SetTestFormulas r
+                If Not SectionIsVacuum(r) And ws.Cells(r + 3, 5).HasFormula Then
+                    designPressure = ws.Cells(r + 3, 4).Value2
+                    missing = ""
+                    If IsError(designPressure) Then
+                        missing = "ошибка расчётного давления"
+                    ElseIf VarType(designPressure) = vbEmpty Or Not IsNumeric(designPressure) Then
+                        missing = "нет расчётного давления"
+                    ElseIf CDbl(designPressure) < 0# Then
+                        missing = "отрицательное расчётное давление"
+                    ElseIf modTestPressure.TrySectionStressRatio(ws, r, minRatio, missing) Then
+                        ws.Cells(r + 3, 5).Formula = TrialStrengthFormula(r, "D" & (r + 3), minRatio)
+                    End If
+                    If Len(missing) > 0 Then
+                        sectionName = Trim$(CStr(ws.Cells(r, 1).Value2))
+                        If Len(sectionName) > 0 Then sectionName = sectionName & ", "
+                        If Len(summary) > 0 Then summary = summary & vbCrLf
+                        summary = summary & Left$(sectionName, 70) & "стр. " & r & " — " & Left$(missing, 600)
+                    End If
+                End If
+            End If
+        End If
+    Next r
+    RecalculateTestPressures = summary
+fin:
+    modTestPressure.ClearStressCache
+    Application.EnableEvents = ev
+    If failureNumber <> 0 Then Err.Raise failureNumber, "RecalculateTestPressures", failureText
+    Exit Function
+failed:
+    failureNumber = Err.Number: failureText = Err.Description
+    Resume fin
+End Function
+
+Private Function TrialStrengthFormula(ByVal s As Long, ByVal designRef As String, _
+                                      Optional ByVal minRatio As Double = 0) As String
+    Dim expression As String
+    If minRatio <= 0# Then
+        ' Пустая формула сохраняет признак автоматической уставки до пересчёта.
+        TrialStrengthFormula = "="""""
+        Exit Function
+    End If
+    expression = "ROUNDUP(ROUND(MAX(0.2,1.43*" & designRef & ",1.25*" & designRef & _
+                 "*" & Trim$(Str$(minRatio)) & "),12),2)"
+    expression = "IF(ISNUMBER(" & designRef & "),IF(" & designRef & ">=0," & expression & ",""""),"""")"
+    TrialStrengthFormula = TestPressureFormula("$E$" & (s + 2), expression, designRef)
+End Function
+
+

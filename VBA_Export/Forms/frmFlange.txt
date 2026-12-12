@@ -1,0 +1,142 @@
+==============================================================================
+COMPONENT: frmFlange   TYPE: Form
+==============================================================================
+Option Explicit
+Private mTarget As Range, mLoading As Boolean
+
+Public Sub ShowFor(ByVal targetCell As Range)
+Dim ws As Worksheet, r As Long
+On Error GoTo fail
+Set mTarget = targetCell
+Set ws = targetCell.Worksheet
+r = targetCell.row
+mLoading = True
+Me.Caption = TypeField("FLANGE", 2)
+Me.lblGost.Caption = TypeField("FLANGE", 4)
+FillFromTable Me.cboSteel, "tSteels", 1
+Me.cboGrK.Clear
+Me.cboGrK.AddItem "I"
+Me.cboGrK.AddItem "II"
+Me.cboGrK.AddItem "III"
+Me.cboGrK.AddItem "IV"
+Me.cboGrK.AddItem "V"
+Me.cboUpl.Clear
+Me.cboUpl.AddItem "B"
+Me.cboUpl.AddItem "E"
+Me.cboUpl.AddItem "F"
+FillList Me.cboDN, FlangeValues(1, Empty, Empty, Empty)
+SelIf Me.cboDN, NumTxt0(ws.Cells(r, col("DN")).value)
+RefillPN
+SelIf Me.cboPN, NumTxt0(ws.Cells(r, col("PN")).value)
+Dim savedTyp As String
+savedTyp = CStr(ws.Cells(r, col("ТипФ")).value)
+If savedTyp = "01" Then Me.opt01.value = True Else Me.opt11.value = True
+RefillPN
+SelIf Me.cboUpl, CStr(ws.Cells(r, col("УплПов")).value)
+SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).value)
+SelIf Me.cboGrK, CStr(ws.Cells(r, col("ГрК")).value)
+mLoading = False
+Preview
+Me.show vbModal
+Exit Sub
+fail:
+MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
+End Sub
+
+Private Function NumTxt0(ByVal v As Variant) As String
+    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
+End Function
+
+Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
+    Dim i As Long
+    For i = 0 To cbo.ListCount - 1
+        If cbo.List(i) = v Then cbo.ListIndex = i: Exit Sub
+    Next i
+    cbo.ListIndex = -1
+End Sub
+
+Private Function CurTyp() As String
+    If Me.opt11.value Then CurTyp = "11" Else CurTyp = "01"
+End Function
+
+Private Sub RefillPN()
+Dim cur As String, wasLoading As Boolean
+cur = Me.cboPN.value
+wasLoading = mLoading
+mLoading = True
+If Me.cboDN.ListIndex >= 0 Then
+FillList Me.cboPN, FlangeValues(2, CDbl(Me.cboDN.value), Empty, CurTyp)
+Else
+FillList Me.cboPN, FlangeValues(2, Empty, Empty, CurTyp)
+End If
+SelIf Me.cboPN, cur
+mLoading = wasLoading
+End Sub
+
+Private Sub opt01_Click()
+    If mLoading Then Exit Sub
+    RefillPN
+    Preview
+End Sub
+
+Private Sub opt11_Click()
+    If mLoading Then Exit Sub
+    RefillPN
+    Preview
+End Sub
+
+Private Sub cboDN_Change()
+    If mLoading Then Exit Sub
+    RefillPN
+    Preview
+End Sub
+
+Private Sub cboPN_Change()
+    If mLoading Then Exit Sub
+    Preview
+End Sub
+
+Private Sub cboUpl_Change()
+    If mLoading Then Exit Sub
+    Preview
+End Sub
+
+Private Sub cboSteel_Change()
+    If mLoading Then Exit Sub
+    Preview
+End Sub
+
+Private Sub cboGrK_Change()
+    If mLoading Then Exit Sub
+    Preview
+End Sub
+
+Private Sub Preview()
+    If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 _
+       Or Me.cboUpl.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 _
+       Or Me.cboGrK.ListIndex < 0 Then
+        Me.lblPreview.Caption = "— выберите параметры —"
+    Else
+        Me.lblTyp.Caption = CurTyp
+        Me.lblPreview.Caption = FlangeDes(CDbl(Me.cboDN.value), CDbl(Me.cboPN.value), _
+            CurTyp, Me.cboUpl.value, Me.cboSteel.value, Me.cboGrK.value)
+    End If
+End Sub
+
+Private Sub btnOK_Click()
+    If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 _
+       Or Me.cboUpl.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 _
+       Or Me.cboGrK.ListIndex < 0 Then
+        MsgBox "Выберите DN, PN, уплотн. пов., сталь и группу контроля.", vbExclamation
+        Exit Sub
+    End If
+    WriteFlange mTarget, CDbl(Me.cboDN.value), CDbl(Me.cboPN.value), _
+        CurTyp, Me.cboUpl.value, Me.cboSteel.value, Me.cboGrK.value
+    Unload Me
+End Sub
+
+Private Sub btnCancel_Click()
+    Unload Me
+End Sub
+
+

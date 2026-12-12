@@ -1,0 +1,311 @@
+==============================================================================
+COMPONENT: modWordVt   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Выпуск ВТ, XML таблиц участков и вложенные паспорта.
+
+Private Const VT_TEMPLATE_NAME As String = "Шаблон.ВТ.dotx"
+Private Const VT_WORD_NS As String = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+Public Sub ExportVtToWord()
+    Dim wdApp As Object, wdDoc As Object, ws As Worksheet, signatures As Object
+    Dim namesArr() As String, tagsArr() As String, cnt As Long
+    Dim templateFile As String, problem As String, cipher As String, outPath As String
+    Dim errorText As String, started As Double, wordSettingsChanged As Boolean, notesOverflow As Boolean
+
+    If Not PrecheckExportQuantities() Then Exit Sub
+    started = Timer: mLog = "": mT = started: mStep = "проверка шаблона и шифра"
+    On Error GoTo failed
+    Set ws = modLayout.ShSv()
+    templateFile = GetTemplatePath(problem, VT_TEMPLATE_NAME, vbNullString)
+    If Len(templateFile) = 0 Then Err.Raise vbObjectError + 120, , problem
+    If Not TryReadRangeText("Штамп_ВТ_Шифр", cipher) Or Len(cipher) = 0 Then
+        Err.Raise vbObjectError + 121, , "Заполните шифр на листе «Штамп ВТ для Word»."
+    End If
+    outPath = OutFolder() & SafeFileName(cipher) & ".docx"
+    Tick mStep
+    mStep = "проверка подписей"
+    BeginExportResult
+    ReviewStampRows Лист7
+    If ReleaseUsesSignatures() Then
+        If Not PrepareStampSignatures(Лист7, signatures) Then Exit Sub
+    End If
+    Tick mStep
+
+    mStep = "запуск Word"
+    Set wdApp = CreateWordWithRetry()
+    WordSpeedOn wdApp
+    wordSettingsChanged = True
+    Tick mStep
+    mStep = "открытие шаблона"
+    Set wdDoc = NewDocFromTemplate(wdApp, templateFile)
+    Tick mStep
+    mStep = "сбор позиций и построение таблиц"
+    PrepareExportText
+    BuildVtBody wdDoc, ws, CompactDocumentNames(True)
+    Tick mStep
+    mStep = "штамп и подписи"
+    BuildStampPairs namesArr, tagsArr, cnt
+    ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt, "Штамп_ВТ_"
+    If Not signatures Is Nothing Then InsertStampSignatures wdDoc, signatures
+    Tick mStep
+    mStep = "примечания и пагинация ВТ"
+    notesOverflow = FillReportNotes(wdDoc, "VtNotes", CStr(Лист7.Range("L2").Value2))
+    NormalizeReportEnd wdDoc, wdDoc.Tables(wdDoc.Tables.count)
+    wdDoc.Repaginate
+    Tick mStep
+    mStep = "проверка целостности строк"
+    ValidateVtPages wdDoc
+    Tick mStep
+    mStep = "финальное обновление полей и сохранение"
+    UpdateFieldsEverywhere wdDoc
+    WordSpeedOff wdApp
+    wordSettingsChanged = False
+    SaveDocWithRetry wdDoc, outPath
+    Tick mStep
+    mLog = mLog & "ИТОГО: " & Format$(Timer - started, "0.00") & " s"
+    DumpTiming
+    On Error Resume Next
+    wdApp.Visible = True
+    wdDoc.Activate
+    On Error GoTo 0
+    If notesOverflow Then AddExportIssue "Переполнение примечаний", "Исходный текст сохранён на листе штампа ВТ."
+    ShowExportResult outPath
+    If Len(mLog) > 0 Then MsgBox mLog, vbInformation, "Диагностика производительности"
+    Exit Sub
+failed:
+    errorText = Err.Description
+    On Error Resume Next
+    If wordSettingsChanged Then WordSpeedOff wdApp
+    If Not wdDoc Is Nothing Then wdDoc.Close False
+    If Not wdApp Is Nothing Then wdApp.Quit
+    mLog = mLog & "СБОЙ НА ШАГЕ: " & mStep
+    DumpTiming
+    MsgBox "ВТ не сохранена." & vbCrLf & errorText, vbExclamation
+End Sub
+
+Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet, ByVal compactNames As Boolean)
+    Dim package As Object, body As Object, model As Object, itemRow As Object
+    Dim tableNode As Object, node As Object, separator As Object, sectionsMade As Long
+    Dim firstItemRow As Object
+    Dim s As Long, h As Long, i As Long, j As Long, items() As VtItem, itemCount As Long
+    Dim rowNodes As Object, values As Variant
+
+    Set package = CreateObject("MSXML2.DOMDocument.6.0")
+    package.async = False
+    package.preserveWhiteSpace = True
+    package.SetProperty "SelectionNamespaces", "xmlns:w='" & VT_WORD_NS & "'"
+    If Not package.LoadXML(wdDoc.Content.WordOpenXML) Then
+        Err.Raise vbObjectError + 122, , "Не удалось прочитать структуру шаблона ВТ."
+    End If
+    Set body = package.SelectSingleNode("//w:document/w:body")
+    Set model = body.SelectSingleNode("w:tbl")
+    If model Is Nothing Then Err.Raise vbObjectError + 122, , "В шаблоне ВТ нет таблицы."
+    ' Первая строка содержит вложенный паспорт. Следующие две задают оформление позиций.
+    Set firstItemRow = model.SelectSingleNode("w:tr[2]")
+    Set itemRow = model.SelectSingleNode("w:tr[3]")
+    If firstItemRow Is Nothing Or itemRow Is Nothing Then
+        Err.Raise vbObjectError + 122, , "В шаблоне ВТ нужны первая и рядовая строки элементов."
+    End If
+    Set firstItemRow = firstItemRow.CloneNode(True)
+    Set itemRow = itemRow.CloneNode(True)
+    For Each node In model.SelectNodes("w:tr[position() > 1]")
+        model.RemoveChild node
+    Next node
+    FormatVtItemRow package, firstItemRow
+    FormatVtItemRow package, itemRow
+    Do While body.HasChildNodes
+        body.RemoveChild body.FirstChild
+    Loop
+
+    modSort.PrepareElementSort
+    For s = 1 To LastUsedRow()
+        If CStr(ws.Cells(s, MARKCOL).Value2) = "SEC" Then
+            If Not IsDemolitionSection(s) Then
+                h = s + 4
+                If CStr(ws.Cells(h, MARKCOL).Value2) = "HDR" Then
+                    If sectionsMade > 0 Then
+                        Set separator = VtElement(package, "p")
+                        Set node = VtElement(package, "pPr")
+                        node.appendChild VtElement(package, "pageBreakBefore")
+                        node.appendChild VtElement(package, "keepNext")
+                        VtProperty package, node, "spacing", "before", "0"
+                        node.LastChild.setAttribute "w:after", "0"
+                        node.LastChild.setAttribute "w:line", "20"
+                        node.LastChild.setAttribute "w:lineRule", "exact"
+                        separator.appendChild node
+                        body.appendChild separator
+                    End If
+                    Set tableNode = model.CloneNode(True)
+                    CollectVtItems ws, h, items, itemCount
+                    FillVtPassport package, tableNode, ws, s, itemCount > 0
+                    For i = 1 To itemCount
+                        If i = 1 Then
+                            Set node = firstItemRow.CloneNode(True)
+                        Else
+                            Set node = itemRow.CloneNode(True)
+                        End If
+                        Set rowNodes = node.SelectNodes("w:tc")
+                        With items(i)
+                            values = Array(CStr(i), .Order.NameText, .Order.QuizSheet, .ServiceLife, _
+                                           .Order.UnitText, VtQuantity(items(i)), ReportMassText(.Order), .Order.NoteText)
+                        End With
+                        If compactNames Then values(1) = CompactSpecName(CStr(values(1)))
+                        For j = 0 To 7
+                            SetVtCell package, rowNodes.item(j), CStr(values(j))
+                        Next j
+                        tableNode.appendChild node
+                    Next i
+                    body.appendChild tableNode
+                    sectionsMade = sectionsMade + 1
+                End If
+            End If
+        End If
+    Next s
+    If sectionsMade = 0 Then Err.Raise vbObjectError + 123, , "В книге нет монтажных участков."
+    ' У начала тела был курсор внутри ячейки образца. Удаляем образец целиком,
+    ' затем вставляем сформированные таблицы в обычный абзац тела.
+    wdDoc.Tables(1).Delete
+    wdDoc.Range(0, 0).InsertXML package.XML
+
+End Sub
+
+Private Sub FormatVtItemRow(ByVal package As Object, ByVal itemNode As Object)
+    Dim props As Object, entry As Object
+    Set props = itemNode.SelectSingleNode("w:trPr")
+    For Each entry In props.SelectNodes("w:cantSplit|w:trHeight")
+        props.RemoveChild entry
+    Next entry
+    props.InsertBefore VtElement(package, "cantSplit"), props.FirstChild
+    VtProperty package, props, "trHeight", "val", CStr(454)
+    props.LastChild.setAttribute "w:hRule", "atLeast"
+End Sub
+
+Private Function VtElement(ByVal package As Object, ByVal localName As String) As Object
+    Set VtElement = package.createNode(1, "w:" & localName, VT_WORD_NS)
+End Function
+
+Private Sub VtProperty(ByVal package As Object, ByVal owner As Object, _
+                       ByVal localName As String, ByVal key As String, ByVal fieldValue As String)
+    Dim node As Object
+    Set node = VtElement(package, localName)
+    node.setAttribute "w:" & key, fieldValue
+    owner.appendChild node
+End Sub
+
+Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal fieldValue As String)
+    Dim para As Object, run As Object, runFormatting As Object, node As Object, fonts As Object
+    Dim lines As Variant, i As Long
+    Set para = cellNode.SelectSingleNode("w:p")
+    Set runFormatting = para.SelectSingleNode(".//w:rPr")
+    For Each node In para.SelectNodes("*[not(self::w:pPr)]")
+        para.RemoveChild node
+    Next node
+    Set run = VtElement(package, "r")
+    If runFormatting Is Nothing Then
+        Set runFormatting = VtElement(package, "rPr")
+    Else
+        Set runFormatting = runFormatting.CloneNode(True)
+    End If
+    ' В узких полях паспортные теги могли иметь уменьшенный шрифт.
+    For Each node In runFormatting.SelectNodes("w:rFonts | w:sz | w:szCs")
+        runFormatting.RemoveChild node
+    Next node
+    Set fonts = VtElement(package, "rFonts")
+    fonts.setAttribute "w:ascii", "Times New Roman"
+    fonts.setAttribute "w:hAnsi", "Times New Roman"
+    fonts.setAttribute "w:cs", "Times New Roman"
+    runFormatting.InsertBefore fonts, runFormatting.FirstChild
+    VtProperty package, runFormatting, "sz", "val", "22"
+    VtProperty package, runFormatting, "szCs", "val", "22"
+    run.appendChild runFormatting
+    lines = Split(Replace(Replace(FormatExportText(fieldValue), vbCrLf, vbLf), vbCr, vbLf), vbLf)
+    If Len(fieldValue) > 0 Then
+        For i = LBound(lines) To UBound(lines)
+            If i > LBound(lines) Then run.appendChild VtElement(package, "br")
+            Set node = VtElement(package, "t")
+            node.setAttribute "xml:space", "preserve"
+            node.Text = CStr(lines(i))
+            run.appendChild node
+        Next i
+    End If
+    para.appendChild run
+End Sub
+
+Private Sub FillVtPassport(ByVal package As Object, ByVal tableNode As Object, _
+                           ByVal ws As Worksheet, ByVal s As Long, ByVal bindFirstItem As Boolean)
+    Dim tags As Variant, values As Variant, cellNode As Object, node As Object, passport As Object
+    Dim para As Object, props As Object
+    Dim i As Long, replaced As Long, txt As String, klass As String, groupCode As String
+    klass = ReadColStr(ws, s + 1, SVC_FIRST)
+    groupCode = ReadColStr(ws, s + 2, SVC_FIRST)
+    tags = Array("Продукт", "Участок", "Среда", "Начало", "Конец", "Изоляция", _
+                 "ГГОСТ", "КГОСТ", "ГТРТС", "КТРТС", "РД", "РДР", "РТ", "РТР", "ИП", "ИГ", "ДПр", "ДПл", "ДГ")
+    values = Array(ReadColStr(ws, s, 2), ReadColStr(ws, s, 1), ReadColStr(ws, s, 9), _
+                   ReadColStr(ws, s + 1, 2), ReadColStr(ws, s + 2, 2), ReadColStr(ws, s + 3, 2), _
+                   klass, VtCategory(ReadColStr(ws, s + 1, 9), klass, " "), _
+                   groupCode, VtCategory(ReadColStr(ws, s + 2, 9), groupCode, "-"), _
+                   VtNumber(ReadColStr(ws, s + 2, 4)), VtNumber(ReadColStr(ws, s + 3, 4)), _
+                   VtNumber(ReadColStr(ws, s, 4)), VtNumber(ReadColStr(ws, s + 1, 4)), _
+                   ReadColStr(ws, s + 2, 5), ReadColStr(ws, s + 2, 7), _
+                   VtNumber(ReadColStr(ws, s + 3, 5)), VtNumber(ReadColStr(ws, s + 3, 6)), _
+                   VtNumber(ReadColStr(ws, s + 3, 7)))
+    Set passport = tableNode.SelectSingleNode("w:tr[1]/w:tc/w:tbl")
+    If passport Is Nothing Then Err.Raise vbObjectError + 124, , "В образце ВТ отсутствует вложенный паспорт участка."
+    For Each cellNode In passport.SelectNodes("w:tr/w:tc")
+        txt = ""
+        For Each node In cellNode.SelectNodes(".//w:t")
+            txt = txt & node.Text
+        Next node
+        For i = 0 To UBound(tags)
+            If txt = "[ВТ_" & tags(i) & "]" Then
+                SetVtCell package, cellNode, CStr(values(i))
+                replaced = replaced + 1
+                Exit For
+            End If
+        Next i
+    Next cellNode
+    If replaced <> 19 Then Err.Raise vbObjectError + 124, , "Во вложенном паспорте ВТ ожидается 19 тегов."
+    If bindFirstItem Then
+        ' Связываем паспорт с первой позицией, когда Word может разместить их вместе.
+        For Each para In tableNode.SelectNodes("w:tr[1]//w:p")
+            Set props = para.SelectSingleNode("w:pPr")
+            If props Is Nothing Then
+                Set props = VtElement(package, "pPr")
+                para.InsertBefore props, para.FirstChild
+            End If
+            If props.SelectSingleNode("w:keepNext") Is Nothing Then _
+                props.InsertBefore VtElement(package, "keepNext"), props.FirstChild
+        Next para
+    End If
+End Sub
+
+Private Function VtCategory(ByVal shown As String, ByVal prefix As String, ByVal separator As String) As String
+    If Len(prefix) = 0 Then
+        VtCategory = shown
+    ElseIf Left$(shown, Len(prefix & separator)) = prefix & separator Then
+        VtCategory = Mid$(shown, Len(prefix & separator) + 1)
+    ElseIf shown <> prefix Then
+        VtCategory = shown
+    End If
+End Function
+
+Public Function VtNumber(ByVal fieldValue As Variant) As String
+    Dim numericText As String
+    VtNumber = CStr(fieldValue)
+    If Len(Trim$(VtNumber)) = 0 Then Exit Function
+    numericText = VtNumber
+    If Not IsNumeric(numericText) Then
+        If InStr(numericText, ",") > 0 And InStr(numericText, ".") > 0 Then Exit Function
+        numericText = Replace(Replace(numericText, ",", "."), ".", Mid$(CStr(0.5), 2, 1))
+        If Not IsNumeric(numericText) Then Exit Function
+    End If
+    VtNumber = Replace(CStr(Application.WorksheetFunction.Round(CDbl(numericText), 2)), ".", ",")
+End Function
+
+Public Sub RibbonExportVt(ByVal ribbonControl As Office.IRibbonControl)
+    ExportVtToWord
+End Sub
+
+
