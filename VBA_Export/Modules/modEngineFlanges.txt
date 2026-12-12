@@ -26,17 +26,13 @@ ByVal pn As Variant, ByVal typ As Variant) As Collection
     Set FlangeValues = c
 End Function
 
-Public Function FlangeRow(ByVal dn As Double, ByVal pn As Double, ByVal typ As String) As Long
-    Dim r As Long
+Public Function FlangeRow(ByVal dn As Double, ByVal pn As Double, ByVal typ As String, ByVal surface As String) As Long
+    Dim i As Long, key As String
     UseBase "FLANGE"
-    For r = 1 To BRows()
-    If Abs(BNum(r, 1, "tFlanges") - dn) < 0.001 _
-And Abs(BNum(r, 2, "tFlanges") - pn) < 0.001 _
-And Abs(BNum(r, 3, "tFlanges") - CDbl(typ)) < 0.001 Then
-    FlangeRow = r: Exit Function
-    End If
-    Next r
-    FlangeRow = 0
+    key = "FLANGE|" & NumKey(dn) & "|" & NumKey(pn) & "|" & Format$(CLng(typ), "00") & "|1|" & surface
+    For i = 1 To BRows()
+        If CStr(BVal(i, 7)) = key Then FlangeRow = i: Exit Function
+    Next i
 End Function
 
 Public Function FlangeDes(ByVal dn As Variant, ByVal pn As Variant, ByVal typ As Variant, _
@@ -64,7 +60,7 @@ Public Sub WriteFlange(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
     r = tgt.row
     h = HdrOf(r)
     If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
-    k = FlangeRow(dn, pn, typ)
+    k = FlangeRow(dn, pn, typ, upl)
     If k = 0 Then Err.Raise vbObjectError + 32, , "Нет такого фланца в базе tFlanges."
     UseBase "FLANGE"
     Application.EnableEvents = False
@@ -79,8 +75,8 @@ Public Sub WriteFlange(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
     ws.Cells(r, col("УплПов")).value = upl
     ws.Cells(r, col("Сталь")).value = st
     ws.Cells(r, col("ГрК")).value = grk
-    ws.Cells(r, col("КлючБазы")).value = "FLANGE|" & NumKey(dn) & "|" & NumKey(pn) & "|" & typ & "|1"
-    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & upl & "|" & st & "|" & grk
+    ws.Cells(r, col("КлючБазы")).value = BVal(k, 7)
+    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & st & "|" & grk
     ws.Cells(r, col("ПорядокГруппы")).value = TypeField("FLANGE", 10)
     ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 6)
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
@@ -133,8 +129,8 @@ Public Sub WriteBlindFl(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doub
     ws.Cells(r, col("Ряд")).value = 1
     ws.Cells(r, col("Сталь")).value = st
     ws.Cells(r, col("ГрК")).value = grk
-    ws.Cells(r, col("КлючБазы")).value = "BLIND|" & NumKey(dn) & "|" & NumKey(pn) & "|1"
-    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & upl & "|" & st & "|" & grk
+    ws.Cells(r, col("КлючБазы")).value = BVal(k, 6)
+    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & st & "|" & grk
     ws.Cells(r, col("ПорядокГруппы")).value = TypeField("BLIND_FL", 10)
     ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 5)
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"

@@ -30,8 +30,7 @@ Public Function WriteBoss(ByVal tgt As Range, ByVal bossExec As String, ByVal bo
     If h <= 0 Then Exit Function
     UseBase "BOSS"
     For i = 1 To BRows()
-        If CStr(BVal(i, 1)) = "1" And CStr(BVal(i, 2)) = bossExec And _
-           StrComp(CStr(BVal(i, 3)), bossThread, vbTextCompare) = 0 And CStr(BVal(i, 4)) = bossLength Then
+        If StrComp(CStr(BVal(i, 6)), "BOSS|1|" & bossExec & "|" & bossThread & "|" & bossLength, vbTextCompare) = 0 Then
             bossRow = i
             Exit For
         End If

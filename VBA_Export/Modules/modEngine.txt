@@ -37,10 +37,24 @@ End Function
 Public Function BuildFromDict(ByVal code As String, ByVal tk As Object) As String
     Dim m As String, k As Variant
     m = TypeField(code, 3)
+    ' Маска справочника использует русские имена параметров.
+    Dim aliases As Variant, pair As Variant, token As Variant
+    aliases = Array("GRP|ГруппаПоставки", "ST|Сталь", "TTG|НД_ТТ_каталога", _
+        "ANG|Угол", "P|Подкладное", "STSEG|СуффиксСтали", "BR|Ответвление", _
+        "EXEC|Исполнение", "FIX|Упор", "Упл|Уплотнение", "ГрК|ГруппаКонтроля", _
+        "TYP|Тип", "THREAD|Резьба", "T|S", "T1|S1")
+    For Each token In aliases
+        pair = Split(token, "|")
+        If tk.Exists(pair(0)) Then m = Replace(m, "{" & pair(1) & "}", CStr(tk(pair(0))))
+    Next token
+    m = Replace(m, "{НД_сорт}", TypeField(code, 4))
+    m = Replace(m, "{НД_ТТ}", TypeField(code, 5))
+    ' Уточнение длины добавляет TransDes при нескольких вариантах.
+    m = Replace(m, "{ДлинаПриНеоднозначности}", "")
     For Each k In tk.keys
         m = Replace(m, "{" & CStr(k) & "}", CStr(tk(k)))
     Next k
-    BuildFromDict = m
+    BuildFromDict = Trim$(m)
 End Function
 
 Public Function BuildDes(ByVal code As String, ByVal d As Variant, ByVal s As Variant, _
@@ -142,10 +156,10 @@ End Sub
 Public Function BlindFlRow(ByVal dn As Double, ByVal pn As Double, _
                            Optional ByVal surfaceCode As String = "", Optional ByVal seriesNo As Long = 1) As Long
     Dim r As Long, key As String
-    key = "BLIND|" & NumKey(dn) & "|" & NumKey(pn) & "|" & seriesNo
+    key = "BLIND_FL|" & NumKey(dn) & "|" & NumKey(pn) & "|" & seriesNo & "|"
     UseBase "BLIND_FL"
     For r = 1 To BRows()
-        If CStr(BVal(r, 6)) = key Then
+        If Left$(CStr(BVal(r, 6)), Len(key)) = key Then
             If Len(surfaceCode) = 0 Or CStr(BVal(r, 4)) = surfaceCode Then
                 BlindFlRow = r
                 Exit Function

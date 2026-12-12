@@ -318,18 +318,12 @@ Private Sub LoadDnMap()
 End Sub
 
 Public Function DnFromD(ByVal d As Double) As Double
-    Dim k As Variant, best As Double, bd As Double
     If mDnMap Is Nothing Then LoadDnMap
     If mDnMap.Exists(d) Then
         DnFromD = mDnMap(d)
         Exit Function
     End If
-    ' если точного D нет в tD — ближайший стандартный
-    best = 0: bd = 1E+99
-    For Each k In mDnMap.keys
-        If Abs(CDbl(k) - d) < bd Then bd = Abs(CDbl(k) - d): best = mDnMap(k)
-    Next k
-    DnFromD = best
+    Err.Raise vbObjectError + 718, , "В tD отсутствует точное соответствие для D=" & NumTxt(d)
 End Function
 
 ' Сброс кэша соответствия (после правки tD)
@@ -358,6 +352,7 @@ End Function
 ' Номинальный диаметр строки: сначала DN, иначе из наружного D
 Private Function RowDN(ws As Worksheet, ByVal r As Long) As Double
     Dim v As Variant, d As Double
+    If Left$(CStr(ws.Cells(r, modLayout.col("Тип")).Value2), 4) = "SUP_" Then Exit Function
     v = ws.Cells(r, modLayout.col("DN")).value
     If IsNumeric(v) And Not IsEmpty(v) Then
         If CDbl(v) > 0 Then RowDN = CDbl(v): Exit Function

@@ -116,20 +116,9 @@ Public Sub SectionConstructionLengths(ByVal s As Long, ByRef workM As Double, By
 End Sub
 
 Private Function ElbowLengthMm(ByVal ws As Worksheet, ByVal r As Long, ByVal code As String, ByVal dn As Double) As Double
-    Dim i As Long, outerMm As Double, angle As Double, n As Long
-    If dn = 0 Then dn = PositiveNumber(ws.Cells(r, col("DNсорт")).Value2)
-    If dn = 0 Then
-        outerMm = PositiveNumber(ws.Cells(r, col("D")).Value2)
-        n = SprRows("tD")
-        For i = 1 To n
-            If PositiveNumber(SprVal("tD", i, 1)) = outerMm And outerMm > 0 Then
-                dn = PositiveNumber(SprVal("tD", i, 2))
-                Exit For
-            End If
-        Next i
-    End If
+    Dim angle As Double
     angle = PositiveNumber(ws.Cells(r, col("Угол")).Value2)
-    ElbowLengthMm = ElbowRadiusFactor(code) * dn * angle * (4# * Atn(1#) / 180#)
+    ElbowLengthMm = ElbowRadiusMm(ws, r, code) * angle * (4# * Atn(1#) / 180#)
 End Function
 
 Private Function CatalogKeyRow(ByVal keyText As String, ByVal keyCol As Long) As Long

@@ -4,11 +4,11 @@ COMPONENT: modDB   TYPE: Module
 Option Explicit
 
 ' ================== НАСТРОЙКИ ==================
-Private Const BASE_DIR_DEFAULT As String = "\Базы_для_сводной_таблицы\"
+Private Const BASE_DIR_DEFAULT As String = "\Base\"
 Private Const SETTINGS_SH As String = "Настройки"
 Private Const SETTINGS_CELL As String = "B1"
 Private Const DIRECT_FILE As String = "direct.xlsx"
-Private Const DIRECT_SHEET As String = "Справочники"
+Private Const STOP_TABLE As String = "tSupportStops_36_146_88"
 
 ' ================== КЭШ ==================
 Private mData As Object
@@ -37,8 +37,8 @@ Set mFull = CreateObject("Scripting.Dictionary")
 End If
 End Sub
 
-Private Function TKey(ByVal f As String, ByVal sh As String, ByVal t As String) As String
-    TKey = LCase$(f) & "|" & LCase$(sh) & "|" & LCase$(t)
+Private Function TKey(ByVal f As String, ByVal t As String) As String
+    TKey = LCase$(f) & "|" & LCase$(t)
 End Function
 
 ' ================== ПУТЬ К БАЗАМ ==================
@@ -48,6 +48,9 @@ Public Function basePath() As String
     Set ws = ThisWorkbook.Worksheets(SETTINGS_SH)
     On Error GoTo 0
     If Not ws Is Nothing Then s = Trim$(CStr(ws.Range(SETTINGS_CELL).value))
+    s = Replace(s, "/", "\")
+    If Len(s) > 3 And Right$(s, 1) = "\" Then s = Left$(s, Len(s) - 1)
+    If StrComp(Mid$(s, InStrRev(s, "\") + 1), "Базы_для_сводной_таблицы", vbTextCompare) = 0 Then s = ""
     basePath = ResolveProjectFolder(s, Mid$(BASE_DIR_DEFAULT, 2, Len(BASE_DIR_DEFAULT) - 2))
     If Right$(basePath, 1) <> "\" Then basePath = basePath & "\"
 End Function
@@ -63,14 +66,14 @@ Private Function FindOpenBook(ByVal sPath As String) As Workbook
     Next w
 End Function
 
-Private Sub LoadTable(ByVal fName As String, ByVal shName As String, ByVal tName As String)
+Private Sub LoadTable(ByVal fName As String, ByVal tName As String, Optional ByVal code As String = "")
 Dim k As String, sPath As String
 Dim wb As Workbook, ws As Worksheet, lo As ListObject
 Dim wasOpen As Boolean, arr As Variant, one() As Variant
 Dim nr As Long, nc As Long
 Dim scr As Boolean, alerts As Boolean
 Dim errN As Long, errD As String
-k = TKey(fName, shName, tName)
+k = TKey(fName, tName)
 sPath = basePath() & fName
 If Dir(sPath) = "" Then
 Err.Raise vbObjectError + 10, , "Не найден файл:" & vbCrLf & sPath
@@ -87,31 +90,11 @@ Set wb = Application.Workbooks.Open(sPath, ReadOnly:=True, UpdateLinks:=0, _
 AddToMru:=False, Notify:=False, _
 IgnoreReadOnlyRecommended:=True)
 End If
-Set ws = Nothing
-On Error Resume Next
-Set ws = wb.Worksheets(shName)
-On Error GoTo cleanup
-If ws Is Nothing Then Err.Raise vbObjectError + 1, , _
-"В файле «" & fName & "» нет листа «" & shName & "»."
-Set lo = Nothing
-On Error Resume Next
-Set lo = ws.ListObjects(tName)
-On Error GoTo cleanup
-If lo Is Nothing Then Err.Raise vbObjectError + 2, , _
-"На листе «" & shName & "» нет таблицы «" & tName & "»."
-nc = lo.ListColumns.count
+Set lo = FindBaseTable(wb, tName)
 nr = lo.ListRows.count
-If nr > 0 Then
-arr = lo.DataBodyRange.value
-If Not IsArray(arr) Then
-ReDim one(1 To 1, 1 To 1)
-one(1, 1) = arr
-arr = one
-End If
-Else
-ReDim one(1 To 1, 1 To nc)
-arr = one
-End If
+If nr = 0 Then Err.Raise vbObjectError + 710, , "Пустая таблица " & tName
+arr = CatalogData(lo, code)
+nc = UBound(arr, 2)
 cleanup:
 errN = Err.Number: errD = Err.Description
 If Not wb Is Nothing Then
@@ -139,18 +122,18 @@ End Sub
 ' ================== ДОСТУП К СПРАВОЧНИКАМ ==================
 Public Function SprRows(ByVal tName As String) As Long
 Dim k As String
-k = TKey(DIRECT_FILE, DIRECT_SHEET, tName)
+k = TKey(DIRECT_FILE, tName)
 EnsureCache
-If Not mData.Exists(k) Then LoadTable DIRECT_FILE, DIRECT_SHEET, tName
+If Not mData.Exists(k) Then LoadTable DIRECT_FILE, tName
 CheckFresh k
 SprRows = mRows(k)
 End Function
 
 Public Function SprVal(ByVal tName As String, ByVal r As Long, ByVal c As Long) As Variant
     Dim k As String, a As Variant
-    k = TKey(DIRECT_FILE, DIRECT_SHEET, tName)
+    k = TKey(DIRECT_FILE, tName)
     EnsureCache
-    If Not mData.Exists(k) Then LoadTable DIRECT_FILE, DIRECT_SHEET, tName
+    If Not mData.Exists(k) Then LoadTable DIRECT_FILE, tName
     a = mData(k)
     SprVal = a(r, c)
 End Function
@@ -172,16 +155,15 @@ End Function
 
 ' ================== ДОСТУП К БАЗАМ ЭЛЕМЕНТОВ ==================
 Public Sub UseBase(ByVal code As String)
-Dim r As Long, k As String, f As String, sh As String, t As String
+Dim r As Long, k As String, f As String, t As String
 r = TypeRow(code)
 f = Trim$(CStr(SprVal("tTypes", r, 8)))
-sh = Trim$(CStr(SprVal("tTypes", r, 9)))
 t = Trim$(CStr(SprVal("tTypes", r, 7)))
 If Len(f) = 0 Or f = "-" Then _
 Err.Raise vbObjectError + 4, , "У типа «" & code & "» не задан файл базы."
-k = TKey(f, sh, t)
+k = TKey(f, t)
 EnsureCache
-If Not mData.Exists(k) Then LoadTable f, sh, t
+If Not mData.Exists(k) Then LoadTable f, t, code
 CheckFresh k
 If k = mArrKey Then Exit Sub
 mArr = mData(k)
@@ -286,7 +268,7 @@ End Sub
 
 ' ================== ОТЧЁТ О СВЕЖЕСТИ ==================
 Public Sub ПроверитьБазы()
-    Dim r As Long, code As String, f As String, sh As String, t As String
+    Dim r As Long, code As String, f As String, t As String
     Dim k As String, msg As String, ft As Date
     On Error GoTo fail
     EnsureCache
@@ -294,13 +276,12 @@ Public Sub ПроверитьБазы()
     For r = 1 To SprRows("tTypes")
         code = Trim$(CStr(SprVal("tTypes", r, 1)))
         f = Trim$(CStr(SprVal("tTypes", r, 8)))
-        sh = Trim$(CStr(SprVal("tTypes", r, 9)))
         t = Trim$(CStr(SprVal("tTypes", r, 7)))
         If Len(code) > 0 Then
             If Len(f) = 0 Or f = "-" Then
                 msg = msg & code & ": без файла" & vbCrLf
             Else
-                k = TKey(f, sh, t)
+                k = TKey(f, t)
                 If mData.Exists(k) Then
                     msg = msg & code & ": " & mRows(k) & " строк, загружено " & Format(mWhen(k), "hh:nn:ss")
                     On Error Resume Next
@@ -349,5 +330,171 @@ MsgBox "База устарела:" & vbCrLf & sPath & vbCrLf & vbCrLf & _
 "Файл изменён после загрузки. Выполните «Обновить базы».", _
 vbExclamation, "Базы устарели"
 End Sub
+
+
+
+' Имя листа в direct.xlsx служит только для навигации администратора.
+Public Function FindBaseTable(ByVal wb As Workbook, ByVal tableName As String) As ListObject
+    Dim ws As Worksheet, tbl As ListObject
+    For Each ws In wb.Worksheets
+        For Each tbl In ws.ListObjects
+            If StrComp(tbl.name, tableName, vbTextCompare) = 0 Then
+                Set FindBaseTable = tbl
+                Exit Function
+            End If
+        Next tbl
+    Next ws
+    Err.Raise vbObjectError + 711, , wb.name & ": отсутствует таблица " & tableName
+End Function
+
+' Проекция по заголовкам. Номера полей внутреннего массива сохраняют договор с формами.
+Private Function CatalogFields(ByVal tableName As String, ByVal code As String) As String
+    Select Case code
+        Case "PIPE_SMLS", "PIPE_SMLS_CD", "PIPE_WELD"
+            CatalogFields = "D|S|@DN|Масса|@Area|@Volume|"
+            If code = "PIPE_WELD" Then CatalogFields = CatalogFields & "НД_ТТ|"
+            CatalogFields = CatalogFields & "Ключ"
+        Case "ELBOW", "ELBOW_1DN": CatalogFields = "Тип|D|S|Угол|@DN|Масса|Ключ|Источник массы|R"
+        Case "TEE": CatalogFields = "D|S|D1|S1|@DN|F|H|r|Масса|Ключ|Источник массы"
+        Case "TRANS": CatalogFields = "D|S|D1|S1|@DN|L|Масса|Ключ|Источник массы"
+        Case "CAP": CatalogFields = "@DN|D|S|Масса|H|Ключ|Источник массы"
+        Case "FLANGE": CatalogFields = "DN|PN|Тип|Уплотнение|Ряд|Масса|Ключ|L"
+        Case "BLIND_FL": CatalogFields = "DN|PN|Ряд|Уплотнение|Масса|Ключ|L"
+        Case "BLIND_INT": CatalogFields = "Тип|Исполнение|DN|PN|Масса|Ключ|L"
+        Case "BOSS": CatalogFields = "Тип|Исполнение|Резьба|L|Масса|Ключ"
+        Case "SUP_STOP": CatalogFields = "D|Масса|Ключ"
+        Case "SUP_KH", "SUP_KP", "SUP_TO", "SUP_HB", "SUP_VP": CatalogFields = "D|Тип|Исполнение|Масса|Ключ"
+        Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F"
+            CatalogFields = "Наименование|DN|PN|Масса|L|Ключ|Масса редуктора|Масса электропривода|Масса пневмопривода"
+        Case Else
+            Select Case tableName
+                Case "tTypes": CatalogFields = "Код|Наименование|Маска|НД_сорт|НД_ТТ|ЕдИзм|Таблица|Файл|@Skip|ПорядокТипа|ГруппаИзделий"
+                Case "tD": CatalogFields = "D|DN"
+                Case "tGroups": CatalogFields = "Группа"
+                Case "tSteels": CatalogFields = "Сталь"
+                Case "tNormDocs": CatalogFields = "Префикс"
+                Case Else: Err.Raise vbObjectError + 712, , "Нет схемы таблицы " & tableName
+            End Select
+    End Select
+End Function
+
+Private Function CatalogData(ByVal tbl As ListObject, ByVal code As String) As Variant
+    Dim names As Variant, raw As Variant, result() As Variant, headers As Object, keys As Object
+    Dim keyFields As Variant, keyPart As Variant, expectedKey As String
+    Dim field As ListColumn, i As Long, j As Long, title As String, v As Variant, diameter As Double
+    Set headers = CreateObject("Scripting.Dictionary")
+    Set keys = CreateObject("Scripting.Dictionary")
+    headers.CompareMode = vbTextCompare
+    For Each field In tbl.ListColumns
+        headers.Add Trim$(field.name), field.Index
+    Next field
+    names = Split(CatalogFields(tbl.name, code), "|")
+    If Len(code) > 0 Then keyFields = Split(KeyColumns(code), "|")
+    raw = tbl.DataBodyRange.Value2
+    ReDim result(1 To tbl.ListRows.count, 1 To UBound(names) + 1)
+    For j = 0 To UBound(names)
+        title = names(j)
+        If Left$(title, 1) <> "@" And Not headers.Exists(title) Then _
+            Err.Raise vbObjectError + 713, , tbl.name & ": нет столбца " & title
+    Next j
+    For i = 1 To tbl.ListRows.count
+        For j = 0 To UBound(names)
+            title = names(j)
+            v = Empty
+            Select Case title
+                Case "@Skip"
+                Case "@DN"
+                    diameter = CDbl(raw(i, headers("D")))
+                    v = ExactCatalogDN(diameter)
+                Case "@Area": v = 4# * Atn(1#) * diameter / 1000#
+                Case "@Volume": v = Atn(1#) * ((diameter - 2# * CDbl(result(i, 2))) / 1000#) ^ 2
+                Case Else
+                    If IsArray(raw) Then v = raw(i, headers(title)) Else v = raw
+                    If IsError(v) Then GoTo invalidValue
+                    Select Case title
+                        Case "Сталь", "Исполнение", "Резьба", "Тип": v = Trim$(CStr(v))
+                        Case "НД_ТТ", "НД_сорт"
+                            If Trim$(CStr(v)) = "—" Then v = ""
+                        Case "Ключ", "Код"
+                            If Len(Trim$(CStr(v))) = 0 Or keys.Exists(CStr(v)) Then GoTo invalidValue
+                            If title = "Ключ" And Left$(v, Len(code) + 1) <> code & "|" Then GoTo invalidValue
+                            keys.Add CStr(v), True
+                        Case "Масса редуктора", "Масса электропривода", "Масса пневмопривода"
+                            If CStr(v) <> "—" Then
+                                If Not IsNumeric(v) Then GoTo invalidValue
+                                If CDbl(v) <= 0 Then GoTo invalidValue
+                            End If
+                        Case "Масса", "R", "D", "S", "D1", "S1", "L", "H", "F", "Угол", "DN", "PN"
+                            If Not IsNumeric(v) Then GoTo invalidValue
+                            If CDbl(v) <= 0 Then GoTo invalidValue
+                    End Select
+            End Select
+            result(i, j + 1) = v
+        Next j
+        If Len(code) > 0 Then
+            expectedKey = code
+            For Each keyPart In keyFields
+                v = raw(i, headers(CStr(keyPart)))
+                Select Case keyPart
+                    Case "Тип", "Исполнение", "Резьба", "Уплотнение"
+                        expectedKey = expectedKey & "|" & CStr(v)
+                    Case Else
+                        expectedKey = expectedKey & "|" & NumKey(v)
+                End Select
+            Next keyPart
+            title = "Ключ"
+            If expectedKey <> CStr(raw(i, headers(title))) Then GoTo invalidValue
+        End If
+    Next i
+    CatalogData = result
+    Exit Function
+invalidValue:
+    Err.Raise vbObjectError + 714, , tbl.name & ", строка " & i & ": проверьте поле " & title
+End Function
+
+' Одному DN могут соответствовать разные D. Подбор ведём только от наружного диаметра.
+Private Function ExactCatalogDN(ByVal diameter As Double) As Variant
+    Dim i As Long
+    For i = 1 To SprRows("tD")
+        If CDbl(SprVal("tD", i, 1)) = diameter Then
+            ExactCatalogDN = SprVal("tD", i, 2)
+            Exit Function
+        End If
+    Next i
+End Function
+
+Public Function SupportStopMass(ByVal diameter As Double) As Double
+    Dim fileName As String, cacheKey As String, data As Variant, i As Long
+    fileName = TypeField("SUP_KH", 8)
+    cacheKey = TKey(fileName, STOP_TABLE)
+    If Not mData.Exists(cacheKey) Then LoadTable fileName, STOP_TABLE, "SUP_STOP"
+    CheckFresh cacheKey
+    data = mData(cacheKey)
+    For i = 1 To UBound(data, 1)
+        If data(i, 3) = "SUP_STOP|" & NumKey(diameter) Then
+            SupportStopMass = CDbl(data(i, 2))
+            Exit Function
+        End If
+    Next i
+    Err.Raise vbObjectError + 715, , "Нет упора для D=" & NumTxt(diameter)
+End Function
+
+' Состав ключа каталога не включает материал, опции и ручную массу позиции.
+Private Function KeyColumns(ByVal code As String) As String
+    Select Case code
+        Case "PIPE_SMLS", "PIPE_SMLS_CD", "PIPE_WELD", "CAP": KeyColumns = "D|S"
+        Case "ELBOW", "ELBOW_1DN": KeyColumns = "D|S|Угол"
+        Case "TEE": KeyColumns = "D|S|D1|S1"
+        Case "TRANS": KeyColumns = "D|S|D1|S1|L"
+        Case "SUP_STOP": KeyColumns = "D"
+        Case "SUP_KH", "SUP_KP", "SUP_HB", "SUP_VP", "SUP_TO": KeyColumns = "D|Исполнение"
+        Case "FLANGE": KeyColumns = "DN|PN|Тип|Ряд|Уплотнение"
+        Case "BLIND_FL": KeyColumns = "DN|PN|Ряд|Уплотнение"
+        Case "BLIND_INT": KeyColumns = "Тип|Исполнение|DN|PN"
+        Case "BOSS": KeyColumns = "Тип|Исполнение|Резьба|L"
+        Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F": KeyColumns = "DN|PN"
+        Case Else: Err.Raise vbObjectError + 717, , "Нет правила ключа " & code
+    End Select
+End Function
 
 

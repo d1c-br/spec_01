@@ -38,7 +38,7 @@ Private Sub BrowseSettingsFolder(ByVal pathField As Object)
     Dim picker As Object, currentFolder As String
     Set picker = Application.FileDialog(4)
     With picker
-        .Title = "Выберите папку"
+        .title = "Выберите папку"
         .AllowMultiSelect = False
         If Len(Trim$(CStr(pathField.value))) > 0 Then
             currentFolder = ResolveProjectFolder(CStr(pathField.value), "")

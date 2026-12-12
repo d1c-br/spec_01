@@ -50,9 +50,7 @@ ByVal st As String, ByVal podk As Boolean)
     ws.Cells(r, col("КлючПозиции")).value = code & "|" & NumKey(d) & "|" & NumKey(s) & "|" & NumKey(ang) & "|" & st & "|" & IIf(podk, "П", "-")
     ws.Cells(r, col("ПорядокГруппы")).value = TypeField(code, 10)
     For k = 1 To BRows()
-    If Abs(BNum(k, 2, code) - d) < 0.001 _
-And Abs(BNum(k, 3, code) - s) < 0.001 _
-And BNum(k, 4, code) = 90 Then
+    If CStr(BVal(k, 7)) = code & "|" & NumKey(d) & "|" & NumKey(s) & "|90" Then
     ws.Cells(r, col("Масса 1 ед")).value = Application.WorksheetFunction.Round(CDbl(BVal(k, 6)) * ang / 90#, 2)
     ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
     ws.Cells(r, col("DNсорт")).value = BVal(k, 5)
@@ -92,10 +90,7 @@ Public Function TeeRow(ByVal d As Double, ByVal t As Double, ByVal d1 As Double,
     Dim r As Long
     UseBase "TEE"
     For r = 1 To BRows()
-    If Abs(BNum(r, 1, "tTees") - d) < 0.001 _
-And Abs(BNum(r, 2, "tTees") - t) < 0.001 _
-And Abs(BNum(r, 3, "tTees") - d1) < 0.001 _
-And Abs(BNum(r, 4, "tTees") - T1) < 0.001 Then
+    If CStr(BVal(r, 10)) = "TEE|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1) & "|" & NumKey(T1) Then
     TeeRow = r: Exit Function
     End If
     Next r
@@ -216,11 +211,7 @@ ByVal T1 As Double, ByVal L As Double) As Long
     Dim r As Long
     UseBase "TRANS"
     For r = 1 To BRows()
-    If Abs(BNum(r, 1, "tTransitions") - d) < 0.001 _
-And Abs(BNum(r, 2, "tTransitions") - t) < 0.001 _
-And Abs(BNum(r, 3, "tTransitions") - d1) < 0.001 _
-And Abs(BNum(r, 4, "tTransitions") - T1) < 0.001 _
-And Abs(BNum(r, 6, "tTransitions") - L) < 0.001 Then
+    If CStr(BVal(r, 8)) = "TRANS|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1) & "|" & NumKey(T1) & "|" & NumKey(L) Then
     TransRow = r: Exit Function
     End If
     Next r

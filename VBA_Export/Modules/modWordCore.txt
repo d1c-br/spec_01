@@ -109,7 +109,7 @@ Public Function NewDocFromTemplate(ByVal wdApp As Object, ByVal tplPath As Strin
         If isDotx Then
             Set docObj = wdApp.Documents.Add(tplPath)
         Else
-            Set docObj = wdApp.Documents.Open(Filename:=tplPath, ReadOnly:=True, AddToRecentFiles:=False)
+            Set docObj = wdApp.Documents.Open(fileName:=tplPath, ReadOnly:=True, AddToRecentFiles:=False)
         End If
         openError = Err.Number: openSource = Err.Source: openDescription = Err.Description
         On Error GoTo 0
@@ -182,7 +182,7 @@ Public Sub SaveDocWithRetry(ByVal wdDoc As Object, ByRef outPath As String)
     For attempt = 1 To 2
         On Error Resume Next
         Err.Clear
-        wdDoc.SaveAs2 Filename:=candidate, FileFormat:=12, AddToRecentFiles:=False
+        wdDoc.SaveAs2 fileName:=candidate, FileFormat:=12, AddToRecentFiles:=False
         saveError = Err.Number: saveMessage = Err.Description
         On Error GoTo 0
         If saveError = 0 Then

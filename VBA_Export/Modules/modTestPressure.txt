@@ -44,11 +44,11 @@ Private Function NumberOK(ByVal v As Variant) As Boolean
     NumberOK = IsNumeric(v)
 End Function
 
-Private Function ReadStressTable(ByVal wb As Workbook, ByVal sheetName As String, _
+Private Function ReadStressTable(ByVal wb As Workbook, _
                                  ByVal tableName As String, ByVal headers As String) As Variant
     Dim lo As ListObject, names As Variant, data As Variant
     Dim i As Long, j As Long, c As Long, out() As Variant
-    Set lo = wb.Worksheets(sheetName).ListObjects(tableName)
+    Set lo = FindBaseTable(wb, tableName)
     If lo.DataBodyRange Is Nothing Then Err.Raise vbObjectError + 701, , "Пустая таблица " & tableName
     names = Split(headers, "|")
     data = lo.DataBodyRange.Value2
@@ -85,9 +85,9 @@ Public Function LoadStressData(ByRef reason As String) As Boolean
         Set wb = Application.Workbooks.Open(path, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False, Notify:=False)
         opened = True
     End If
-    mProfiles = ReadStressTable(wb, "Расчетные профили", "tStressProfiles", _
+    mProfiles = ReadStressTable(wb, "tStressProfiles", _
         "Код|Тип|Сталь|НД|Группа|Размер|S от (искл.)|S до (вкл.)|Кривая|Статус|nт|nв|Вид текучести|t max|Источник|Условия|D от (вкл.)|D до (вкл.)")
-    mValues = ReadStressTable(wb, "Механические характеристики", "tStressValues", _
+    mValues = ReadStressTable(wb, "tStressValues", _
         "Кривая|Температура|Характеристика|МПа|Источник")
     mReady = True
     GoTo finish

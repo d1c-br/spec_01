@@ -3,6 +3,10 @@ COMPONENT: modEngineSupports   TYPE: Module
 ==============================================================================
 Option Explicit
 
+' Количество упоров в комплекте. Масса ХБ уже включает гайки.
+Private Const KH_STOPS As Long = 4
+Private Const HB_STOPS As Long = 2
+
 ' Исполнения, ключи, обозначения и запись опор.
 
 ' ==================== ОПОРЫ ====================
@@ -22,14 +26,13 @@ End Function
 
 Public Function SupportKey(ByVal sCode As String, ByVal d As Variant, _
                            ByVal exec As String, ByVal fixed As Boolean) As String
-    Dim s As String, sh As String
+    Dim s As String
     If Left$(sCode, 4) <> "SUP_" Then _
         Err.Raise vbObjectError + 34, , "Код опоры должен начинаться с SUP_: " & sCode
-    sh = Mid$(sCode, 5)
     s = exec
     If Right$(s, 1) = "в" Then s = Left$(s, Len(s) - 1)
     If Right$(s, 1) = "О" Then s = Left$(s, Len(s) - 1)
-    SupportKey = "SUP|" & sh & "|" & NumKey(d) & "|" & s & IIf(fixed, "|У", "")
+    SupportKey = sCode & "|" & NumKey(d) & "|" & s
 End Function
 
 Public Function SupportDes(ByVal sCode As String, ByVal d As Variant, ByVal exec As String, _
@@ -60,16 +63,19 @@ ByVal waste As Boolean, ByVal fixed As Boolean)
     dbKey = SupportKey(sCode, d, exec, fixed)
     desc = SupportDes(sCode, d, exec, steel, fixed)
     UseBase sCode
-    Application.EnableEvents = False
-    ClearPosParams r
     found = False
     For k = 1 To BRows()
     If CStr(BVal(k, 5)) = dbKey Then
     mass = BNum(k, 4, sCode)
+    If sCode = "SUP_KH" And fixed Then mass = mass + KH_STOPS * SupportStopMass(CDbl(d))
+    If sCode = "SUP_HB" And (baseExec = "Б" Or baseExec = "Г") Then _
+        mass = mass + HB_STOPS * SupportStopMass(CDbl(d))
     found = True
     Exit For
     End If
     Next k
+    Application.EnableEvents = False
+    ClearPosParams r
     ws.Cells(r, col("Наименование")).value = desc
     ws.Cells(r, col("Ед.изм.")).value = TypeField(sCode, 6)
     ws.Cells(r, col("Тип")).value = sCode
@@ -77,7 +83,7 @@ ByVal waste As Boolean, ByVal fixed As Boolean)
     ws.Cells(r, col("Исполн")).value = exec
     ws.Cells(r, col("Сталь")).value = steel
     ws.Cells(r, col("КлючБазы")).value = dbKey
-    ws.Cells(r, col("КлючПозиции")).value = dbKey & "|" & exec & "|" & steel
+    ws.Cells(r, col("КлючПозиции")).value = dbKey & "|" & exec & "|" & steel & IIf(fixed, "|У", "")
     ws.Cells(r, col("ПорядокГруппы")).value = TypeField(sCode, 10)
     If found Then
     ws.Cells(r, col("Масса 1 ед")).value = mass

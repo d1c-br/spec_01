@@ -17,7 +17,7 @@ Public Function ArmRow(ByVal code As String, ByVal dn As Double, ByVal pn As Dou
     Dim r As Long
     UseBase code
     For r = 1 To BRows()
-    If Abs(BNum(r, 2, code) - dn) < 0.001 And Abs(BNum(r, 3, code) - pn) < 0.001 Then
+    If CStr(BVal(r, 6)) = code & "|" & NumKey(dn) & "|" & NumKey(pn) Then
     ArmRow = r: Exit Function
     End If
     Next r

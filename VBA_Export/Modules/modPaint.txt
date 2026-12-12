@@ -36,12 +36,15 @@ Case Else: PaintableCode = False
 End Select
 End Function
 
-' Радиус отвода в долях DN. Когда добавите базу R=1DN - допишите код сюда.
-Public Function ElbowRadiusFactor(ByVal code As String) As Double
-    Select Case UCase$(Trim$(code))
-        Case "ELBOW_1DN": ElbowRadiusFactor = 1#
-        Case Else: ElbowRadiusFactor = 1.5
-    End Select
+' Радиус по каталожной записи 90° используется при любом угле.
+Public Function ElbowRadiusMm(ByVal ws As Worksheet, ByVal r As Long, ByVal code As String) As Double
+    Dim i As Long, key As String
+    key = code & "|" & NumKey(ws.Cells(r, col("D")).Value2) & "|" & NumKey(ws.Cells(r, col("S")).Value2) & "|90"
+    UseBase code
+    For i = 1 To BRows()
+        If CStr(BVal(i, 7)) = key Then ElbowRadiusMm = CDbl(BVal(i, 9)): Exit Function
+    Next i
+    Err.Raise vbObjectError + 716, , "Строка " & r & ": нет радиуса отвода " & key
 End Function
 
 Private Function OuterD(ByVal r As Long) As Double   ' мм
@@ -111,10 +114,10 @@ Public Function PaintAreaOfRow(ByVal r As Long, ByRef missing As Boolean) As Dou
         If un <> "м" Then Exit Function
         PaintAreaOfRow = PI * dM * q          ' количество уже в метрах
 ElseIf Left$(code, 5) = "ELBOW" Then
-dnM = NomDN(r) / 1000#
+dnM = ElbowRadiusMm(ws, r, code) / 1000#
 If dnM <= 0 Then Exit Function
 ang = ElbowAngle(r, missing)
-L = ElbowRadiusFactor(code) * dnM * (ang * PI / 180#)
+L = dnM * (ang * PI / 180#)
 PaintAreaOfRow = PI * dM * L * q
     ElseIf code = "TEE" Then
         L = TeeMainLenM(r, missing)           ' магистраль = 2*F из базы

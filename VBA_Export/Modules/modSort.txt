@@ -29,7 +29,7 @@ Public Sub PrepareElementSort()
         code = UCase$(Trim$(CStr(SprVal("tTypes", i, 1))))
         If Len(code) > 0 Then
             priority = SprVal("tTypes", i, 10)
-            If Not IsNumeric(priority) Then Err.Raise vbObjectError + 145, , "В tTypes не задан ПорядокГруппы для " & code
+            If Not IsNumeric(priority) Then Err.Raise vbObjectError + 145, , "В tTypes не задан ПорядокТипа для " & code
             mType(code) = CDbl(priority)
             mTypeSequence(code) = i
         End If
@@ -169,7 +169,7 @@ Public Sub FillElementSortKey(ByVal ws As Worksheet, ByVal r As Long, ByRef resu
                 AddCatalogKey result, 4, mSteels, steelCode
             Case "SUP_KH", "SUP_KP", "SUP_HB", "SUP_VP", "SUP_TO"
                 .NumberKey(1) = -d
-                FillSupportOrder result, code, execCode, SortFieldText(data, "КлючБазы"), steelCode
+                FillSupportOrder result, code, execCode, SortFieldText(data, "КлючБазы") & SortFieldText(data, "КлючПозиции"), steelCode
             Case "FLANGE", "BLIND_FL"
                 If code = "FLANGE" Then .NumberKey(1) = FixedOrder(CStr(SortFieldNumber(data, "ТипФ")), Array("11", "1"))
                 .NumberKey(2) = -dn
@@ -211,7 +211,7 @@ Private Sub FillSupportOrder(ByRef result As ElementSortKey, ByVal code As Strin
                 .NumberKey(3) = UNKNOWN_RANK
                 If IsNumeric(executionNo) Then .NumberKey(3) = CDbl(executionNo)
                 .NumberKey(4) = IIf(cutout, 0, 1)
-                If code = "SUP_KH" Then .NumberKey(5) = IIf(Right$(baseKeyText, 2) = "|У", 0, 1)
+                If code = "SUP_KH" Then .NumberKey(5) = IIf(InStr(baseKeyText, "|У") > 0, 0, 1)
             Case "SUP_HB"
                 .NumberKey(2) = FixedOrder(plainExec, Array("А", "Б", "В", "Г"))
             Case "SUP_VP"

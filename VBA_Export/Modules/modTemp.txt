@@ -226,7 +226,7 @@ If Not tempTypeColumn Is Nothing Then lr.Range.Cells(1, tempTypeColumn.Index).Va
 lr.Range.Cells(1, 1).WrapText = True
 saveEntry:
 If created Then
-wb.SaveAs Filename:=sPath, FileFormat:=51
+wb.SaveAs fileName:=sPath, FileFormat:=51
 Else
 wb.Save
 End If

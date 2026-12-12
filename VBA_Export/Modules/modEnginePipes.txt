@@ -11,7 +11,7 @@ Public Function PipeRowEx(ByVal code As String, ByVal d As Double, ByVal s As Do
     Dim r As Long
     UseBase code
     For r = 1 To BRows()
-    If Abs(BNum(r, 1, code) - d) < 0.001 And Abs(BNum(r, 2, code) - s) < 0.001 Then
+    If CStr(BVal(r, IIf(code = "PIPE_WELD", 8, 7))) = code & "|" & NumKey(d) & "|" & NumKey(s) Then
     PipeRowEx = r: Exit Function
     End If
     Next r

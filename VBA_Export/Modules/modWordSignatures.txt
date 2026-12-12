@@ -161,7 +161,7 @@ Private Sub InsertFooterSignature(ByVal footerShapes As Object, ByVal surnameFie
     Set insertionPoint = signatureCell.Range.Duplicate
     insertionPoint.Collapse 1
     lineHeight = insertionPoint.ParagraphFormat.LineSpacing
-    Set picture = footerShapes.AddPicture(Filename:=imagePath, LinkToFile:=False, _
+    Set picture = footerShapes.AddPicture(fileName:=imagePath, LinkToFile:=False, _
                                           SaveWithDocument:=True, Anchor:=insertionPoint)
     If picture.Width <= 0 Or picture.Height <= 0 Then GoTo failed
     picture.LockAspectRatio = -1

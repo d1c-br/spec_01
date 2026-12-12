@@ -25,7 +25,7 @@ Public Sub ShowFor(ByVal targetCell As Range)
     dbKeyStr = CStr(ws.Cells(r, col("КлючБазы")).value)
     execStr = CStr(ws.Cells(r, col("Исполн")).value)
     mLoading = True
-    Me.chkFixed.value = (InStr(dbKeyStr, "|У") > 0)
+    Me.chkFixed.value = (InStr(dbKeyStr, "|У") > 0 Or Right$(CStr(ws.Cells(r, col("КлючПозиции")).Value2), 2) = "|У")
     Me.chkWaste.value = (Right$(execStr, 1) = "в")
     If Me.chkWaste.value Then execStr = Left$(execStr, Len(execStr) - 1)
     Me.chkWelded.value = (InStr(execStr, "С") > 0)
