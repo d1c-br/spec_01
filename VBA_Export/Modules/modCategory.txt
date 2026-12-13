@@ -10,7 +10,6 @@ Private Const C_STATE As Long = 9      ' I(s): состояние среды
 Private Const C_CATG As Long = 9       ' I(s+1): категория ГОСТ (видимый результат)
 Private Const C_CATT As Long = 9       ' I(s+2): категория ТР ТС (видимый результат)
 Private Const C_CLASS As Long = 28     ' AB: служебное хранение классов (строки s+1, s+2)
-Private mDnMap As Object
 
 Private Const FLAG_NOT_CALC As Long = 13434879   ' RGB(255,242,204) - "не рассчитано"
 
@@ -19,14 +18,14 @@ Private Const FLAG_NOT_CALC As Long = 13434879   ' RGB(255,242,204) - "не ра
 ' Вызывается из Лист1 при вводе в I(s+1): разбирает класс, хранит, пересчитывает
 Public Sub SetClassGOST(ByVal s As Long, ByVal rawInput As String)
     If IsDemolitionSection(s) Then Exit Sub
-    modLayout.ShSv().Cells(s + 1, C_CLASS).value = ParseClassGOST(rawInput)
+    modLayout.ShSv().cells(s + 1, C_CLASS).value = ParseClassGOST(rawInput)
     RecalcCategories s
 End Sub
 
 ' Вызывается из Лист1 при вводе в I(s+2)
 Public Sub SetClassTRTS(ByVal s As Long, ByVal rawInput As String)
     If IsDemolitionSection(s) Then Exit Sub
-    modLayout.ShSv().Cells(s + 2, C_CLASS).value = ParseClassTRTS(rawInput)
+    modLayout.ShSv().cells(s + 2, C_CLASS).value = ParseClassTRTS(rawInput)
     RecalcCategories s
 End Sub
 
@@ -43,14 +42,14 @@ Public Sub RecalcCategories(ByVal s As Long)
     Set ws = modLayout.ShSv()
     ApplyVacuumMode s
 
-    stateCode = Trim$(CStr(ws.Cells(s, C_STATE).value))
-    klass = Trim$(CStr(ws.Cells(s + 1, C_CLASS).value))
-    grp = Trim$(CStr(ws.Cells(s + 2, C_CLASS).value))
+    stateCode = Trim$(CStr(ws.cells(s, C_STATE).value))
+    klass = Trim$(CStr(ws.cells(s + 1, C_CLASS).value))
+    grp = Trim$(CStr(ws.cells(s + 2, C_CLASS).value))
     vac = (UCase$(stateCode) = "ВАКУУМ")
     stateTRTS = MediumStateToTRTS(stateCode)
 
-    press = ToDbl(ws.Cells(s + 3, C_D).value)   ' расчётное давление / разрежение
-    temp = ToDbl(ws.Cells(s + 1, C_D).value)    ' расчётная температура
+    press = ToDbl(ws.cells(s + 3, C_D).value)   ' расчётное давление / разрежение
+    temp = ToDbl(ws.cells(s + 1, C_D).value)    ' расчётная температура
     diam = MaxPipeDN(s)
 
     ' --- ГОСТ ---
@@ -81,20 +80,20 @@ Public Sub ApplyVacuumMode(ByVal s As Long)
     Dim ws As Worksheet, vac As Boolean, r As Long
     If IsDemolitionSection(s) Then Exit Sub
     Set ws = modLayout.ShSv()
-    vac = (UCase$(Trim$(CStr(ws.Cells(s, C_STATE).value))) = "ВАКУУМ")
+    vac = (UCase$(Trim$(CStr(ws.cells(s, C_STATE).value))) = "ВАКУУМ")
 
     If vac Then
-        ws.Cells(s + 2, C_LABEL).value = "Рабочее разрежение, МПа:"
-        ws.Cells(s + 3, C_LABEL).value = "Расчётное разрежение, МПа:"
+        ws.cells(s + 2, C_LABEL).value = "Рабочее разрежение, МПа:"
+        ws.cells(s + 3, C_LABEL).value = "Расчётное разрежение, МПа:"
     Else
-        ws.Cells(s + 2, C_LABEL).value = "Рабочее давление, МПа:"
-        ws.Cells(s + 3, C_LABEL).value = "Расчётное давление, МПа:"
+        ws.cells(s + 2, C_LABEL).value = "Рабочее давление, МПа:"
+        ws.cells(s + 3, C_LABEL).value = "Расчётное давление, МПа:"
     End If
 
     For r = s + 2 To s + 3
         On Error Resume Next
-        ws.Cells(r, C_D).Validation.Delete
-        With ws.Cells(r, C_D).Validation
+        ws.cells(r, C_D).Validation.Delete
+        With ws.cells(r, C_D).Validation
             If vac Then
                 .Add Type:=xlValidateDecimal, AlertStyle:=xlValidAlertStop, _
                      Operator:=xlBetween, Formula1:="0.0001", Formula2:="0.9999"
@@ -254,16 +253,16 @@ Private Sub WriteResult(ws As Worksheet, ByVal r As Long, ByVal c As Long, _
                         ByVal klass As String, ByVal shown As String, _
                         ByVal ok As Boolean, ByVal isEmptyClass As Boolean)
     If isEmptyClass Then
-        ws.Cells(r, c).ClearContents
-        ws.Cells(r, c).Interior.Pattern = xlNone
+        ws.cells(r, c).ClearContents
+        ws.cells(r, c).Interior.Pattern = xlNone
         Exit Sub
     End If
-    ws.Cells(r, c).NumberFormat = "@"
-    ws.Cells(r, c).value = shown
+    ws.cells(r, c).NumberFormat = "@"
+    ws.cells(r, c).value = shown
     If ok Then
-        ws.Cells(r, c).Interior.Pattern = xlNone
+        ws.cells(r, c).Interior.Pattern = xlNone
     Else
-        ws.Cells(r, c).Interior.Color = FLAG_NOT_CALC
+        ws.cells(r, c).Interior.Color = FLAG_NOT_CALC
     End If
 End Sub
 
@@ -281,7 +280,7 @@ End Function
 
 Private Function HasNum(ws As Worksheet, ByVal r As Long, ByVal c As Long) As Boolean
     Dim v As Variant
-    v = ws.Cells(r, c).value
+    v = ws.cells(r, c).value
     HasNum = (Not IsEmpty(v)) And IsNumeric(v)
 End Function
 
@@ -290,46 +289,12 @@ Private Function ToDbl(ByVal v As Variant) As Double
     If IsNumeric(v) Then ToDbl = CDbl(v) Else ToDbl = val(Replace(Trim$(CStr(v)), ",", "."))
 End Function
 
-' Соответствие D -> DN из справочной таблицы tD (кол.1 = D, кол.2 = DN)
-Private Sub LoadDnMap()
-    Dim r As Long, dv As Variant, nv As Variant
-    Set mDnMap = CreateObject("Scripting.Dictionary")
-    r = 1
-    Do While r <= 500
-        dv = Empty
-        On Error Resume Next
-        dv = SprVal("tD", r, 1)
-        If Err.Number <> 0 Then
-            Err.Clear
-            On Error GoTo 0
-            Exit Do
-        End If
-        On Error GoTo 0
-        If IsEmpty(dv) Or Len(Trim$(CStr(dv))) = 0 Then Exit Do
-        nv = Empty
-        On Error Resume Next
-        nv = SprVal("tD", r, 2)
-        On Error GoTo 0
-        If IsNumeric(dv) And IsNumeric(nv) Then
-            If Not mDnMap.Exists(CDbl(dv)) Then mDnMap.Add CDbl(dv), CDbl(nv)
-        End If
-        r = r + 1
-    Loop
-End Sub
-
 Public Function DnFromD(ByVal d As Double) As Double
-    If mDnMap Is Nothing Then LoadDnMap
-    If mDnMap.Exists(d) Then
-        DnFromD = mDnMap(d)
-        Exit Function
-    End If
-    Err.Raise vbObjectError + 718, , "В tD отсутствует точное соответствие для D=" & NumTxt(d)
+    Dim dn As Variant
+    dn = ExactCatalogDN(d)
+    If IsEmpty(dn) Then Err.Raise vbObjectError + 718, , "В tD отсутствует точное соответствие для D=" & NumTxt(d)
+    DnFromD = CDbl(dn)
 End Function
-
-' Сброс кэша соответствия (после правки tD)
-Public Sub СброситьКэшDn()
-    Set mDnMap = Nothing
-End Sub
 
 Public Function MaxPipeDN(ByVal s As Long) As Double
     Dim ws As Worksheet, r As Long, e As Long
@@ -340,7 +305,7 @@ Public Function MaxPipeDN(ByVal s As Long) As Double
         dn = RowDN(ws, r)
         If dn > 0 Then
             If dn > anyMax Then anyMax = dn
-            t = UCase$(Trim$(CStr(ws.Cells(r, modLayout.col("Тип")).value)))
+            t = UCase$(Trim$(CStr(ws.cells(r, modLayout.col("Тип")).value)))
             If Left$(t, 4) = "PIPE" Then
                 If dn > pipeMax Then pipeMax = dn
             End If
@@ -352,12 +317,12 @@ End Function
 ' Номинальный диаметр строки: сначала DN, иначе из наружного D
 Private Function RowDN(ws As Worksheet, ByVal r As Long) As Double
     Dim v As Variant, d As Double
-    If Left$(CStr(ws.Cells(r, modLayout.col("Тип")).Value2), 4) = "SUP_" Then Exit Function
-    v = ws.Cells(r, modLayout.col("DN")).value
+    If Left$(CStr(ws.cells(r, modLayout.col("Тип")).Value2), 4) = "SUP_" Then Exit Function
+    v = ws.cells(r, modLayout.col("DN")).value
     If IsNumeric(v) And Not IsEmpty(v) Then
         If CDbl(v) > 0 Then RowDN = CDbl(v): Exit Function
     End If
-    v = ws.Cells(r, modLayout.col("D")).value
+    v = ws.cells(r, modLayout.col("D")).value
     If IsNumeric(v) And Not IsEmpty(v) Then
         d = CDbl(v)
         If d > 0 Then RowDN = DnFromD(d)

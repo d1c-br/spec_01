@@ -64,16 +64,6 @@ Set mNames = Nothing
 mLoaded = False
 End Sub
 
-Private Function FindOpenBookLocal(ByVal sPath As String) As Workbook
-Dim w As Workbook
-For Each w In Application.Workbooks
-If StrComp(w.FullName, sPath, vbTextCompare) = 0 Then
-Set FindOpenBookLocal = w
-Exit Function
-End If
-Next w
-End Function
-
 Private Sub EnsureNames()
 Dim sPath As String, wb As Workbook, ws As Worksheet, lo As ListObject
 Dim a As Variant, i As Long, tempKindIndex As Long, tempIdentity As String
@@ -90,7 +80,7 @@ If Dir(sPath) = "" Then Exit Sub
 Application.ScreenUpdating = False
 Application.EnableEvents = False
 Application.DisplayAlerts = False
-Set wb = FindOpenBookLocal(sPath)
+Set wb = FindOpenBook(sPath)
 wasOpen = Not wb Is Nothing
 If Not wasOpen Then
 Set wb = Application.Workbooks.Open(sPath, ReadOnly:=True, UpdateLinks:=0, AddToMru:=False)
@@ -125,7 +115,7 @@ End Sub
 
 Private Function TempKindColumnIndex(ByVal lo As ListObject) As Long
     On Error Resume Next
-    TempKindColumnIndex = lo.ListColumns("Тип элемента").Index
+    TempKindColumnIndex = lo.ListColumns("Тип элемента").index
     On Error GoTo 0
 End Function
 
@@ -165,7 +155,7 @@ ws.Range("A1:I1").value = Array("Наименование", "Масса 1 ед",
 "Автор", "Участок", "Статус", "Комментарий админа", "Книга")
 Set lo = ws.ListObjects.Add(xlSrcRange, ws.Range("A1:I1"), , xlYes)
 lo.name = TEMP_TABLE
-ws.Rows(1).Font.Bold = True
+ws.rows(1).Font.bold = True
 ws.Columns("A").ColumnWidth = 70
 ws.Columns("B").ColumnWidth = 12
 ws.Columns("C").ColumnWidth = 9
@@ -176,7 +166,7 @@ ws.Columns("G").ColumnWidth = 14
 ws.Columns("H").ColumnWidth = 34
 ws.Columns("I").ColumnWidth = 30
 Else
-Set wb = FindOpenBookLocal(sPath)
+Set wb = FindOpenBook(sPath)
 wasOpen = Not wb Is Nothing
 If wasOpen Then Err.Raise vbObjectError + 75, , "Закройте открытую временную базу и повторите."
 Set wb = Application.Workbooks.Open(sPath, UpdateLinks:=0, AddToMru:=False)
@@ -187,8 +177,8 @@ Set ws = wb.Worksheets(TEMP_SHEET)
 Set lo = ws.ListObjects(TEMP_TABLE)
 End If
 For Each entry In lo.ListRows
-    If TempKey(CStr(entry.Range.Cells(1, 1).Value2), CStr(entry.Range.Cells(1, 3).Value2), _
-               entry.Range.Cells(1, 2).Value2) = tempIdentity Then
+    If TempKey(CStr(entry.Range.cells(1, 1).Value2), CStr(entry.Range.cells(1, 3).Value2), _
+               entry.Range.cells(1, 2).Value2) = tempIdentity Then
         Set lr = entry
         Exit For
     End If
@@ -202,28 +192,28 @@ Else
     Set tempTypeColumn = lo.ListColumns("Тип элемента")
 End If
 If Not lr Is Nothing Then
-    currentClassification = CStr(lr.Range.Cells(1, tempTypeColumn.Index).Value2)
+    currentClassification = CStr(lr.Range.cells(1, tempTypeColumn.index).Value2)
     If Not changeTypeOnly And Len(Trim$(currentClassification)) > 0 Then
         classifiedCode = CanonicalNonstandardType(currentClassification)
         wb.Close SaveChanges:=False
         GoTo sent
     End If
-    lr.Range.Cells(1, tempTypeColumn.Index).Value2 = classifiedCode
+    lr.Range.cells(1, tempTypeColumn.index).Value2 = classifiedCode
     GoTo saveEntry
 End If
 Set lr = lo.ListRows.Add
-lr.Range.Cells(1, 1).value = nm
-lr.Range.Cells(1, 2).value = mass
-lr.Range.Cells(1, 2).NumberFormat = "0.00"
-lr.Range.Cells(1, 3).value = unit
-lr.Range.Cells(1, 4).value = Date
-lr.Range.Cells(1, 4).NumberFormat = "dd.mm.yyyy"
-lr.Range.Cells(1, 5).value = TempAuthor()
-lr.Range.Cells(1, 6).value = sec
-lr.Range.Cells(1, 7).value = "Новый"
-lr.Range.Cells(1, 9).value = ThisWorkbook.name
-If Not tempTypeColumn Is Nothing Then lr.Range.Cells(1, tempTypeColumn.Index).Value2 = classifiedCode
-lr.Range.Cells(1, 1).WrapText = True
+lr.Range.cells(1, 1).value = nm
+lr.Range.cells(1, 2).value = mass
+lr.Range.cells(1, 2).NumberFormat = "0.00"
+lr.Range.cells(1, 3).value = unit
+lr.Range.cells(1, 4).value = Date
+lr.Range.cells(1, 4).NumberFormat = "dd.mm.yyyy"
+lr.Range.cells(1, 5).value = TempAuthor()
+lr.Range.cells(1, 6).value = sec
+lr.Range.cells(1, 7).value = "Новый"
+lr.Range.cells(1, 9).value = ThisWorkbook.name
+If Not tempTypeColumn Is Nothing Then lr.Range.cells(1, tempTypeColumn.index).Value2 = classifiedCode
+lr.Range.cells(1, 1).WrapText = True
 saveEntry:
 If created Then
 wb.SaveAs fileName:=sPath, FileFormat:=51
@@ -318,35 +308,35 @@ End Function
 
 Public Function LocalNonstandardType(ByVal ws As Worksheet, ByVal r As Long) As String
     Dim rowStatus As String
-    rowStatus = CStr(ws.Cells(r, col("Статус")).Value2)
+    rowStatus = CStr(ws.cells(r, col("Статус")).Value2)
     If rowStatus = "НЕСТАНДАРТ" Or rowStatus = "НЕСТАНДАРТ ОТПРАВЛЕН" Then
-        LocalNonstandardType = CanonicalNonstandardType(CStr(ws.Cells(r, col("ПарамАрм")).Value2))
+        LocalNonstandardType = CanonicalNonstandardType(CStr(ws.cells(r, col("ПарамАрм")).Value2))
     End If
 End Function
 
 Private Function PositionTempKey(ByVal ws As Worksheet, ByVal r As Long) As String
     Dim rawName As Variant, rawUnit As Variant
-    rawName = ws.Cells(r, col("Наименование")).Value2
-    rawUnit = ws.Cells(r, col("Ед.изм.")).Value2
+    rawName = ws.cells(r, col("Наименование")).Value2
+    rawUnit = ws.cells(r, col("Ед.изм.")).Value2
     If IsError(rawName) Or IsError(rawUnit) Then Exit Function
-    PositionTempKey = TempKey(CStr(rawName), CStr(rawUnit), ws.Cells(r, col("Масса 1 ед")).Value2)
+    PositionTempKey = TempKey(CStr(rawName), CStr(rawUnit), ws.cells(r, col("Масса 1 ед")).Value2)
 End Function
 
 Private Sub SetRegisteredType(ByVal ws As Worksheet, ByVal r As Long, ByVal classifiedCode As String)
-    ws.Cells(r, col("ПарамАрм")).Value2 = classifiedCode
-    ws.Cells(r, col("КлючПозиции")).Value2 = PositionTempKey(ws, r)
-    ws.Cells(r, col("Статус")).Value2 = "НЕСТАНДАРТ ОТПРАВЛЕН"
+    ws.cells(r, col("ПарамАрм")).Value2 = classifiedCode
+    ws.cells(r, col("КлючПозиции")).Value2 = PositionTempKey(ws, r)
+    ws.cells(r, col("Статус")).Value2 = "НЕСТАНДАРТ ОТПРАВЛЕН"
 End Sub
 
 Public Sub RecognizeLocalNonstandard(ByVal ws As Worksheet, ByVal r As Long, Optional ByVal identityEdited As Boolean = False)
     Dim tempIdentity As String, sourceRow As Long, classifiedCode As String, oldClass As String
-    If Len(CStr(ws.Cells(r, col("Тип")).Value2)) > 0 Then Exit Sub
+    If Len(CStr(ws.cells(r, col("Тип")).Value2)) > 0 Then Exit Sub
     If Not identityEdited And Len(LocalNonstandardType(ws, r)) > 0 Then Exit Sub
     oldClass = LocalNonstandardType(ws, r)
     tempIdentity = PositionTempKey(ws, r)
     If Len(tempIdentity) > 0 Then
-        If CStr(ws.Cells(r, col("Статус")).Value2) = "НЕСТАНДАРТ ОТПРАВЛЕН" Then
-            If CStr(ws.Cells(r, col("КлючПозиции")).Value2) = tempIdentity Then Exit Sub
+        If CStr(ws.cells(r, col("Статус")).Value2) = "НЕСТАНДАРТ ОТПРАВЛЕН" Then
+            If CStr(ws.cells(r, col("КлючПозиции")).Value2) = tempIdentity Then Exit Sub
         End If
         EnsureNames
         If mNames.Exists(tempIdentity) Then
@@ -354,7 +344,7 @@ Public Sub RecognizeLocalNonstandard(ByVal ws As Worksheet, ByVal r As Long, Opt
         Else
             For sourceRow = 1 To LastUsedRow()
                 If sourceRow <> r Then
-                    If CStr(ws.Cells(sourceRow, col("Статус")).Value2) = "НЕСТАНДАРТ ОТПРАВЛЕН" Then
+                    If CStr(ws.cells(sourceRow, col("Статус")).Value2) = "НЕСТАНДАРТ ОТПРАВЛЕН" Then
                         If PositionTempKey(ws, sourceRow) = tempIdentity Then
                             classifiedCode = LocalNonstandardType(ws, sourceRow)
                             Exit For
@@ -367,25 +357,25 @@ Public Sub RecognizeLocalNonstandard(ByVal ws As Worksheet, ByVal r As Long, Opt
     If Len(classifiedCode) > 0 Then
         SetRegisteredType ws, r, classifiedCode
     ElseIf Len(oldClass) > 0 Then
-        ws.Cells(r, col("КлючПозиции")).ClearContents
-        ws.Cells(r, col("Статус")).Value2 = "НЕСТАНДАРТ"
+        ws.cells(r, col("КлючПозиции")).ClearContents
+        ws.cells(r, col("Статус")).Value2 = "НЕСТАНДАРТ"
     End If
 End Sub
 
 Public Function KeepRegisteredIdentity(ByVal ws As Worksheet, ByVal r As Long) As Boolean
     Dim tempIdentity As String
-    If CStr(ws.Cells(r, col("Статус")).Value2) <> "НЕСТАНДАРТ ОТПРАВЛЕН" Then Exit Function
+    If CStr(ws.cells(r, col("Статус")).Value2) <> "НЕСТАНДАРТ ОТПРАВЛЕН" Then Exit Function
     tempIdentity = PositionTempKey(ws, r)
-    If Len(tempIdentity) > 0 Then KeepRegisteredIdentity = (CStr(ws.Cells(r, col("КлючПозиции")).Value2) = tempIdentity)
+    If Len(tempIdentity) > 0 Then KeepRegisteredIdentity = (CStr(ws.cells(r, col("КлючПозиции")).Value2) = tempIdentity)
 End Function
 
 Public Sub StoreRegisteredIdentities()
     Dim ws As Worksheet, r As Long
     Set ws = ShSv()
     For r = 1 To LastUsedRow()
-        If CStr(ws.Cells(r, col("Статус")).Value2) = "НЕСТАНДАРТ ОТПРАВЛЕН" Then
-            If Len(CStr(ws.Cells(r, col("КлючПозиции")).Value2)) = 0 Then _
-                ws.Cells(r, col("КлючПозиции")).Value2 = PositionTempKey(ws, r)
+        If CStr(ws.cells(r, col("Статус")).Value2) = "НЕСТАНДАРТ ОТПРАВЛЕН" Then
+            If Len(CStr(ws.cells(r, col("КлючПозиции")).Value2)) = 0 Then _
+                ws.cells(r, col("КлючПозиции")).Value2 = PositionTempKey(ws, r)
         End If
     Next r
 End Sub
@@ -393,11 +383,11 @@ End Sub
 Private Sub ApplyRegisteredType(ByVal ws As Worksheet, ByVal tempIdentity As String, ByVal classifiedCode As String)
     Dim r As Long, hdrRow As Long, areaEndRow As Long, changed As Boolean
     For hdrRow = 1 To LastUsedRow()
-        If CStr(ws.Cells(hdrRow, MARKCOL).Value2) = "HDR" Then
+        If CStr(ws.cells(hdrRow, MARKCOL).Value2) = "HDR" Then
             changed = False
             areaEndRow = BlockEnd(hdrRow)
             For r = hdrRow + 1 To areaEndRow
-                If Len(CStr(ws.Cells(r, col("Тип")).Value2)) = 0 Then
+                If Len(CStr(ws.cells(r, col("Тип")).Value2)) = 0 Then
                     If PositionTempKey(ws, r) = tempIdentity Then
                         SetRegisteredType ws, r, classifiedCode
                         changed = True
@@ -416,7 +406,7 @@ Public Sub SaveLocalNonstandard(ByVal r As Long, ByVal itemName As String, ByVal
     Set ws = ShSv()
     h = HdrOf(r)
     If h <= 0 Then Exit Sub
-    alreadySent = (CStr(ws.Cells(r, col("Статус")).Value2) = "НЕСТАНДАРТ ОТПРАВЛЕН")
+    alreadySent = (CStr(ws.cells(r, col("Статус")).Value2) = "НЕСТАНДАРТ ОТПРАВЛЕН")
     priorEvents = Application.EnableEvents
     On Error GoTo failed
     Application.EnableEvents = False
@@ -431,12 +421,12 @@ Public Sub SaveLocalNonstandard(ByVal r As Long, ByVal itemName As String, ByVal
     End If
     If Len(LocalNonstandardType(ws, r)) = 0 Then
         ClearTechParams r
-        ws.Cells(r, col("Наименование")).Value2 = itemName
-        ws.Cells(r, col("Ед.изм.")).Value2 = unitValue
-        ws.Cells(r, col("Масса 1 ед")).Value2 = unitMass
+        ws.cells(r, col("Наименование")).Value2 = itemName
+        ws.cells(r, col("Ед.изм.")).Value2 = unitValue
+        ws.cells(r, col("Масса 1 ед")).Value2 = unitMass
     End If
-    ws.Cells(r, col("ПарамАрм")).Value2 = classifiedCode
-    ws.Cells(r, col("Статус")).Value2 = "НЕСТАНДАРТ"
+    ws.cells(r, col("ПарамАрм")).Value2 = classifiedCode
+    ws.cells(r, col("Статус")).Value2 = "НЕСТАНДАРТ"
     If requestSend Then
         s = SecOfHdr(h)
         location = ReportAreaLabel(ws, s)

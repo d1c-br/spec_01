@@ -33,21 +33,21 @@ Public Sub CollectAKZAreas(ByRef coatingAreas As AKZAreas, ByRef missingRows As 
     casingWord.Pattern = "(^|[^А-Яа-яЁёA-Za-z0-9_])футляр($|[^А-Яа-яЁёA-Za-z0-9_])"
     casingWord.IgnoreCase = True
     For s = 1 To LastUsedRow()
-        If CStr(ws.Cells(s, MARKCOL).Value2) = "SEC" Then
+        If CStr(ws.cells(s, MARKCOL).Value2) = "SEC" Then
             h = s + 4
-            If Not IsDemolitionSection(s) And CStr(ws.Cells(h, MARKCOL).Value2) = "HDR" Then
+            If Not IsDemolitionSection(s) And CStr(ws.cells(h, MARKCOL).Value2) = "HDR" Then
                 e = BlockEnd(h)
-                ins = LCase$(Trim$(CStr(ws.Cells(s + 3, 2).Value2)))
+                ins = LCase$(Trim$(CStr(ws.cells(s + 3, 2).Value2)))
                 insulated = (Len(ins) > 0 And InStr(ins, "без изоляции") = 0)
-                gas = IsGasFlow(CStr(ws.Cells(s, 2).Value2))
+                gas = IsGasFlow(CStr(ws.cells(s, 2).Value2))
                 For r = h + 1 To e
                     missing = False
                     area = PaintAreaOfRow(r, missing)
                     If missing Then missingRows = missingRows + 1
                     If area > 0 Then
-                        underground = (StrComp(Trim$(CStr(ws.Cells(r, COL_HEIGHT).Value2)), "Подземная", vbTextCompare) = 0)
-                        materialCode = UCase$(Trim$(CStr(ws.Cells(r, typeCol).Value2)))
-                        If IsAKZCasing(materialCode, CStr(ws.Cells(r, noteCol).Value2), casingWord) Then
+                        underground = (StrComp(Trim$(CStr(ws.cells(r, COL_HEIGHT).Value2)), "Подземная", vbTextCompare) = 0)
+                        materialCode = UCase$(Trim$(CStr(ws.cells(r, typeCol).Value2)))
+                        If IsAKZCasing(materialCode, CStr(ws.cells(r, noteCol).Value2), casingWord) Then
                             coatingAreas.Casing = coatingAreas.Casing + area
                         ElseIf underground Then
                             If insulated Then coatingAreas.BelowInsulated = coatingAreas.BelowInsulated + area Else coatingAreas.BelowBare = coatingAreas.BelowBare + area

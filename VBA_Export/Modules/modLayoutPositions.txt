@@ -10,11 +10,11 @@ Public Sub ПеренумероватьБлок(ByVal h As Long, Optional ByVal 
     cB = col("Наименование"): cA = col("№")
     n = 0
     For r = h + 1 To BlockEnd(h)
-    If Len(Trim$(CStr(ShSv().Cells(r, cB).value))) > 0 Then
+    If Len(Trim$(CStr(ShSv().cells(r, cB).value))) > 0 Then
     n = n + 1
-    ShSv().Cells(r, cA).value = n
+    ShSv().cells(r, cA).value = n
     Else
-    ShSv().Cells(r, cA).ClearContents
+    ShSv().cells(r, cA).ClearContents
     End If
     Next r
     On Error Resume Next
@@ -33,7 +33,7 @@ Public Function NextInputNo() As Long
     Dim c As Range, mx As Double, last As Long, k As Long
     k = col("№ввода"): last = LastUsedRow()
     If last = 0 Then NextInputNo = 1: Exit Function
-    For Each c In ShSv().Range(ShSv().Cells(1, k), ShSv().Cells(last, k))
+    For Each c In ShSv().Range(ShSv().cells(1, k), ShSv().cells(last, k))
         If IsNumeric(c.value) And Not IsEmpty(c.value) Then
             If CDbl(c.value) > mx Then mx = CDbl(c.value)
         End If
@@ -47,31 +47,31 @@ Public Sub ДобавитьПозицию()
     On Error GoTo fin
     Application.EnableEvents = False
     СброситьКэш
-    If CStr(ShSv().Cells(ActiveCell.row, MARKCOL).value) = "GAP" Then
+    If CStr(ShSv().cells(ActiveCell.row, MARKCOL).value) = "GAP" Then
         Err.Raise vbObjectError + 41, , "Курсор на служебной строке-разделителе."
     End If
     h = HdrOf(ActiveCell.row)
     If h = 0 Then Err.Raise vbObjectError + 40, , "Курсор не внутри блока позиций."
     e = BlockEnd(h)
     ins = e + 1
-    ShSv().Rows(ins).Insert Shift:=xlDown
-    With ShSv().Range(ShSv().Cells(ins, 1), ShSv().Cells(ins, 40))
+    ShSv().rows(ins).Insert Shift:=xlDown
+    With ShSv().Range(ShSv().cells(ins, 1), ShSv().cells(ins, 40))
         .UnMerge
         .ClearContents
         .RowHeight = 15
-        .Font.Bold = False
+        .Font.bold = False
         .Interior.Pattern = xlNone
         .VerticalAlignment = xlCenter
     End With
-    ShSv().Range(ShSv().Cells(ins, 7), ShSv().Cells(ins, 8)).Merge
-    SetListDV ShSv().Cells(ins, COL_HEIGHT), HEIGHT_LIST
+    ShSv().Range(ShSv().cells(ins, 7), ShSv().cells(ins, 8)).Merge
+    SetListDV ShSv().cells(ins, COL_HEIGHT), HEIGHT_LIST
     НаследоватьВысоту h, ins
     SetBlockBorders SecOfHdr(h), ins
     ПеренумероватьБлок h, ins
-    ShSv().Cells(ins, col("Наименование")).Select
+    ShSv().cells(ins, col("Наименование")).Select
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
 End Sub
 
 Public Sub ВставитьСтрокуПозиции(ByVal r As Long, Optional ByVal above As Boolean = False, _
@@ -86,12 +86,12 @@ Optional ByVal cnt As Long = 1)
     If cnt < 1 Then cnt = 1
     If cnt > 100 Then cnt = 100
     If above Then ins = r Else ins = r + 1
-    ShSv().Rows(ins & ":" & ins + cnt - 1).Insert Shift:=xlDown
-    With ShSv().Range(ShSv().Cells(ins, 1), ShSv().Cells(ins + cnt - 1, 40))
+    ShSv().rows(ins & ":" & ins + cnt - 1).Insert Shift:=xlDown
+    With ShSv().Range(ShSv().cells(ins, 1), ShSv().cells(ins + cnt - 1, 40))
     .UnMerge
     .ClearContents
     .RowHeight = 15
-    .Font.Bold = False
+    .Font.bold = False
     .Interior.Pattern = xlNone
     .HorizontalAlignment = xlGeneral
     .VerticalAlignment = xlCenter
@@ -99,8 +99,8 @@ Optional ByVal cnt As Long = 1)
     .WrapText = False
     End With
     For i = ins To ins + cnt - 1
-    ShSv().Range(ShSv().Cells(i, 7), ShSv().Cells(i, 8)).Merge
-    SetListDV ShSv().Cells(i, COL_HEIGHT), HEIGHT_LIST
+    ShSv().Range(ShSv().cells(i, 7), ShSv().cells(i, 8)).Merge
+    SetListDV ShSv().cells(i, COL_HEIGHT), HEIGHT_LIST
     НаследоватьВысоту h, i
     Next i
     СброситьКэш
@@ -108,10 +108,10 @@ Optional ByVal cnt As Long = 1)
     If s > 0 Then SetBlockBorders s, ins + cnt - 1
     ПеренумероватьБлок h
     FormatPositionRows ins, ins + cnt - 1
-    ShSv().Cells(ins, col("Наименование")).Select
+    ShSv().cells(ins, col("Наименование")).Select
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
 End Sub
 
 Public Sub ОчиститьПозицию(ByVal r As Long)
@@ -126,7 +126,7 @@ Public Sub ОчиститьПозицию(ByVal r As Long)
     ПеренумероватьБлок h
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
 End Sub
 
 Public Sub УдалитьСтрокуПозиции(ByVal r As Long)
@@ -139,14 +139,14 @@ Public Sub УдалитьСтрокуПозиции(ByVal r As Long)
     If h = 0 Then Err.Raise vbObjectError + 40, , "Курсор не внутри блока позиций."
     If MsgBox("Удалить строку позиции " & r & "? Нумерация блока будет пересчитана.", _
 vbQuestion + vbYesNo, "Удаление строки") <> vbYes Then GoTo fin
-    ShSv().Rows(r).Delete Shift:=xlUp
+    ShSv().rows(r).Delete Shift:=xlUp
     СброситьКэш
     s = SecOfHdr(h)
     If s > 0 Then SetBlockBorders s
     ПеренумероватьБлок h
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
 End Sub
 
 '' ==================== СОРТИРОВКА ПОЗИЦИЙ ====================
@@ -187,8 +187,8 @@ Public Sub СортироватьУчасток(ByVal h As Long, Optional ByVal 
     If cur(j) = ord(p) Then q = j: Exit For
     Next j
     If q > 0 Then
-    ws.Rows(h + q).Cut
-    ws.Rows(h + p).Insert Shift:=xlDown
+    ws.rows(h + q).Cut
+    ws.rows(h + p).Insert Shift:=xlDown
     tmpL = cur(q)
     For j = q To p + 1 Step -1
     cur(j) = cur(j - 1)
@@ -208,7 +208,7 @@ fin:
     Application.CutCopyMode = False
     Application.EnableEvents = ev
     Application.ScreenUpdating = scr
-    If Err.Number <> 0 Then
+    If Err.number <> 0 Then
     MsgBox "Ошибка сортировки: " & Err.Description, vbExclamation
     ElseIf Not silent Then
     MsgBox "Участок отсортирован." & vbCrLf & _
@@ -226,7 +226,7 @@ Public Sub СортироватьВсеУчастки()
     СброситьКэш
     Set hs = New Collection
     For r = 1 To LastUsedRow()
-    If CStr(ws.Cells(r, MARKCOL).value) = "HDR" Then hs.Add r
+    If CStr(ws.cells(r, MARKCOL).value) = "HDR" Then hs.Add r
     Next r
     If hs.count = 0 Then
     MsgBox "На листе нет участков.", vbExclamation
@@ -251,7 +251,7 @@ fin:
     Application.CutCopyMode = False
     Application.EnableEvents = ev
     Application.ScreenUpdating = scr
-    If Err.Number <> 0 Then
+    If Err.number <> 0 Then
     MsgBox "Ошибка сортировки: " & Err.Description, vbExclamation
     ElseIf n > 0 Then
     MsgBox "Отсортировано участков: " & n, vbInformation
@@ -261,19 +261,19 @@ End Sub
 Public Sub ClearPosRow(ByVal r As Long)
     Dim ws As Worksheet
     Set ws = ShSv()
-    ws.Cells(r, col("Наименование")).MergeArea.ClearContents
+    ws.cells(r, col("Наименование")).MergeArea.ClearContents
     ClearPosParams r
-    ws.Cells(r, col("Опросной лист")).MergeArea.ClearContents
-    ws.Cells(r, col("Ед.изм.")).MergeArea.ClearContents
-    ws.Cells(r, col("Кол-во")).MergeArea.ClearContents
-    ws.Cells(r, col("Масса 1 ед")).MergeArea.ClearContents
-    ws.Cells(r, col("Примечание")).MergeArea.ClearContents
-    ws.Cells(r, COL_SERVICE_LIFE).ClearContents
-    ws.Cells(r, WORK_COMMENT_COL).MergeArea.ClearContents
-    ws.Cells(r, VALVE_CANONICAL_COL).ClearContents
-    ws.Cells(r, col("№ввода")).MergeArea.ClearContents
-    ws.Cells(r, col("УплПов")).MergeArea.ClearContents
-    ws.Cells(r, col("№")).MergeArea.ClearContents
+    ws.cells(r, col("Опросной лист")).MergeArea.ClearContents
+    ws.cells(r, col("Ед.изм.")).MergeArea.ClearContents
+    ws.cells(r, col("Кол-во")).MergeArea.ClearContents
+    ws.cells(r, col("Масса 1 ед")).MergeArea.ClearContents
+    ws.cells(r, col("Примечание")).MergeArea.ClearContents
+    ws.cells(r, COL_SERVICE_LIFE).ClearContents
+    ws.cells(r, WORK_COMMENT_COL).MergeArea.ClearContents
+    ws.cells(r, VALVE_CANONICAL_COL).ClearContents
+    ws.cells(r, col("№ввода")).MergeArea.ClearContents
+    ws.cells(r, col("УплПов")).MergeArea.ClearContents
+    ws.cells(r, col("№")).MergeArea.ClearContents
 
     On Error Resume Next
     On Error GoTo 0

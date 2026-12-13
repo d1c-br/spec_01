@@ -1,0 +1,185 @@
+==============================================================================
+COMPONENT: modRevisionList   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Перечень для РВИ формируется из журнала, независимо от ранее сохранённых файлов.
+Public Sub SaveRevisionList(ByVal source As Workbook, ByVal documentCode As String, ByVal filePath As String)
+    Dim result As Workbook, sheet As Worksheet, registry As Variant
+    Dim issue As Long, errorNumber As Long, errorText As String
+    Dim fs As Object
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If fs.FileExists(filePath) Or fs.FolderExists(filePath) Then _
+        Err.Raise vbObjectError + 809, "SaveRevisionList", "Файл перечня уже существует: " & filePath
+    If LCase$(fs.GetExtensionName(filePath)) <> "xlsx" Then _
+        Err.Raise vbObjectError + 809, "SaveRevisionList", "Для перечня требуется расширение .xlsx."
+    issue = LatestRegisteredIssue(source, documentCode)
+    If issue < 1 Then Exit Sub
+    registry = ReadRevisionTable(source, REVISION_CHANGES)
+    On Error GoTo failed
+    Set result = Workbooks.Add(xlWBATWorksheet)
+    Set sheet = result.Worksheets(1)
+    sheet.name = documentCode
+    FillRevisionListSheet sheet, issue, BuildRevisionListRows(registry, documentCode, issue), documentCode = "ВТ"
+    result.SaveAs fileName:=filePath, FileFormat:=xlOpenXMLWorkbook, AddToMru:=False
+    result.Close False
+    Exit Sub
+failed:
+    errorNumber = Err.number
+    errorText = Err.Description
+    On Error Resume Next
+    If Not result Is Nothing Then result.Close False
+    On Error GoTo 0
+    Err.Raise errorNumber, "SaveRevisionList", errorText
+End Sub
+
+Public Function BuildRevisionListRows(ByRef registry As Variant, ByVal documentCode As String, _
+                                      ByVal issue As Long) As Variant
+    Dim groups As Object, passports As Object, group As Collection, parts As Variant
+    Dim entries As New Collection, keys() As ElementSortKey, order() As Long
+    Dim r As Long, i As Long, c As Long, width As Long, first As Long, result() As Variant
+    Dim key As Variant, id As String, product As String, section As String, position As Variant
+    Dim fields As Object, address As Variant, operation As String, detail As String, isVt As Boolean
+    If issue < 1 Or IsEmpty(registry) Then Exit Function
+    isVt = documentCode = "ВТ"
+    Set groups = CreateObject("Scripting.Dictionary")
+    Set passports = CreateObject("Scripting.Dictionary")
+    For r = 1 To UBound(registry, 1)
+        If CStr(registry(r, 1)) = documentCode And registry(r, 2) = issue Then
+            id = CStr(registry(r, 3))
+            key = RevisionKeyPart(id) & RevisionKeyPart(CStr(registry(r, 6)))
+            If Not groups.Exists(key) Then
+                Set group = New Collection
+                groups.Add key, group
+                If isVt And Len(id) > 0 And Len(CStr(registry(r, 6))) = 0 Then passports.Add id, group
+            Else
+                Set group = groups(key)
+            End If
+            group.Add r
+        End If
+    Next r
+    ReDim keys(1 To groups.count + 1)
+    For Each key In groups.keys
+        Set group = groups(key)
+        first = CLng(group(1))
+        id = CStr(registry(first, 3))
+        position = registry(first, 6)
+        operation = CStr(registry(first, 7))
+        product = CStr(registry(first, 4))
+        section = CStr(registry(first, 5))
+        If passports.Exists(id) Then
+            address = RevisionListPassportAddress(registry, passports(id))
+            If Len(CStr(position)) > 0 And CStr(address(4)) <> "Изменение" Then GoTo nextGroup
+            product = CStr(address(0))
+            section = CStr(address(1))
+        End If
+        Set fields = CreateObject("Scripting.Dictionary")
+        For Each parts In group
+            fields.Add CStr(registry(parts, 8)), Array(CStr(registry(parts, 9)), CStr(registry(parts, 10)))
+        Next parts
+        If Len(CStr(position)) > 0 Then
+            detail = RevisionListItemText(fields, operation, CStr(registry(first, 11)))
+        ElseIf Len(id) > 0 Then
+            detail = RevisionListPassportText(fields, operation, section)
+            product = CStr(address(5))
+            section = CStr(address(6))
+        Else
+            detail = RevisionListNotesText(fields)
+        End If
+        If Len(detail) = 0 Then GoTo nextGroup
+        If Len(detail) > 32767 Then _
+            Err.Raise vbObjectError + 809, "BuildRevisionListRows", "Описание перечня превышает предел Excel."
+        entries.Add Array(product, section, position, detail)
+        i = entries.count
+        If Len(id) = 0 And Len(CStr(position)) = 0 Then keys(i).Bucket = 1
+        If Len(id) > 0 Then
+            If passports.Exists(id) Then
+                keys(i).NumberKey(1) = val(address(2))
+                keys(i).NumberKey(2) = val(address(3))
+            Else
+                keys(i).NumberKey(1) = val(product)
+                keys(i).NumberKey(2) = val(section)
+            End If
+        End If
+        keys(i).NumberKey(3) = val(CStr(position))
+nextGroup:
+    Next key
+    If entries.count = 0 Then Exit Function
+    SortElementOrder keys, entries.count, order
+    width = 2
+    If isVt Then width = 4
+    ReDim result(1 To entries.count, 1 To width)
+    For i = 1 To entries.count
+        parts = entries(order(i))
+        For c = 1 To width
+            result(i, c) = parts(3 - width + c)
+        Next c
+    Next i
+    BuildRevisionListRows = result
+End Function
+
+' Новое положение группы и прежний адрес для изменённого паспорта.
+Private Function RevisionListPassportAddress(ByRef registry As Variant, ByVal group As Collection) As Variant
+    Dim r As Variant, first As Long, oldProduct As String, oldSection As String, product As String, section As String
+    Dim operation As String, oldValue As String
+    first = CLng(group(1))
+    product = CStr(registry(first, 4))
+    section = CStr(registry(first, 5))
+    oldProduct = product: oldSection = section
+    operation = CStr(registry(first, 7))
+    If operation = "Изменение" Then
+        For Each r In group
+            oldValue = CStr(registry(r, 9))
+            Select Case CStr(registry(r, 8))
+                Case "Участок": oldSection = oldValue
+                Case "Продукт"
+                    If Left$(oldValue, 5) Like "###. " Then oldProduct = Left$(oldValue, 3)
+            End Select
+        Next r
+    End If
+    RevisionListPassportAddress = Array(product, section, product, section, operation, oldProduct, oldSection)
+End Function
+
+Private Sub FillRevisionListSheet(ByVal ws As Worksheet, ByVal issue As Long, ByVal rows As Variant, ByVal isVt As Boolean)
+    Dim width As Long, positionColumn As Long, title As String, r As Long, textCells As Range
+    width = 2
+    If isVt Then width = 4
+    positionColumn = width - 1
+    title = "Выпуск не зарегистрирован"
+    If issue >= 0 Then title = "Изм. " & issue
+    ws.cells(1, 1).Value2 = title
+    If isVt Then
+        ws.cells(3, 1).Value2 = "Продукт"
+        ws.cells(3, 2).Value2 = "Участок"
+        ws.Columns("A:B").ColumnWidth = 12
+    End If
+    ws.cells(3, positionColumn).Value2 = "Поз."
+    ws.cells(3, width).Value2 = "Описание изменения"
+    ws.Columns(positionColumn).ColumnWidth = 9
+    ws.Columns(width).ColumnWidth = 88
+    ws.Range(ws.cells(3, 1), ws.cells(3, width)).Font.bold = True
+    If IsEmpty(rows) Then Exit Sub
+    r = UBound(rows, 1)
+    ws.cells(4, width).Resize(r).NumberFormat = "@"
+    If isVt Then ws.cells(4, 1).Resize(r, 2).NumberFormat = "@"
+    ws.cells(4, 1).Resize(r, width).Value2 = rows
+    Set textCells = ws.cells(4, width).Resize(r)
+    textCells.WrapText = True
+    ws.cells(4, 1).Resize(r, width).VerticalAlignment = xlTop
+    textCells.EntireRow.AutoFit
+End Sub
+
+' Ошибка вспомогательного файла не меняет статус зарегистрированного выпуска.
+Public Sub SaveAutomaticRevisionList(ByVal source As Workbook, ByVal documentCode As String, ByVal wordPath As String)
+    Dim fs As Object, filePath As String
+    On Error GoTo failed
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    filePath = fs.BuildPath(fs.GetParentFolderName(wordPath), fs.GetBaseName(wordPath) & "_перечень изменений.xlsx")
+    SaveRevisionList source, documentCode, filePath
+    Exit Sub
+failed:
+    AddExportIssue "Перечень изменений не сохранён", Err.Description & vbCrLf & _
+                   "Сформируйте его повторно из меню «Регистрация изменений»."
+End Sub
+
+

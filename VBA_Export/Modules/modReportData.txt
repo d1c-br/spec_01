@@ -8,7 +8,7 @@ Option Explicit
 Type SpecItem
     NameText As String
     QuizSheet As String
-    UnitText As String
+    unitText As String
     QtySum As Double
     HasQty As Boolean
     UnitMassText As String
@@ -16,12 +16,13 @@ Type SpecItem
     SpecSection As Long
     MassIsValid As Boolean
     NonstandardGroup As String
-    FittingVariant As String
+    fittingVariant As String
     Ordering As ElementSortKey
+    RevisionSourceRow As Long
 End Type
 Public Type VtItem
-    Order As SpecItem
-    ServiceLife As String
+    order As SpecItem
+    serviceLife As String
 End Type
 
 Private Function SpecSectionFor(ByVal typeCode As String) As Long
@@ -42,7 +43,7 @@ Public Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As L
 
     itemCnt = 0
     Set ws = ThisWorkbook.Worksheets("Сводная")
-    Set f = ws.Cells.Find(What:="*", LookIn:=xlFormulas, _
+    Set f = ws.cells.Find(What:="*", LookIn:=xlFormulas, _
                           SearchOrder:=xlByRows, SearchDirection:=xlPrevious)
     If f Is Nothing Then Exit Sub
     lastR = f.row
@@ -50,7 +51,7 @@ Public Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As L
 
     modSort.PrepareElementSort
     For r = 1 To lastR
-        mk = UCase$(Trim$(CStr(ws.Cells(r, modLayout.MARKCOL).value)))
+        mk = UCase$(Trim$(CStr(ws.cells(r, modLayout.MARKCOL).value)))
         If mk = "HDR" Then
             If Not demolition Then
                 h = r
@@ -61,7 +62,7 @@ Public Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As L
             h = 0          ' начался новый участок: позиции предыдущего закончились
         ElseIf mk <> "GAP" And h > 0 And r > h Then
             If cName > 0 Then
-                nm = CanonicalPositionCaption(ws, r, CStr(ws.Cells(r, cName).value))
+                nm = CanonicalPositionCaption(ws, r, CStr(ws.cells(r, cName).value))
                 If Len(nm) > 0 Then
                     qz = ReadColStr(ws, r, cQuiz)
                     un = ReadColStr(ws, r, cUnit)
@@ -101,12 +102,13 @@ Public Sub CollectAndAggregateSpec(ByRef items() As SpecItem, ByRef itemCnt As L
                         End If
                         idx = itemCnt
                         items(idx).NameText = nm
+                        items(idx).RevisionSourceRow = r
                         items(idx).QuizSheet = qz
                         items(idx).SpecSection = SpecSectionFor(classifiedCode)
                         items(idx).NonstandardGroup = localCode
-                        items(idx).FittingVariant = variantKey
+                        items(idx).fittingVariant = variantKey
                         items(idx).MassIsValid = massOK
-                        items(idx).UnitText = un
+                        items(idx).unitText = un
                         items(idx).QtySum = IIf(hasQ, qtyVal, 0#)
                         items(idx).HasQty = hasQ
                         items(idx).UnitMassText = m1
@@ -126,7 +128,7 @@ ByRef cQty As Long, ByRef cMass1 As Long, ByRef cNote As Long, ByRef cType As Lo
     cName = 0: cQuiz = 0: cUnit = 0: cQty = 0: cMass1 = 0: cNote = 0: cType = 0
     For c = 1 To 60
         If c <> modLayout.MARKCOL Then
-            hTxt = Trim$(CStr(ws.Cells(hdrRow, c).value))
+            hTxt = Trim$(CStr(ws.cells(hdrRow, c).value))
             Select Case hTxt
                 Case "Наименование": If cName = 0 Then cName = c
                 Case "Опросной лист", "Опросный лист": If cQuiz = 0 Then cQuiz = c
@@ -149,11 +151,11 @@ End Sub
 
 Public Function ReadColStr(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long) As String
     If c <= 0 Then Exit Function
-    ReadColStr = CStr(ws.Cells(r, c).value)
+    ReadColStr = CStr(ws.cells(r, c).value)
 End Function
 
 Private Function ReadQuantityValue(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long) As Variant
-    If c > 0 Then ReadQuantityValue = ws.Cells(r, c).Value2
+    If c > 0 Then ReadQuantityValue = ws.cells(r, c).Value2
 End Function
 
 Public Function PrecheckExportQuantities() As Boolean
@@ -163,10 +165,10 @@ Public Function PrecheckExportQuantities() As Boolean
     Set ws = ShSv()
     Set issueGroups = CreateObject("Scripting.Dictionary")
     For sectionRow = 1 To LastUsedRow()
-        If CStr(ws.Cells(sectionRow, MARKCOL).Value2) = "SEC" Then
+        If CStr(ws.cells(sectionRow, MARKCOL).Value2) = "SEC" Then
             If Not IsDemolitionSection(sectionRow) Then
                 hdrRow = sectionRow + 4
-                If CStr(ws.Cells(hdrRow, MARKCOL).Value2) = "HDR" Then
+                If CStr(ws.cells(hdrRow, MARKCOL).Value2) = "HDR" Then
                     FindSpecColumns ws, hdrRow, nameCol, quizCol, unitCol, qtyCol, massCol, notesCol, typeCol
                     areaLabel = ReportAreaLabel(ws, sectionRow)
                     For r = hdrRow + 1 To BlockEnd(hdrRow)
@@ -199,12 +201,12 @@ End Function
 Private Sub ReadColQty(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long, _
                        ByRef outQty As Double, ByRef outHasQty As Boolean)
     outQty = 0
-    If c > 0 Then outQty = PositiveCellValue(ws.Cells(r, c).Value2)
+    If c > 0 Then outQty = PositiveCellValue(ws.cells(r, c).Value2)
     outHasQty = (outQty > 0)
 End Sub
 
 Private Function MassCanPrint(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long) As Boolean
-    If c > 0 Then MassCanPrint = (PositiveCellValue(ws.Cells(r, c).Value2) > 0)
+    If c > 0 Then MassCanPrint = (PositiveCellValue(ws.cells(r, c).Value2) > 0)
 End Function
 
 Public Function ReportMassText(ByRef item As SpecItem) As String
@@ -218,9 +220,9 @@ Private Function FindMatchingSpecItem(ByRef items() As SpecItem, ByVal itemCnt A
     Dim i As Long
     For i = 1 To itemCnt
         If StrComp(items(i).NameText, nm, vbBinaryCompare) = 0 And _
-           items(i).NonstandardGroup = localCode And items(i).FittingVariant = variantKey Then
+           items(i).NonstandardGroup = localCode And items(i).fittingVariant = variantKey Then
             If StrComp(items(i).QuizSheet, qz, vbBinaryCompare) = 0 Then
-                If StrComp(items(i).UnitText, un, vbBinaryCompare) = 0 Then
+                If StrComp(items(i).unitText, un, vbBinaryCompare) = 0 Then
                     If StrComp(items(i).UnitMassText, m1, vbBinaryCompare) = 0 Then
                         If StrComp(items(i).NoteText, nt, vbBinaryCompare) = 0 Then
                             FindMatchingSpecItem = i
@@ -275,16 +277,64 @@ Public Sub AppendAKZSpecItems(ByRef items() As SpecItem, ByRef itemCnt As Long)
             .NameText = akzItems(i).Description
             .QuizSheet = akzItems(i).StandardRef
             .SpecSection = 7
-            .UnitText = akzItems(i).UnitLabel
+            .unitText = akzItems(i).UnitLabel
             .QtySum = akzItems(i).RequiredQty
             .HasQty = True
         End With
     Next i
 End Sub
 
+Public Function OrderedVtSections(ByVal ws As Worksheet, ByRef problems As String) As Collection
+    Dim ordered As New Collection, passportRows As New Collection, keys() As ElementSortKey
+    Dim sortedIndex() As Long, firstRows As Object, s As Long, i As Long
+    Dim product As String, sectionNumber As String, pairKey As String
+    Dim validProduct As Boolean, validSection As Boolean
+
+    problems = ""
+    Set OrderedVtSections = ordered
+    Set firstRows = CreateObject("Scripting.Dictionary")
+    For s = 1 To LastUsedRow() - 4
+        If CStr(ws.cells(s, MARKCOL).Value2) = "SEC" Then
+            If Not IsDemolitionSection(s) And CStr(ws.cells(s + 4, MARKCOL).Value2) = "HDR" Then
+                product = ReadColStr(ws, s, 2)
+                sectionNumber = ReadColStr(ws, s, 1)
+                validProduct = (Left$(product, 5) Like "###. " And Len(Trim$(Mid$(product, 6))) > 0)
+                validSection = (sectionNumber Like "###")
+                If Not validProduct Then problems = problems & "B" & s & ": требуется номер продукта в формате 001. Наименование. " & _
+                    "Текущее значение «" & product & "»." & vbCrLf
+                If Not validSection Then problems = problems & "A" & s & ": требуется трёхзначный номер участка. " & _
+                    "Текущее значение «" & sectionNumber & "»." & vbCrLf
+                If validProduct And validSection Then
+                    pairKey = Left$(product, 3) & "/" & sectionNumber
+                    If firstRows.Exists(pairKey) Then
+                        problems = problems & "A" & firstRows(pairKey) & ":B" & firstRows(pairKey) & " и A" & s & ":B" & s & _
+                            ": повтор пары «продукт / участок» " & pairKey & "." & vbCrLf
+                    Else
+                        firstRows.Add pairKey, s
+                    End If
+                End If
+                passportRows.Add s
+            End If
+        End If
+    Next s
+    If Len(problems) > 0 Or passportRows.count = 0 Then Exit Function
+
+    ReDim keys(1 To passportRows.count)
+    For i = 1 To passportRows.count
+        s = CLng(passportRows(i))
+        keys(i).NumberKey(1) = CLng(Left$(ReadColStr(ws, s, 2), 3))
+        keys(i).NumberKey(2) = CLng(ReadColStr(ws, s, 1))
+    Next i
+    modSort.SortElementOrder keys, passportRows.count, sortedIndex
+    For i = 1 To passportRows.count
+        ordered.Add passportRows(sortedIndex(i))
+    Next i
+End Function
+
 Public Sub CollectVtItems(ByVal ws As Worksheet, ByVal h As Long, ByRef items() As VtItem, ByRef itemCount As Long)
     Dim r As Long, e As Long, idx As Long, i As Long
     Dim nm As String, quiz As String, service As String, unitValue As String, mass As String, note As String
+    Dim fittingVariant As String
     Dim qty As Double, hasNumericQty As Boolean, key As String, part As Variant, massOK As Boolean, localCode As String
     Dim foundItems As Object
     Dim keys() As ElementSortKey, sortedIndex() As Long, sortedItems() As VtItem
@@ -308,30 +358,33 @@ Public Sub CollectVtItems(ByVal ws As Worksheet, ByVal h As Long, ByRef items() 
             ReviewReportPosition ws, r, h, nm, QuantityIssue(ReadQuantityValue(ws, r, cQty)), massOK, cMass, quiz, False
             localCode = LocalNonstandardType(ws, r)
             key = ""
-            For Each part In Array(nm, quiz, service, unitValue, mass, note, localCode, ReportFittingVariant(ws, r))
+            fittingVariant = ReportFittingVariant(ws, r)
+            For Each part In Array(nm, quiz, service, unitValue, mass, note, localCode, fittingVariant)
                 key = key & Len(part) & ":" & part
             Next part
             If ValveDrivePowered(ValvePositionDrive(ws, r)) And Len(Trim$(quiz)) = 0 Then key = key & "|" & r
             If foundItems.Exists(key) Then
                 idx = foundItems(key)
-                items(idx).Order.QtySum = items(idx).Order.QtySum + qty
-                If hasNumericQty Then items(idx).Order.HasQty = True
-                If massOK Then items(idx).Order.MassIsValid = True
+                items(idx).order.QtySum = items(idx).order.QtySum + qty
+                If hasNumericQty Then items(idx).order.HasQty = True
+                If massOK Then items(idx).order.MassIsValid = True
             Else
                 itemCount = itemCount + 1
                 foundItems.Add key, itemCount
                 With items(itemCount)
-                    .ServiceLife = service
-                    .Order.MassIsValid = massOK
-                    .Order.NameText = ValveTypography(nm, ReadColStr(ws, r, cType))
-                    .Order.QuizSheet = quiz
-                    .Order.UnitText = unitValue
-                    .Order.UnitMassText = mass
-                    .Order.NoteText = note
-                    .Order.HasQty = hasNumericQty
-                    .Order.QtySum = qty
+                    .serviceLife = service
+                    .order.MassIsValid = massOK
+                    .order.NameText = ValveTypography(nm, ReadColStr(ws, r, cType))
+                    .order.RevisionSourceRow = r
+                    .order.fittingVariant = fittingVariant
+                    .order.QuizSheet = quiz
+                    .order.unitText = unitValue
+                    .order.UnitMassText = mass
+                    .order.NoteText = note
+                    .order.HasQty = hasNumericQty
+                    .order.QtySum = qty
                 End With
-                modSort.FillElementSortKey ws, r, items(itemCount).Order.Ordering
+                modSort.FillElementSortKey ws, r, items(itemCount).order.Ordering
             End If
         End If
     Next r
@@ -339,7 +392,7 @@ Public Sub CollectVtItems(ByVal ws As Worksheet, ByVal h As Long, ByRef items() 
     ReDim keys(1 To itemCount)
     ReDim sortedItems(1 To itemCount)
     For i = 1 To itemCount
-        keys(i) = items(i).Order.Ordering
+        keys(i) = items(i).order.Ordering
     Next i
     modSort.SortElementOrder keys, itemCount, sortedIndex
     For i = 1 To itemCount
@@ -351,8 +404,8 @@ Public Sub CollectVtItems(ByVal ws As Worksheet, ByVal h As Long, ByRef items() 
 End Sub
 
 Public Function VtQuantity(ByRef item As VtItem) As String
-    If item.Order.HasQty Then
-        VtQuantity = VtNumber(item.Order.QtySum)
+    If item.order.HasQty Then
+        VtQuantity = VtNumber(item.order.QtySum)
     Else
         VtQuantity = ""
     End If
@@ -360,13 +413,13 @@ End Function
 
 Private Function ReportFittingVariant(ByVal ws As Worksheet, ByVal r As Long) As String
     Dim sizeField As String
-    Select Case CStr(ws.Cells(r, col("Тип")).Value2)
+    Select Case CStr(ws.cells(r, col("Тип")).Value2)
         Case "ELBOW", "ELBOW_1DN": sizeField = "Угол"
         Case "TEE": sizeField = "S2"
         Case "TRANS": sizeField = "Длина"
         Case Else: Exit Function
     End Select
-    ReportFittingVariant = CStr(ws.Cells(r, col(sizeField)).Value2)
+    ReportFittingVariant = CStr(ws.cells(r, col(sizeField)).Value2)
 End Function
 
 

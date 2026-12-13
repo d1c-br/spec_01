@@ -6,7 +6,7 @@ Option Explicit
 ' Формулы испытаний, пересчёт и предупреждения.
 
 Public Function SectionIsVacuum(ByVal s As Long) As Boolean
-    SectionIsVacuum = (StrComp(Trim$(CStr(ShSv().Cells(s, 9).Value2)), "вакуум", vbTextCompare) = 0)
+    SectionIsVacuum = (StrComp(Trim$(CStr(ShSv().cells(s, 9).Value2)), "вакуум", vbTextCompare) = 0)
 End Function
 
 Public Sub SetTestFormulas(ByVal s As Long, Optional ByVal resetManual As Boolean = False)
@@ -27,10 +27,10 @@ Public Sub SetTestFormulas(ByVal s As Long, Optional ByVal resetManual As Boolea
         densityRule = TestPressureFormula(testRef, "ROUNDUP(ROUND(" & workingRef & ",12),2)", workingRef)
         tightRule = TestPressureFormula(tightRef, "ROUNDUP(ROUND(" & workingRef & ",12),2)", workingRef)
     End If
-    SetPressureCell ws.Cells(s + 3, 5), ws.Cells(s + 2, 5), strengthRule, resetManual
-    SetPressureCell ws.Cells(s + 3, 6), ws.Cells(s + 2, 5), densityRule, resetManual
-    SetPressureCell ws.Cells(s + 3, 7), ws.Cells(s + 2, 7), tightRule, resetManual
-    ws.Range(ws.Cells(s + 3, 5), ws.Cells(s + 3, 7)).NumberFormat = "0.00"
+    SetPressureCell ws.cells(s + 3, 5), ws.cells(s + 2, 5), strengthRule, resetManual
+    SetPressureCell ws.cells(s + 3, 6), ws.cells(s + 2, 5), densityRule, resetManual
+    SetPressureCell ws.cells(s + 3, 7), ws.cells(s + 2, 7), tightRule, resetManual
+    ws.Range(ws.cells(s + 3, 5), ws.cells(s + 3, 7)).NumberFormat = "0.00"
 End Sub
 
 Private Function TestPressureFormula(ByVal mediumRef As String, ByVal expression As String, _
@@ -48,7 +48,7 @@ Private Sub SetPressureCell(ByVal pressureCell As Range, ByVal mediumCell As Ran
             pressureCell.ClearContents
         Case Else
             If resetManual Or pressureCell.HasFormula Or VarType(pressureCell.Value2) = vbEmpty Then _
-                pressureCell.Formula = pressureFormula
+                pressureCell.formula = pressureFormula
     End Select
 End Sub
 
@@ -88,11 +88,11 @@ Public Function RecalculateTestPressures() As String
     Application.EnableEvents = False
     modTestPressure.ClearStressCache
     For r = 1 To LastUsedRow()
-        If CStr(ws.Cells(r, MARKCOL).value) = "SEC" Then
+        If CStr(ws.cells(r, MARKCOL).value) = "SEC" Then
             If Not IsDemolitionSection(r) Then
                 SetTestFormulas r
-                If Not SectionIsVacuum(r) And ws.Cells(r + 3, 5).HasFormula Then
-                    designPressure = ws.Cells(r + 3, 4).Value2
+                If Not SectionIsVacuum(r) And ws.cells(r + 3, 5).HasFormula Then
+                    designPressure = ws.cells(r + 3, 4).Value2
                     missing = ""
                     If IsError(designPressure) Then
                         missing = "ошибка расчётного давления"
@@ -101,10 +101,10 @@ Public Function RecalculateTestPressures() As String
                     ElseIf CDbl(designPressure) < 0# Then
                         missing = "отрицательное расчётное давление"
                     ElseIf modTestPressure.TrySectionStressRatio(ws, r, minRatio, missing) Then
-                        ws.Cells(r + 3, 5).Formula = TrialStrengthFormula(r, "D" & (r + 3), minRatio)
+                        ws.cells(r + 3, 5).formula = TrialStrengthFormula(r, "D" & (r + 3), minRatio)
                     End If
                     If Len(missing) > 0 Then
-                        sectionName = Trim$(CStr(ws.Cells(r, 1).Value2))
+                        sectionName = Trim$(CStr(ws.cells(r, 1).Value2))
                         If Len(sectionName) > 0 Then sectionName = sectionName & ", "
                         If Len(summary) > 0 Then summary = summary & vbCrLf
                         summary = summary & Left$(sectionName, 70) & "стр. " & r & " — " & Left$(missing, 600)
@@ -120,7 +120,7 @@ fin:
     If failureNumber <> 0 Then Err.Raise failureNumber, "RecalculateTestPressures", failureText
     Exit Function
 failed:
-    failureNumber = Err.Number: failureText = Err.Description
+    failureNumber = Err.number: failureText = Err.Description
     Resume fin
 End Function
 

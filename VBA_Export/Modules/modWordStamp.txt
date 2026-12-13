@@ -78,7 +78,7 @@ Private Sub SetDocVar(ByVal wdDoc As Object, ByVal nm As String, ByVal val As St
     If Len(val) = 0 Then val = ChrW(160)
     On Error Resume Next
     wdDoc.Variables.Add nm, val
-    If Err.Number <> 0 Then
+    If Err.number <> 0 Then
         Err.Clear
         wdDoc.Variables(nm).value = val
     End If
@@ -89,9 +89,9 @@ Public Sub UpdateFieldsEverywhere(ByVal wdDoc As Object)
     Dim sec As Object, shp As Object
     mFldDoc = 0: mFldHF = 0: mFldShp = 0
     On Error Resume Next
-    mFldDoc = wdDoc.Fields.count
-    wdDoc.Fields.Update
-    For Each sec In wdDoc.Sections
+    mFldDoc = wdDoc.fields.count
+    wdDoc.fields.Update
+    For Each sec In wdDoc.sections
         UpdHF sec.headers(2)
         UpdHF sec.headers(1)
         UpdHF sec.headers(3)
@@ -109,8 +109,8 @@ Private Sub UpdHF(ByVal hf As Object)
     If hf Is Nothing Then Exit Sub
     On Error Resume Next
     If Not hf.Exists Then Exit Sub
-    mFldHF = mFldHF + hf.Range.Fields.count
-    hf.Range.Fields.Update
+    mFldHF = mFldHF + hf.Range.fields.count
+    hf.Range.fields.Update
     For Each shp In hf.Shapes
         UpdShape shp
     Next shp
@@ -128,8 +128,8 @@ Private Sub UpdShape(ByVal shp As Object)
         If shp.HasTextFrame Then
             If shp.TextFrame.HasText Then
                 Set tr = shp.TextFrame.TextRange
-                mFldShp = mFldShp + tr.Fields.count
-                tr.Fields.Update
+                mFldShp = mFldShp + tr.fields.count
+                tr.fields.Update
             End If
         End If
     End If
@@ -158,8 +158,8 @@ Public Function TryReadRangeText(ByVal nmRange As String, ByRef outText As Strin
     If Not nm Is Nothing Then Set rng = nm.RefersToRange
     If rng Is Nothing Then Set rng = ThisWorkbook.Range(nmRange)
     If rng Is Nothing Then Exit Function
-    outText = Trim$(CStr(rng.Cells(1, 1).Text))
-    If Err.Number <> 0 Then
+    outText = Trim$(CStr(rng.cells(1, 1).text))
+    If Err.number <> 0 Then
         Err.Clear
         Exit Function
     End If

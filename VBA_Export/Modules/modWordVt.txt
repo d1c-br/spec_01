@@ -9,21 +9,45 @@ Private Const VT_TEMPLATE_NAME As String = "Шаблон.ВТ.dotx"
 Private Const VT_WORD_NS As String = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 Public Sub ExportVtToWord()
+    ExportVtDocument RevisionWorkingOutput, "", False
+End Sub
+
+' Вызывается после подтверждения выпуска и ввода фамилии в интерфейсе регистрации.
+Public Sub ExportRegisteredVt(ByVal action As RevisionAction, ByVal author As String, ByVal allowEmptyRegister As Boolean)
+    If action = RevisionWorkingOutput Or Len(Trim$(author)) = 0 Then _
+        Err.Raise vbObjectError + 805, "ExportRegisteredVt", "Подтвердите режим выпуска и укажите фамилию выпускающего."
+    ExportVtDocument action, author, allowEmptyRegister
+End Sub
+
+Private Sub ExportVtDocument(ByVal action As RevisionAction, ByVal author As String, ByVal allowEmptyRegister As Boolean)
     Dim wdApp As Object, wdDoc As Object, ws As Worksheet, signatures As Object
+    Dim passportRows As Collection, passportProblems As String
     Dim namesArr() As String, tagsArr() As String, cnt As Long
     Dim templateFile As String, problem As String, cipher As String, outPath As String
     Dim errorText As String, started As Double, wordSettingsChanged As Boolean, notesOverflow As Boolean
+    Dim revision As PreparedRevision, sectionIds As Object, usesPreparedNumbers As Boolean, compactNames As Boolean
+    Dim revisionSignatures As Object
+    Dim largeStamp As Variant, smallStamp As Variant, stampRequisites As Variant
+    Dim permit As String, dateText As String, notesText As String, wordSaved As Boolean, issueSaved As Boolean
 
-    If Not PrecheckExportQuantities() Then Exit Sub
-    started = Timer: mLog = "": mT = started: mStep = "проверка шаблона и шифра"
+    started = Timer: mLog = "": mT = started: mStep = "проверка номеров паспортов"
     On Error GoTo failed
+    If action <> RevisionWorkingOutput And ThisWorkbook.ReadOnly Then _
+        Err.Raise vbObjectError + 805, "ExportVtDocument", "Для регистрации ВТ требуется доступ на запись в книгу Excel."
     Set ws = modLayout.ShSv()
+    Set passportRows = OrderedVtSections(ws, passportProblems)
+    If Len(passportProblems) > 0 Then
+        frmExportResult.ShowReport "Формирование ВТ остановлено. Исправьте паспорта на листе «" & ws.name & "»." & _
+                                   vbCrLf & vbCrLf & passportProblems
+        Exit Sub
+    End If
+    If Not PrecheckExportQuantities() Then Exit Sub
+    mStep = "проверка шаблона и шифра"
     templateFile = GetTemplatePath(problem, VT_TEMPLATE_NAME, vbNullString)
     If Len(templateFile) = 0 Then Err.Raise vbObjectError + 120, , problem
     If Not TryReadRangeText("Штамп_ВТ_Шифр", cipher) Or Len(cipher) = 0 Then
         Err.Raise vbObjectError + 121, , "Заполните шифр на листе «Штамп ВТ для Word»."
     End If
-    outPath = OutFolder() & SafeFileName(cipher) & ".docx"
     Tick mStep
     mStep = "проверка подписей"
     BeginExportResult
@@ -32,6 +56,34 @@ Public Sub ExportVtToWord()
         If Not PrepareStampSignatures(Лист7, signatures) Then Exit Sub
     End If
     Tick mStep
+
+    If passportRows.count = 0 Then Err.Raise vbObjectError + 123, , "В книге нет монтажных участков."
+    notesText = CStr(Лист7.Range("L2").Value2)
+    compactNames = CompactDocumentNames(True)
+    usesPreparedNumbers = (action <> RevisionWorkingOutput Or LatestRegisteredIssue(ws.Parent, "ВТ") >= 0)
+    If usesPreparedNumbers Then
+        mStep = "подготовка выпуска ВТ"
+        modSort.PrepareElementSort
+        Set sectionIds = PlanVtSectionIds(ws, passportRows)
+        PrepareVtExportData ws, passportRows, sectionIds, compactNames, action, notesText, revision
+        If revision.plan.RegisterIssue And revision.plan.issueNumber > 0 And IsEmpty(revision.changes) Then
+            If Not allowEmptyRegister Then
+                If action = RevisionNextIssue Then
+                    If Not ConfirmEmptyNextRevision("ВТ", revision.plan.issueNumber) Then Exit Sub
+                Else
+                    Err.Raise vbObjectError + 805, "ExportVtDocument", "Нет содержательных изменений для регистрации ВТ."
+                End If
+            End If
+        End If
+        PrepareRevisionStamp Лист7, "ВТ", revision, author, largeStamp, smallStamp, stampRequisites
+        Set revisionSignatures = PrepareRevisionSignatures(largeStamp)
+        If revision.plan.RegisterIssue Then ReadCurrentStampRequisites largeStamp, revision.plan.issueNumber, permit, dateText
+    End If
+    If revision.plan.RegisterIssue Then
+        outPath = RegisteredRevisionWordPath(cipher, revision.plan.issueNumber)
+    Else
+        outPath = OutFolder() & SafeFileName(cipher) & ".docx"
+    End If
 
     mStep = "запуск Word"
     Set wdApp = CreateWordWithRetry()
@@ -43,15 +95,16 @@ Public Sub ExportVtToWord()
     Tick mStep
     mStep = "сбор позиций и построение таблиц"
     PrepareExportText
-    BuildVtBody wdDoc, ws, CompactDocumentNames(True)
+    BuildVtBody wdDoc, ws, compactNames, passportRows, usesPreparedNumbers, revision
     Tick mStep
     mStep = "штамп и подписи"
     BuildStampPairs namesArr, tagsArr, cnt
     ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt, "Штамп_ВТ_"
+    If usesPreparedNumbers Then FillRevisionWordStamps wdDoc, largeStamp, smallStamp, revisionSignatures
     If Not signatures Is Nothing Then InsertStampSignatures wdDoc, signatures
     Tick mStep
     mStep = "примечания и пагинация ВТ"
-    notesOverflow = FillReportNotes(wdDoc, "VtNotes", CStr(Лист7.Range("L2").Value2))
+    notesOverflow = FillReportNotes(wdDoc, "VtNotes", notesText)
     NormalizeReportEnd wdDoc, wdDoc.Tables(wdDoc.Tables.count)
     wdDoc.Repaginate
     Tick mStep
@@ -63,11 +116,20 @@ Public Sub ExportVtToWord()
     WordSpeedOff wdApp
     wordSettingsChanged = False
     SaveDocWithRetry wdDoc, outPath
+    wordSaved = True
     Tick mStep
+    If revision.plan.RegisterIssue Then
+        mStep = "регистрация ВТ в Excel"
+        CommitPreparedReport ThisWorkbook, "ВТ", revision, outPath, author, permit, dateText, _
+                             sectionIds, stampRequisites, Лист7, largeStamp
+        issueSaved = True
+        If revision.plan.issueNumber > 0 Then SaveAutomaticRevisionList ThisWorkbook, "ВТ", outPath
+        Tick mStep
+    End If
     mLog = mLog & "ИТОГО: " & Format$(Timer - started, "0.00") & " s"
     DumpTiming
     On Error Resume Next
-    wdApp.Visible = True
+    wdApp.visible = True
     wdDoc.Activate
     On Error GoTo 0
     If notesOverflow Then AddExportIssue "Переполнение примечаний", "Исходный текст сохранён на листе штампа ВТ."
@@ -82,15 +144,32 @@ failed:
     If Not wdApp Is Nothing Then wdApp.Quit
     mLog = mLog & "СБОЙ НА ШАГЕ: " & mStep
     DumpTiming
-    MsgBox "ВТ не сохранена." & vbCrLf & errorText, vbExclamation
+    On Error GoTo 0
+    If wordSaved Then
+        If issueSaved Then
+            MsgBox "ВТ сохранена, выпуск зарегистрирован." & vbCrLf & outPath & vbCrLf & errorText, vbExclamation
+        ElseIf revision.plan.RegisterIssue Then
+            MsgBox errorText, vbExclamation
+        Else
+            MsgBox "ВТ сохранена." & vbCrLf & outPath & vbCrLf & errorText, vbExclamation
+        End If
+    Else
+        MsgBox "ВТ не сохранена." & vbCrLf & errorText, vbExclamation
+    End If
 End Sub
 
-Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet, ByVal compactNames As Boolean)
+Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet, ByVal compactNames As Boolean, _
+                        ByVal passportRows As Collection, ByVal usesPreparedNumbers As Boolean, _
+                        ByRef revision As PreparedRevision)
     Dim package As Object, body As Object, model As Object, itemRow As Object
     Dim tableNode As Object, node As Object, separator As Object, sectionsMade As Long
     Dim firstItemRow As Object
     Dim s As Long, h As Long, i As Long, j As Long, items() As VtItem, itemCount As Long
-    Dim rowNodes As Object, values As Variant
+    Dim rowNodes As Object, values As Variant, passportRow As Variant, passportValues As Variant
+    Dim preparedRows As Variant, preparedPassports As Variant
+    Dim first As Long, nextItem As Long, totalItems As Long, sectionId As String
+
+    If passportRows.count = 0 Then Err.Raise vbObjectError + 123, , "В книге нет монтажных участков."
 
     Set package = CreateObject("MSXML2.DOMDocument.6.0")
     package.async = False
@@ -119,57 +198,132 @@ Private Sub BuildVtBody(ByVal wdDoc As Object, ByVal ws As Worksheet, ByVal comp
         body.RemoveChild body.FirstChild
     Loop
 
-    modSort.PrepareElementSort
-    For s = 1 To LastUsedRow()
-        If CStr(ws.Cells(s, MARKCOL).Value2) = "SEC" Then
-            If Not IsDemolitionSection(s) Then
-                h = s + 4
-                If CStr(ws.Cells(h, MARKCOL).Value2) = "HDR" Then
-                    If sectionsMade > 0 Then
-                        Set separator = VtElement(package, "p")
-                        Set node = VtElement(package, "pPr")
-                        node.appendChild VtElement(package, "pageBreakBefore")
-                        node.appendChild VtElement(package, "keepNext")
-                        VtProperty package, node, "spacing", "before", "0"
-                        node.LastChild.setAttribute "w:after", "0"
-                        node.LastChild.setAttribute "w:line", "20"
-                        node.LastChild.setAttribute "w:lineRule", "exact"
-                        separator.appendChild node
-                        body.appendChild separator
-                    End If
-                    Set tableNode = model.CloneNode(True)
-                    CollectVtItems ws, h, items, itemCount
-                    FillVtPassport package, tableNode, ws, s, itemCount > 0
-                    For i = 1 To itemCount
-                        If i = 1 Then
-                            Set node = firstItemRow.CloneNode(True)
-                        Else
-                            Set node = itemRow.CloneNode(True)
-                        End If
-                        Set rowNodes = node.SelectNodes("w:tc")
-                        With items(i)
-                            values = Array(CStr(i), .Order.NameText, .Order.QuizSheet, .ServiceLife, _
-                                           .Order.UnitText, VtQuantity(items(i)), ReportMassText(.Order), .Order.NoteText)
-                        End With
-                        If compactNames Then values(1) = CompactSpecName(CStr(values(1)))
-                        For j = 0 To 7
-                            SetVtCell package, rowNodes.item(j), CStr(values(j))
-                        Next j
-                        tableNode.appendChild node
-                    Next i
-                    body.appendChild tableNode
-                    sectionsMade = sectionsMade + 1
-                End If
-            End If
+    If usesPreparedNumbers Then
+        preparedRows = revision.items
+        preparedPassports = revision.passports
+        If Not IsEmpty(preparedRows) Then totalItems = UBound(preparedRows, 1)
+        nextItem = 1
+    Else
+        modSort.PrepareElementSort
+    End If
+    For Each passportRow In passportRows
+        s = CLng(passportRow)
+        h = s + 4
+        If sectionsMade > 0 Then
+            Set separator = VtElement(package, "p")
+            Set node = VtElement(package, "pPr")
+            node.appendChild VtElement(package, "pageBreakBefore")
+            node.appendChild VtElement(package, "keepNext")
+            VtProperty package, node, "spacing", "before", "0"
+            node.LastChild.setAttribute "w:after", "0"
+            node.LastChild.setAttribute "w:line", "20"
+            node.LastChild.setAttribute "w:lineRule", "exact"
+            separator.appendChild node
+            body.appendChild separator
         End If
-    Next s
-    If sectionsMade = 0 Then Err.Raise vbObjectError + 123, , "В книге нет монтажных участков."
+        Set tableNode = model.CloneNode(True)
+        If usesPreparedNumbers Then
+            first = nextItem
+            sectionId = CStr(preparedPassports(sectionsMade + 1, 2))
+            Do While nextItem <= totalItems
+                If CStr(preparedRows(nextItem, 2)) <> sectionId Then Exit Do
+                nextItem = nextItem + 1
+            Loop
+            itemCount = nextItem - first
+            passportValues = PreparedVtPassportValues(preparedPassports, sectionsMade + 1)
+        Else
+            CollectVtItems ws, h, items, itemCount
+            passportValues = VtPassportValues(ws, s)
+        End If
+        FillVtPassport package, tableNode, passportValues, itemCount > 0
+        For i = 1 To itemCount
+            If i = 1 Then
+                Set node = firstItemRow.CloneNode(True)
+            Else
+                Set node = itemRow.CloneNode(True)
+            End If
+            Set rowNodes = node.SelectNodes("w:tc")
+            If usesPreparedNumbers Then
+                values = PreparedVtItemValues(preparedRows, first + i - 1)
+            Else
+                With items(i)
+                    values = Array(CStr(i), .order.NameText, .order.QuizSheet, .serviceLife, _
+                                   .order.unitText, VtQuantity(items(i)), ReportMassText(.order), .order.NoteText)
+                End With
+                If compactNames Then values(1) = CompactSpecName(CStr(values(1)))
+            End If
+            For j = 0 To 7
+                SetVtCell package, rowNodes.item(j), CStr(values(j))
+            Next j
+            tableNode.appendChild node
+        Next i
+        body.appendChild tableNode
+        sectionsMade = sectionsMade + 1
+    Next passportRow
     ' У начала тела был курсор внутри ячейки образца. Удаляем образец целиком,
     ' затем вставляем сформированные таблицы в обычный абзац тела.
     wdDoc.Tables(1).Delete
     wdDoc.Range(0, 0).InsertXML package.XML
 
 End Sub
+
+Private Sub PrepareVtExportData(ByVal ws As Worksheet, ByVal passportRows As Collection, _
+                                ByVal sectionIds As Object, ByVal compactNames As Boolean, ByVal action As RevisionAction, _
+                                ByVal notesText As String, ByRef revision As PreparedRevision)
+    Dim blocks As New Collection, passportData() As Variant, itemData() As Variant
+    Dim items() As VtItem, itemCount As Long, totalItems As Long, passportRow As Variant
+    Dim block As Variant, passport As Variant, s As Long, i As Long, j As Long, destination As Long
+    Dim sectionId As String, productNumber As String
+    ReDim passportData(1 To passportRows.count, 1 To 22)
+    For Each passportRow In passportRows
+        s = CLng(passportRow)
+        sectionId = CStr(sectionIds(s))
+        productNumber = Left$(ReadColStr(ws, s, 2), 3)
+        passport = VtRevisionPassport(ws, s, sectionId, productNumber)
+        i = i + 1
+        For j = 1 To UBound(passport, 2)
+            passportData(i, j) = passport(1, j)
+        Next j
+        CollectVtItems ws, s + 4, items, itemCount
+        If itemCount > 0 Then
+            block = VtRevisionItems(ws, items, itemCount, sectionId, productNumber, CStr(passport(1, 4)), compactNames)
+            blocks.Add block
+            totalItems = totalItems + itemCount
+        End If
+    Next passportRow
+
+    If totalItems > 0 Then
+        ReDim itemData(1 To totalItems, 1 To 19)
+        For Each block In blocks
+            For i = 1 To UBound(block, 1)
+                destination = destination + 1
+                For j = 1 To UBound(block, 2)
+                    itemData(destination, j) = block(i, j)
+                Next j
+            Next i
+        Next block
+        PrepareReportRevision ws.Parent, "ВТ", action, itemData, passportData, _
+                              notesText, revision
+    Else
+        PrepareReportRevision ws.Parent, "ВТ", action, Empty, passportData, _
+                              notesText, revision
+    End If
+End Sub
+
+Private Function PreparedVtItemValues(ByRef rows As Variant, ByVal i As Long) As Variant
+    PreparedVtItemValues = Array(rows(i, 6), rows(i, 9), rows(i, 10), rows(i, 5), _
+                                 rows(i, 11), rows(i, 13), rows(i, 14), rows(i, 15))
+End Function
+
+Private Function PreparedVtPassportValues(ByRef rows As Variant, ByVal r As Long) As Variant
+    Dim values(0 To 18) As Variant, i As Long
+    values(0) = rows(r, 5)
+    values(1) = rows(r, 4)
+    For i = 2 To UBound(values)
+        values(i) = rows(r, i + 4)
+    Next i
+    PreparedVtPassportValues = values
+End Function
 
 Private Sub FormatVtItemRow(ByVal package As Object, ByVal itemNode As Object)
     Dim props As Object, entry As Object
@@ -187,14 +341,14 @@ Private Function VtElement(ByVal package As Object, ByVal localName As String) A
 End Function
 
 Private Sub VtProperty(ByVal package As Object, ByVal owner As Object, _
-                       ByVal localName As String, ByVal key As String, ByVal fieldValue As String)
+                       ByVal localName As String, ByVal key As String, ByVal FieldValue As String)
     Dim node As Object
     Set node = VtElement(package, localName)
-    node.setAttribute "w:" & key, fieldValue
+    node.setAttribute "w:" & key, FieldValue
     owner.appendChild node
 End Sub
 
-Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal fieldValue As String)
+Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal FieldValue As String)
     Dim para As Object, run As Object, runFormatting As Object, node As Object, fonts As Object
     Dim lines As Variant, i As Long
     Set para = cellNode.SelectSingleNode("w:p")
@@ -220,13 +374,13 @@ Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal f
     VtProperty package, runFormatting, "sz", "val", "22"
     VtProperty package, runFormatting, "szCs", "val", "22"
     run.appendChild runFormatting
-    lines = Split(Replace(Replace(FormatExportText(fieldValue), vbCrLf, vbLf), vbCr, vbLf), vbLf)
-    If Len(fieldValue) > 0 Then
+    lines = Split(Replace(Replace(FormatExportText(FieldValue), vbCrLf, vbLf), vbCr, vbLf), vbLf)
+    If Len(FieldValue) > 0 Then
         For i = LBound(lines) To UBound(lines)
             If i > LBound(lines) Then run.appendChild VtElement(package, "br")
             Set node = VtElement(package, "t")
             node.setAttribute "xml:space", "preserve"
-            node.Text = CStr(lines(i))
+            node.text = CStr(lines(i))
             run.appendChild node
         Next i
     End If
@@ -234,29 +388,18 @@ Private Sub SetVtCell(ByVal package As Object, ByVal cellNode As Object, ByVal f
 End Sub
 
 Private Sub FillVtPassport(ByVal package As Object, ByVal tableNode As Object, _
-                           ByVal ws As Worksheet, ByVal s As Long, ByVal bindFirstItem As Boolean)
-    Dim tags As Variant, values As Variant, cellNode As Object, node As Object, passport As Object
+                           ByVal values As Variant, ByVal bindFirstItem As Boolean)
+    Dim tags As Variant, cellNode As Object, node As Object, passport As Object
     Dim para As Object, props As Object
-    Dim i As Long, replaced As Long, txt As String, klass As String, groupCode As String
-    klass = ReadColStr(ws, s + 1, SVC_FIRST)
-    groupCode = ReadColStr(ws, s + 2, SVC_FIRST)
+    Dim i As Long, replaced As Long, txt As String
     tags = Array("Продукт", "Участок", "Среда", "Начало", "Конец", "Изоляция", _
                  "ГГОСТ", "КГОСТ", "ГТРТС", "КТРТС", "РД", "РДР", "РТ", "РТР", "ИП", "ИГ", "ДПр", "ДПл", "ДГ")
-    values = Array(ReadColStr(ws, s, 2), ReadColStr(ws, s, 1), ReadColStr(ws, s, 9), _
-                   ReadColStr(ws, s + 1, 2), ReadColStr(ws, s + 2, 2), ReadColStr(ws, s + 3, 2), _
-                   klass, VtCategory(ReadColStr(ws, s + 1, 9), klass, " "), _
-                   groupCode, VtCategory(ReadColStr(ws, s + 2, 9), groupCode, "-"), _
-                   VtNumber(ReadColStr(ws, s + 2, 4)), VtNumber(ReadColStr(ws, s + 3, 4)), _
-                   VtNumber(ReadColStr(ws, s, 4)), VtNumber(ReadColStr(ws, s + 1, 4)), _
-                   ReadColStr(ws, s + 2, 5), ReadColStr(ws, s + 2, 7), _
-                   VtNumber(ReadColStr(ws, s + 3, 5)), VtNumber(ReadColStr(ws, s + 3, 6)), _
-                   VtNumber(ReadColStr(ws, s + 3, 7)))
     Set passport = tableNode.SelectSingleNode("w:tr[1]/w:tc/w:tbl")
     If passport Is Nothing Then Err.Raise vbObjectError + 124, , "В образце ВТ отсутствует вложенный паспорт участка."
     For Each cellNode In passport.SelectNodes("w:tr/w:tc")
         txt = ""
         For Each node In cellNode.SelectNodes(".//w:t")
-            txt = txt & node.Text
+            txt = txt & node.text
         Next node
         For i = 0 To UBound(tags)
             If txt = "[ВТ_" & tags(i) & "]" Then
@@ -281,6 +424,21 @@ Private Sub FillVtPassport(ByVal package As Object, ByVal tableNode As Object, _
     End If
 End Sub
 
+Public Function VtPassportValues(ByVal ws As Worksheet, ByVal s As Long) As Variant
+    Dim klass As String, groupCode As String
+    klass = ReadColStr(ws, s + 1, SVC_FIRST)
+    groupCode = ReadColStr(ws, s + 2, SVC_FIRST)
+    VtPassportValues = Array(ReadColStr(ws, s, 2), ReadColStr(ws, s, 1), ReadColStr(ws, s, 9), _
+                   ReadColStr(ws, s + 1, 2), ReadColStr(ws, s + 2, 2), SectionInsulationLabel(ReadColStr(ws, s + 3, 2)), _
+                   klass, VtCategory(ReadColStr(ws, s + 1, 9), klass, " "), _
+                   groupCode, VtCategory(ReadColStr(ws, s + 2, 9), groupCode, "-"), _
+                   VtNumber(ReadColStr(ws, s + 2, 4)), VtNumber(ReadColStr(ws, s + 3, 4)), _
+                   VtNumber(ReadColStr(ws, s, 4)), VtNumber(ReadColStr(ws, s + 1, 4)), _
+                   ReadColStr(ws, s + 2, 5), ReadColStr(ws, s + 2, 7), _
+                   VtNumber(ReadColStr(ws, s + 3, 5)), VtNumber(ReadColStr(ws, s + 3, 6)), _
+                   VtNumber(ReadColStr(ws, s + 3, 7)))
+End Function
+
 Private Function VtCategory(ByVal shown As String, ByVal prefix As String, ByVal separator As String) As String
     If Len(prefix) = 0 Then
         VtCategory = shown
@@ -291,9 +449,9 @@ Private Function VtCategory(ByVal shown As String, ByVal prefix As String, ByVal
     End If
 End Function
 
-Public Function VtNumber(ByVal fieldValue As Variant) As String
+Public Function VtNumber(ByVal FieldValue As Variant) As String
     Dim numericText As String
-    VtNumber = CStr(fieldValue)
+    VtNumber = CStr(FieldValue)
     If Len(Trim$(VtNumber)) = 0 Then Exit Function
     numericText = VtNumber
     If Not IsNumeric(numericText) Then

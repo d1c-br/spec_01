@@ -19,19 +19,19 @@ Public Function LengthsOfPosition(ByVal r As Long, Optional ByVal includeTest As
     Dim dimRow As Long, appliesToWork As Boolean, blindSurface As String
 
     Set ws = ShSv()
-    If Len(Trim$(CStr(ws.Cells(r, col("Наименование")).Value2))) = 0 Then Exit Function
-    code = UCase$(Trim$(CStr(ws.Cells(r, col("Тип")).Value2)))
-    If modSort.IsOutsideBase(code, CStr(ws.Cells(r, col("Статус")).Value2)) Then Exit Function
+    If Len(Trim$(CStr(ws.cells(r, col("Наименование")).Value2))) = 0 Then Exit Function
+    code = UCase$(Trim$(CStr(ws.cells(r, col("Тип")).Value2)))
+    If modSort.IsOutsideBase(code, CStr(ws.cells(r, col("Статус")).Value2)) Then Exit Function
     If Len(LocalNonstandardType(ws, r)) > 0 Then Exit Function
-    quantity = PositiveCellValue(ws.Cells(r, col("Кол-во")).Value2)
+    quantity = PositiveCellValue(ws.cells(r, col("Кол-во")).Value2)
     If quantity <= 0 Then Exit Function
-    storedMm = PositiveNumber(ws.Cells(r, col("Длина")).Value2)
-    dn = PositiveNumber(ws.Cells(r, col("DN")).Value2)
-    pn = PositiveNumber(ws.Cells(r, col("PN")).Value2)
+    storedMm = PositiveNumber(ws.cells(r, col("Длина")).Value2)
+    dn = PositiveNumber(ws.cells(r, col("DN")).Value2)
+    pn = PositiveNumber(ws.cells(r, col("PN")).Value2)
 
     Select Case code
         Case "PIPE_SMLS", "PIPE_SMLS_CD", "PIPE_WELD"
-            If Trim$(CStr(ws.Cells(r, col("Ед.изм.")).Value2)) <> "м" Then Err.Raise vbObjectError + 160, , "Строка " & r & ": длина трубы должна быть в метрах."
+            If Trim$(CStr(ws.cells(r, col("Ед.изм.")).Value2)) <> "м" Then Err.Raise vbObjectError + 160, , "Строка " & r & ": длина трубы должна быть в метрах."
             sizeMm = 1000#
             appliesToWork = True
         Case "ELBOW", "ELBOW_1DN"
@@ -39,31 +39,29 @@ Public Function LengthsOfPosition(ByVal r As Long, Optional ByVal includeTest As
             appliesToWork = True
         Case "TEE"
             dimRow = TeePositionRow(ws, r)
-            If dimRow > 0 Then sizeMm = 2# * PositiveNumber(BVal(dimRow, 6))
+            If dimRow > 0 Then sizeMm = 2# * PositiveNumber(CatalogValue("TEE", dimRow, "F"))
             appliesToWork = True
         Case "TRANS", "CAP"
             sizeMm = storedMm
             If code = "CAP" And sizeMm = 0 Then
-                UseBase code
-                dimRow = CatalogKeyRow(CStr(ws.Cells(r, col("КлючБазы")).Value2), 6)
-                If dimRow > 0 Then sizeMm = PositiveNumber(BVal(dimRow, 5))
+                dimRow = FindCatalogRow(code, CStr(ws.cells(r, col("КлючБазы")).Value2))
+                If dimRow > 0 Then sizeMm = PositiveNumber(CatalogValue(code, dimRow, "H"))
             End If
             appliesToWork = True
         Case "FLANGE"
             If Not includeTest Then Exit Function
-            sizeMm = FlangeLengthMm(dn, pn, CStr(ws.Cells(r, col("ТипФ")).Value2), _
-                CStr(ws.Cells(r, col("УплПов")).Value2), PositiveNumber(ws.Cells(r, col("Ряд")).Value2))
+            sizeMm = FlangeLengthMm(dn, pn, CStr(ws.cells(r, col("ТипФ")).Value2), _
+                CStr(ws.cells(r, col("УплПов")).Value2), PositiveNumber(ws.cells(r, col("Ряд")).Value2))
         Case "BLIND_INT"
             If Not includeTest Then Exit Function
-            UseBase code
-            dimRow = CatalogKeyRow(CStr(ws.Cells(r, col("КлючБазы")).Value2), 6)
-            If dimRow > 0 Then sizeMm = PositiveNumber(BVal(dimRow, 7))
+            dimRow = FindCatalogRow(code, CStr(ws.cells(r, col("КлючБазы")).Value2))
+            If dimRow > 0 Then sizeMm = PositiveNumber(CatalogValue(code, dimRow, "L"))
         Case "BLIND_FL"
             If Not includeTest Then Exit Function
-            blindSurface = Trim$(CStr(ws.Cells(r, col("УплПов")).Value2))
+            blindSurface = Trim$(CStr(ws.cells(r, col("УплПов")).Value2))
             If Len(blindSurface) > 0 Then
-                dimRow = BlindFlRow(dn, pn, blindSurface, CLng(PositiveNumber(ws.Cells(r, col("Ряд")).Value2)))
-                If dimRow > 0 Then sizeMm = PositiveNumber(BVal(dimRow, 7))
+                dimRow = BlindFlRow(dn, pn, blindSurface, CLng(PositiveNumber(ws.cells(r, col("Ряд")).Value2)))
+                If dimRow > 0 Then sizeMm = PositiveNumber(CatalogValue(code, dimRow, "L"))
             End If
             If sizeMm <= 0 Then Err.Raise vbObjectError + 165, , _
                 "Строка " & r & ": в tBlindsFl нет длины для сохранённой комбинации DN, PN, ряда и поверхности."
@@ -72,13 +70,13 @@ Public Function LengthsOfPosition(ByVal r As Long, Optional ByVal includeTest As
             sizeMm = storedMm
             If sizeMm = 0 Then
                 dimRow = ArmRow(code, dn, pn)
-                If dimRow > 0 Then sizeMm = PositiveNumber(BVal(dimRow, 5))
+                If dimRow > 0 Then sizeMm = PositiveNumber(CatalogValue(code, dimRow, "L"))
             End If
             If sizeMm > 0 Then
                 result.ValveAssemblyM = sizeMm / 1000#
                 If code <> "VALVE_M" Then
                     result.ValveAssemblyM = result.ValveAssemblyM + ValveAccessoriesMm(dn, pn, _
-                        CStr(ws.Cells(r, col("ПарамАрм")).Value2), r, result.blindFlangeOmitted) / 1000#
+                        CStr(ws.cells(r, col("ПарамАрм")).Value2), r, result.blindFlangeOmitted) / 1000#
                 End If
             End If
         Case Else
@@ -105,7 +103,7 @@ Public Sub SectionConstructionLengths(ByVal s As Long, ByRef workM As Double, By
     testM = 0
     blindFlangeOmitted = False
     h = s + 4
-    If CStr(ShSv().Cells(h, MARKCOL).Value2) <> "HDR" Then Exit Sub
+    If CStr(ShSv().cells(h, MARKCOL).Value2) <> "HDR" Then Exit Sub
     includeTest = Not IsDemolitionSection(s)
     For r = h + 1 To BlockEnd(h)
         item = LengthsOfPosition(r, includeTest)
@@ -117,34 +115,15 @@ End Sub
 
 Private Function ElbowLengthMm(ByVal ws As Worksheet, ByVal r As Long, ByVal code As String, ByVal dn As Double) As Double
     Dim angle As Double
-    angle = PositiveNumber(ws.Cells(r, col("Угол")).Value2)
+    angle = PositiveNumber(ws.cells(r, col("Угол")).Value2)
     ElbowLengthMm = ElbowRadiusMm(ws, r, code) * angle * (4# * Atn(1#) / 180#)
-End Function
-
-Private Function CatalogKeyRow(ByVal keyText As String, ByVal keyCol As Long) As Long
-    Dim i As Long
-    If Len(keyText) = 0 Then Exit Function
-    For i = 1 To BRows()
-        If CStr(BVal(i, keyCol)) = keyText Then
-            CatalogKeyRow = i
-            Exit Function
-        End If
-    Next i
 End Function
 
 Private Function FlangeLengthMm(ByVal dn As Double, ByVal pn As Double, ByVal flangeType As String, _
                                 ByVal surfaceCode As String, ByVal flangeSeries As Double) As Double
-    Dim i As Long
-    If flangeType = "1" Then flangeType = "01"
-    UseBase "FLANGE"
-    For i = 1 To BRows()
-        If Abs(BNum(i, 1, "tFlanges") - dn) < 0.001 And Abs(BNum(i, 2, "tFlanges") - pn) < 0.001 And _
-           CStr(BVal(i, 3)) = flangeType And CStr(BVal(i, 4)) = surfaceCode And _
-           PositiveNumber(BVal(i, 5)) = flangeSeries Then
-            FlangeLengthMm = PositiveNumber(BVal(i, 8))
-            Exit Function
-        End If
-    Next i
+    Dim rowNumber As Long
+    rowNumber = FlangeRow(dn, pn, flangeType, surfaceCode, CLng(flangeSeries))
+    If rowNumber > 0 Then FlangeLengthMm = PositiveNumber(CatalogValue("FLANGE", rowNumber, "L"))
 End Function
 
 Private Function ValveAccessoriesMm(ByVal dn As Double, ByVal pn As Double, ByVal params As String, _
@@ -173,7 +152,7 @@ Private Function ValveAccessoriesMm(ByVal dn As Double, ByVal pn As Double, ByVa
         Else
             dimRow = BlindFlRow(dn, pn, assemblyBlindSurface)
             ownMm = 0
-            If dimRow > 0 Then ownMm = PositiveNumber(BVal(dimRow, 7))
+            If dimRow > 0 Then ownMm = PositiveNumber(CatalogValue("BLIND_FL", dimRow, "L"))
             If ownMm <= 0 Then Err.Raise vbObjectError + 165, , _
                 "Строка " & r & ": не найдена длина комплектной фланцевой заглушки " & assemblyBlindSurface & "."
             ValveAccessoriesMm = ValveAccessoriesMm + ownMm
@@ -185,7 +164,7 @@ Private Function ValveAccessoriesMm(ByVal dn As Double, ByVal pn As Double, ByVa
         End If
         dimRow = BlindIntRow(1, dn, pn, (parts(8) = BlindIntExecBase(True)))
         ownMm = 0
-        If dimRow > 0 Then ownMm = PositiveNumber(BVal(dimRow, 7))
+        If dimRow > 0 Then ownMm = PositiveNumber(CatalogValue("BLIND_INT", dimRow, "L"))
         If ownMm <= 0 Then Err.Raise vbObjectError + 164, , "Строка " & r & ": не найдена длина межфланцевой заглушки."
         ValveAccessoriesMm = ValveAccessoriesMm + ownMm
     End If

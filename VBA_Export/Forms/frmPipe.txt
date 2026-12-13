@@ -13,18 +13,18 @@ Set ws = targetCell.Worksheet
 r = targetCell.row
 mCode = code
 mLoading = True
-Me.Caption = TypeField(mCode, 2)
-Me.lblND1.Caption = TypeField(mCode, 4) & " /"
-Me.lblND2.Caption = TypeField(mCode, 5)
-FillFromTable Me.cboSteel, "tSteels", 1
+Me.caption = TypeValue(mCode, "Наименование")
+Me.lblND1.caption = TypeValue(mCode, "НД_сорт") & " /"
+Me.lblND2.caption = TypeValue(mCode, "НД_ТТ")
+FillFromDirect Me.cboSteel, "tSteels", "Сталь"
 RefillGroups
-FillList Me.cboD, BaseValues(mCode, 1, 0, Empty, 0, Empty)
-SelIf Me.cboD, NumTxt0(ws.Cells(r, col("D")).value)
+FillList Me.cboD, CatalogValues(mCode, "D")
+RestoreComboSelection Me.cboD, NumTxtOrEmpty(ws.cells(r, col("D")).value), False, True
 RefillS
 Me.cboS.Enabled = (Me.cboD.ListIndex >= 0)
-SelIf Me.cboS, NumTxt0(ws.Cells(r, col("S")).value)
-SelIf Me.cboGroup, CStr(ws.Cells(r, col("Группа")).value)
-SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).value)
+RestoreComboSelection Me.cboS, NumTxtOrEmpty(ws.cells(r, col("S")).value), False, True
+RestoreComboSelection Me.cboGroup, CStr(ws.cells(r, col("Группа")).value), False, True
+RestoreComboSelection Me.cboSteel, CStr(ws.cells(r, col("Сталь")).value), False, True
 mLoading = False
 Preview
 Me.show vbModal
@@ -42,24 +42,11 @@ Case Else: allowed = "|А|Б|В|Г|Д|"
 End Select
 Me.cboGroup.Clear
 For r = 1 To SprRows("tGroups")
-g = Trim$(CStr(SprVal("tGroups", r, 1)))
+g = Trim$(CStr(DirectValue("tGroups", r, "Группа")))
 If Len(g) > 0 Then
 If InStr(allowed, "|" & g & "|") > 0 Then Me.cboGroup.AddItem g
 End If
 Next r
-End Sub
-
-Private Function NumTxt0(ByVal v As Variant) As String
-If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
-End Function
-
-Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
-Dim i As Long
-If Len(v) = 0 Then cbo.ListIndex = -1: Exit Sub
-For i = 0 To cbo.ListCount - 1
-If cbo.List(i) = v Then cbo.ListIndex = i: Exit Sub
-Next i
-cbo.ListIndex = -1
 End Sub
 
 Private Sub RefillS()
@@ -68,11 +55,11 @@ cur = Me.cboS.value
 wasLoading = mLoading
 mLoading = True
 If Me.cboD.ListIndex >= 0 Then
-FillList Me.cboS, BaseValues(mCode, 2, 1, CDbl(Me.cboD.value), 0, Empty)
+FillList Me.cboS, CatalogValues(mCode, "S", "D", CDbl(Me.cboD.value))
 Else
 Me.cboS.Clear
 End If
-SelIf Me.cboS, cur
+RestoreComboSelection Me.cboS, cur, False, True
 mLoading = wasLoading
 End Sub
 
@@ -99,18 +86,16 @@ Preview
 End Sub
 
 Private Sub Preview()
-If Me.cboD.ListIndex < 0 Or Me.cboS.ListIndex < 0 _
-Or Me.cboGroup.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-Me.lblPreview.Caption = "— выберите все параметры —"
+If Not HasComboSelections(Me.cboD, Me.cboS, Me.cboGroup, Me.cboSteel) Then
+Me.lblPreview.caption = "— выберите все параметры —"
 Else
-Me.lblPreview.Caption = PipeDes(mCode, CDbl(Me.cboD.value), _
+Me.lblPreview.caption = PipeDes(mCode, CDbl(Me.cboD.value), _
 CDbl(Me.cboS.value), Me.cboGroup.value, Me.cboSteel.value)
 End If
 End Sub
 
 Private Sub btnOK_Click()
-If Me.cboD.ListIndex < 0 Or Me.cboS.ListIndex < 0 _
-Or Me.cboGroup.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
+If Not HasComboSelections(Me.cboD, Me.cboS, Me.cboGroup, Me.cboSteel) Then
 MsgBox "Выберите D, s, группу и марку стали.", vbExclamation
 Exit Sub
 End If

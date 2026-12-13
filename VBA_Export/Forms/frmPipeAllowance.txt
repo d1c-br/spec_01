@@ -49,7 +49,7 @@ Private Sub HighlightPreset(ByVal button As Object, ByVal selected As Boolean)
     Else
         button.BackColor = &H8000000F
     End If
-    button.Font.Bold = selected
+    button.Font.bold = selected
 End Sub
 
 Private Function TryReadPercent(ByRef value As Double) As Boolean

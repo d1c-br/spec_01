@@ -1,0 +1,174 @@
+==============================================================================
+COMPONENT: modProducts   TYPE: Module
+==============================================================================
+Option Explicit
+
+Private Const PRODUCT_PATH_CELL As String = "B9"
+Private Const PRODUCT_LIST_NAME As String = "_ProjectProducts"
+Private Const PRODUCT_CACHE_COLUMN As String = "AA"
+Private mProducts As Variant
+
+Public Function ProjectProductPath() As String
+    ProjectProductPath = CStr(Лист3.Range(PRODUCT_PATH_CELL).Value2)
+End Function
+
+Public Sub StoreProjectProductPath(ByVal path As String)
+    Лист3.Range("A9").Value2 = "Файл справочника продуктов"
+    Лист3.Range(PRODUCT_PATH_CELL).Value2 = Trim$(path)
+End Sub
+
+Private Function productNumber(ByVal value As Variant, ByVal sourceCell As Range) As String
+    Dim text As String
+    If IsError(value) Or IsEmpty(value) Or VarType(value) = vbBoolean Then Exit Function
+    If VarType(value) = vbString Then
+        text = CStr(value)
+    ElseIf IsNumeric(value) Then
+        If CDbl(value) < 0 Or CDbl(value) > 999 Or Fix(CDbl(value)) <> CDbl(value) Then Exit Function
+        text = Application.text(value, sourceCell.NumberFormat)
+    End If
+    If text Like "###" Then productNumber = text
+End Function
+
+Private Sub ReadProductSheet(ByVal ws As Worksheet, ByVal products As Object)
+    Dim area As Range, cells As Variant, r As Long, c As Long, code As String, label As String
+    Set area = ws.UsedRange
+    If area.Columns.count < 2 Then Exit Sub
+    cells = area.Value2
+    For r = 1 To UBound(cells, 1)
+        For c = 1 To UBound(cells, 2) - 1
+            If VarType(cells(r, c + 1)) = vbString Then
+                label = CStr(cells(r, c + 1))
+                If Len(Trim$(label)) > 0 Then
+                    code = productNumber(cells(r, c), area.cells(r, c))
+                    If Len(code) > 0 Then
+                        If products.Exists(code) Then
+                            If StrComp(products(code), label, vbBinaryCompare) <> 0 Then _
+                                Err.Raise vbObjectError + 740, , "Конфликт номера " & code & " на листе «" & ws.name & _
+                                    "» (" & area.cells(r, c).address(False, False) & "): «" & products(code) & "» и «" & label & "»."
+                        Else
+                            products.Add code, label
+                        End If
+                    End If
+                End If
+            End If
+        Next c
+    Next r
+End Sub
+
+Public Function RefreshProjectProducts() As String
+    Dim path As String, wb As Workbook, ws As Worksheet
+    Dim openedHere As Boolean, events As Boolean, security As Long
+    Dim products As Object, i As Long, n As Long, code As String, data As Variant
+    Dim cache As Range, oldList As name, oldRange As Range
+    events = Application.EnableEvents
+    security = Application.AutomationSecurity
+    On Error GoTo failed
+    Set products = CreateObject("Scripting.Dictionary")
+    If Len(Trim$(ProjectProductPath())) > 0 Then
+        path = CreateObject("Scripting.FileSystemObject").GetAbsolutePathName(ResolveProjectFolder(ProjectProductPath(), ""))
+        If Len(Dir$(path)) = 0 Then Err.Raise vbObjectError + 741, , "Не найден файл: " & path
+        Application.EnableEvents = False
+        Application.AutomationSecurity = 3
+        Set wb = FindOpenBook(path)
+        If wb Is Nothing Then
+            Set wb = Application.Workbooks.Open(path, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False)
+            openedHere = True
+        End If
+        If wb Is ThisWorkbook Then Err.Raise vbObjectError + 742, , "Выберите отдельный файл технологов."
+        For Each ws In wb.Worksheets
+            ReadProductSheet ws, products
+        Next ws
+        If products.count = 0 Then Err.Raise vbObjectError + 743, , "Нет записей с трёхзначным номером и наименованием."
+    End If
+    Application.EnableEvents = False
+    On Error Resume Next
+    Set oldList = ThisWorkbook.names(PRODUCT_LIST_NAME)
+    If Not oldList Is Nothing Then Set oldRange = oldList.RefersToRange
+    On Error GoTo failed
+    If Not oldRange Is Nothing Then oldRange.ClearContents
+    If Not oldList Is Nothing Then oldList.Delete
+    If products.count > 0 Then
+        ReDim data(1 To products.count, 1 To 1)
+        For i = 0 To 999
+            code = Format$(i, "000")
+            If products.Exists(code) Then
+                n = n + 1
+                data(n, 1) = code & ". " & products(code)
+            End If
+        Next i
+        Set cache = Лист3.Range(PRODUCT_CACHE_COLUMN & "1").Resize(products.count, 1)
+        cache.NumberFormat = "@"
+        cache.Value2 = data
+        ThisWorkbook.names.Add name:=PRODUCT_LIST_NAME, RefersTo:="='" & Лист3.name & "'!" & cache.address
+    End If
+    mProducts = data
+    Set ws = ShSv()
+    For i = 1 To LastUsedRow()
+        If CStr(ws.cells(i, MARKCOL).Value2) = "SEC" Then ApplyProductValidation ws.cells(i, 2)
+    Next i
+    If Len(path) > 0 Then RefreshProjectProducts = "Справочник продуктов: " & n & " записей."
+finish:
+    On Error Resume Next
+    If openedHere Then wb.Close SaveChanges:=False
+    Application.AutomationSecurity = security
+    Application.EnableEvents = events
+    Exit Function
+failed:
+    RefreshProjectProducts = "Справочник продуктов: " & Err.Description
+    Resume finish
+End Function
+
+Public Sub ApplyProductValidation(ByVal target As Range)
+    Dim listName As name, formula As String
+    On Error Resume Next
+    Set listName = ThisWorkbook.names(PRODUCT_LIST_NAME)
+    formula = target.Validation.Formula1
+    On Error GoTo 0
+    If listName Is Nothing Then
+        If formula = "=" & PRODUCT_LIST_NAME Then target.Validation.Delete
+        Exit Sub
+    End If
+    If formula = "=" & PRODUCT_LIST_NAME Then
+        target.Validation.InCellDropdown = True
+        target.Validation.showError = False
+        Exit Sub
+    End If
+    With target.Validation
+        .Delete
+        .Add Type:=xlValidateList, Formula1:="=" & PRODUCT_LIST_NAME
+        .InCellDropdown = True
+        .IgnoreBlank = True
+        .showError = False
+    End With
+End Sub
+
+Private Function ProductItems() As Variant
+    Dim source As Range
+    If IsEmpty(mProducts) Then
+        On Error Resume Next
+        Set source = ThisWorkbook.names(PRODUCT_LIST_NAME).RefersToRange
+        On Error GoTo 0
+        If Not source Is Nothing Then mProducts = source.Value2
+    End If
+    ProductItems = mProducts
+End Function
+
+' Применимо к любому редактируемому ComboBox с одноколоночным списком.
+Public Sub FilterSearchList(ByVal combo As Object, ByVal items As Variant, ByVal query As String)
+    Dim i As Long
+    combo.Clear
+    If IsArray(items) Then
+        For i = LBound(items, 1) To UBound(items, 1)
+            If InStr(1, CStr(items(i, 1)), query, vbTextCompare) > 0 Or Len(query) = 0 Then _
+                combo.AddItem items(i, 1)
+        Next i
+    ElseIf Not IsEmpty(items) Then
+        If InStr(1, CStr(items), query, vbTextCompare) > 0 Or Len(query) = 0 Then combo.AddItem items
+    End If
+End Sub
+
+Public Sub FilterProductList(ByVal combo As Object, ByVal query As String)
+    FilterSearchList combo, ProductItems(), query
+End Sub
+
+

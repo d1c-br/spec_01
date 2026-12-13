@@ -45,10 +45,10 @@ ByVal r1 As Long, ByVal r2 As Long) As Variant
     Dim a As Variant
     Dim one() As Variant
     If r2 > r1 Then
-    a = ws.Range(ws.Cells(r1, c), ws.Cells(r2, c)).value
+    a = ws.Range(ws.cells(r1, c), ws.cells(r2, c)).value
     Else
     ReDim one(1 To 1, 1 To 1)
-    one(1, 1) = ws.Cells(r1, c).value
+    one(1, 1) = ws.cells(r1, c).value
     a = one
     End If
     ColArray = a
@@ -61,10 +61,10 @@ Public Function СостояниеВнеБазы(ByVal r As Long) As String
     Dim stt As String
     Dim un As String
     Set ws = ShSv()
-    nm = Trim$(CStr(ws.Cells(r, col("Наименование")).value))
+    nm = Trim$(CStr(ws.cells(r, col("Наименование")).value))
     If Len(nm) = 0 Then Exit Function
-    typ = Trim$(CStr(ws.Cells(r, col("Тип")).value))
-    stt = UCase$(Trim$(CStr(ws.Cells(r, col("Статус")).value)))
+    typ = Trim$(CStr(ws.cells(r, col("Тип")).value))
+    stt = UCase$(Trim$(CStr(ws.cells(r, col("Статус")).value)))
     If Not modSort.IsOutsideBase(typ, stt) Then Exit Function
     If stt = "НЕСТАНДАРТ ОТПРАВЛЕН" Then
     СостояниеВнеБазы = "SENT"
@@ -94,11 +94,11 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
 
     If h = 0 Then Exit Sub
     Set ws = ShSv()
-    If CStr(ws.Cells(h, MARKCOL).value) <> "HDR" Then Exit Sub
+    If CStr(ws.cells(h, MARKCOL).value) <> "HDR" Then Exit Sub
 
     e = BlockEnd(h)
     For i = h + 1 To e
-        mk = CStr(ws.Cells(i, MARKCOL).value)
+        mk = CStr(ws.cells(i, MARKCOL).value)
         If mk = "SEC" Or mk = "GAP" Or mk = "HDR" Then
             e = i - 1
             Exit For
@@ -108,14 +108,14 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
     If n < 1 Then Exit Sub
 
     cB = col("Наименование")
-    cQ = ColSafe("Опросной лист")
-    If cQ = 0 Then cQ = ColSafe("Опросный лист")
+    cQ = OptionalColumn("Опросной лист")
+    If cQ = 0 Then cQ = OptionalColumn("Опросный лист")
     cU = col("Ед.изм.")
     cm = col("Масса 1 ед")
     cN = col("Примечание")
     cT = col("Тип")
     cS = col("Статус")
-    cH = ColSafe("Высота монтажа")
+    cH = OptionalColumn("Высота монтажа")
 
     aName = ColArray(ws, cB, h + 1, e)
     aUnit = ColArray(ws, cU, h + 1, e)
@@ -182,17 +182,17 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
         End If
 
         If wantRow > 0 Then
-            If ws.Cells(r, 2).Interior.Color <> wantRow Then
-                ws.Range(ws.Cells(r, 2), ws.Cells(r, VIS_LAST)).Interior.Color = wantRow
+            If ws.cells(r, 2).Interior.Color <> wantRow Then
+                ws.Range(ws.cells(r, 2), ws.cells(r, VIS_LAST)).Interior.Color = wantRow
             End If
         Else
-            If ws.Cells(r, 2).Interior.Pattern <> xlNone Then
-                ws.Range(ws.Cells(r, 2), ws.Cells(r, VIS_LAST)).Interior.Pattern = xlNone
+            If ws.cells(r, 2).Interior.Pattern <> xlNone Then
+                ws.Range(ws.cells(r, 2), ws.cells(r, VIS_LAST)).Interior.Pattern = xlNone
             End If
         End If
 
         If cQ > 0 Then
-            With ws.Cells(r, cQ).Interior
+            With ws.cells(r, cQ).Interior
                 If quizMissing(i) Then
                     .Color = RGB(221, 235, 247)
                 ElseIf .Color = RGB(221, 235, 247) Then
@@ -211,12 +211,12 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
         End If
 
         If wantA > 0 Then
-            If ws.Cells(r, 1).Interior.Color <> wantA Then
-                ws.Cells(r, 1).Interior.Color = wantA
+            If ws.cells(r, 1).Interior.Color <> wantA Then
+                ws.cells(r, 1).Interior.Color = wantA
             End If
         Else
-            If ws.Cells(r, 1).Interior.Pattern <> xlNone Then
-                ws.Cells(r, 1).Interior.Pattern = xlNone
+            If ws.cells(r, 1).Interior.Pattern <> xlNone Then
+                ws.cells(r, 1).Interior.Pattern = xlNone
             End If
         End If
     Next i
@@ -234,16 +234,6 @@ Public Sub ПодсветитьДублиУчастка(ByVal h As Long, _
         MsgBox msg, vbInformation
     End If
 End Sub
-
-Private Function ColSafe(ByVal nm As String) As Long
-    On Error Resume Next
-    ColSafe = col(nm)
-    If Err.Number <> 0 Then
-        Err.Clear
-        ColSafe = 0
-    End If
-    On Error GoTo 0
-End Function
 
 ' Ключ ровно как в экспорте: пять полей, количество не участвует
 
@@ -265,27 +255,27 @@ Public Sub СнятьПодсветкуДублей()
     last = LastUsedRow()
     Application.ScreenUpdating = False
     For r = 1 To last
-    If IsOurFill(ws.Cells(r, 1)) Or IsOurFill(ws.Cells(r, 2)) Then
-    ws.Range(ws.Cells(r, 1), ws.Cells(r, VIS_LAST)).Interior.Pattern = xlNone
+    If IsOurFill(ws.cells(r, 1)) Or IsOurFill(ws.cells(r, 2)) Then
+    ws.Range(ws.cells(r, 1), ws.cells(r, VIS_LAST)).Interior.Pattern = xlNone
     n = n + 1
     End If
     Next r
 fin:
     Application.ScreenUpdating = scr
-    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
 End Sub
 
 Private Function PaintDataMissing(ByVal r As Long, ByVal typ As String) As Boolean
     Dim t As String, v As Variant
     t = UCase$(Trim$(typ))
         If t = "ELBOW" Or t = "ELBOW_1DN" Then
-        v = ShSv().Cells(r, col("Угол")).value
+        v = ShSv().cells(r, col("Угол")).value
         If Not (IsNumeric(v) And Not IsEmpty(v)) Then PaintDataMissing = True: Exit Function
     End If
     ' Тройник не проверяем: длина магистрали берётся из базы (2*F), в листе не хранится.
     ' Если тройника нет в базе, его и так подсветит статус "НЕТ В БАЗЕ" по массе.
     If t = "TRANS" Or t = "CAP" Then
-        v = ShSv().Cells(r, col("Длина")).value
+        v = ShSv().cells(r, col("Длина")).value
         If Not (IsNumeric(v) And Not IsEmpty(v)) Then PaintDataMissing = True: Exit Function
     End If
 End Function

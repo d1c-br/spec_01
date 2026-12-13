@@ -14,7 +14,7 @@ End Function
 
 Private Function FormDn(ByVal f As Object) As Double
     On Error Resume Next
-    FormDn = val(Replace(CStr(f.Controls("cboDN").Text), ",", "."))
+    FormDn = val(Replace(CStr(f.Controls("cboDN").text), ",", "."))
 End Function
 
 Private Function FormPn(ByVal f As Object) As Double
@@ -65,14 +65,14 @@ Private Function ParamsFromForm(ByVal f As Object, ByVal code As String) As Stri
     If code = "VALVE_M" Then Exit Function
     On Error Resume Next
     p(7) = IIf(f.Controls("chkZP").value, "1", "0")
-    p(8) = CStr(f.Controls("cboZPExec").Text)
-    p(9) = CStr(f.Controls("cboZPSteel").Text)
+    p(8) = CStr(f.Controls("cboZPExec").text)
+    p(9) = CStr(f.Controls("cboZPSteel").text)
     p(10) = IIf(f.Controls("chkZF").value, "1", "0")
-    p(11) = CStr(f.Controls("cboZFSteel").Text)
+    p(11) = CStr(f.Controls("cboZFSteel").text)
     p(12) = IIf(f.Controls("chkOF").value, "1", "0")
-    p(13) = CStr(f.Controls("cboOFTyp").Text)
+    p(13) = CStr(f.Controls("cboOFTyp").text)
     p(14) = IIf(f.Controls("chkPR").value, "1", "0")
-    p(15) = CStr(f.Controls("cboPRTyp").Text)
+    p(15) = CStr(f.Controls("cboPRTyp").text)
     p(16) = IIf(f.Controls("chkSH").value, "1", "0")
     p(17) = IIf(f.Controls("chkG").value, "1", "0")
     ParamsFromForm = Join(p, "|")
@@ -81,7 +81,7 @@ End Function
 Private Function UplFromForm(ByVal f As Object, ByVal code As String) As String
     If code = "VALVE_M" Then Exit Function
     On Error Resume Next
-    UplFromForm = CStr(f.Controls("cboUpl").Text)
+    UplFromForm = CStr(f.Controls("cboUpl").text)
 End Function
 
 Private Function MassDefaults(ByVal f As Object, ByVal code As String) As Variant
@@ -162,8 +162,8 @@ Public Sub MassInit(ByVal f As Object, ByVal code As String, ByVal paramsFromShe
     For i = 0 To 2
         If Not IsEmpty(edits(i)) Then
             With MassControl(f, i)
-                .tag = "manual"
-                .Text = CStr(edits(i))
+                .Tag = "manual"
+                .text = CStr(edits(i))
             End With
         End If
     Next i
@@ -178,17 +178,17 @@ End Sub
 
 Public Sub MassResetField(ByVal f As Object, ByVal code As String, ByVal massField As Long)
     If code = "CHECK_VALVE_F" Then
-        MassControl(f, 2).tag = ""
+        MassControl(f, 2).Tag = ""
         MassRefresh f, code
         Exit Sub
     End If
     If massField = 2 Then
-        MassControl(f, 0).tag = ""
-        MassControl(f, 1).tag = ""
+        MassControl(f, 0).Tag = ""
+        MassControl(f, 1).Tag = ""
     Else
-        MassControl(f, massField).tag = ""
+        MassControl(f, massField).Tag = ""
     End If
-    MassControl(f, 2).tag = ""
+    MassControl(f, 2).Tag = ""
     MassRefresh f, code
 End Sub
 
@@ -204,14 +204,14 @@ End Sub
 
 Public Sub MassEdited(ByVal f As Object, ByVal code As String, ByVal massField As Long)
     If mMassBusy Then Exit Sub
-    MassControl(f, massField).tag = "manual"
-    If massField < 2 Then MassControl(f, 2).tag = ""
+    MassControl(f, massField).Tag = "manual"
+    If massField < 2 Then MassControl(f, 2).Tag = ""
     MassRefresh f, code
 End Sub
 
 Private Sub WriteCalculatedMass(ByVal fieldControl As Object, ByVal amount As Double)
-    If fieldControl.tag <> "" Then Exit Sub
-    If amount > 0 Then fieldControl.Text = CStr(amount) Else fieldControl.Text = ""
+    If fieldControl.Tag <> "" Then Exit Sub
+    If amount > 0 Then fieldControl.text = CStr(amount) Else fieldControl.text = ""
 End Sub
 
 Public Sub MassRefresh(ByVal f As Object, ByVal code As String)
@@ -225,16 +225,16 @@ Public Sub MassRefresh(ByVal f As Object, ByVal code As String)
         GoTo finish
     End If
     driveMode = ValveFormDrive(f)
-    Ctl(f, "txtDriveMass").Visible = (driveMode <> 0)
-    Ctl(f, "btnMassDrive").Visible = (driveMode <> 0)
+    Ctl(f, "txtDriveMass").visible = (driveMode <> 0)
+    Ctl(f, "btnMassDrive").visible = (driveMode <> 0)
     With Ctl(f, "lblDriveMass")
-        .Visible = (driveMode <> 0)
-        If driveMode > 0 Then .Caption = Choose(driveMode, "Масса редуктора, кг", "Масса электропривода, кг", "Масса пневмопривода, кг")
+        .visible = (driveMode <> 0)
+        If driveMode > 0 Then .caption = Choose(driveMode, "Масса редуктора, кг", "Масса электропривода, кг", "Масса пневмопривода, кг")
     End With
     For i = 0 To 1
         WriteCalculatedMass MassControl(f, i), calc(i)
         If i = 0 Or driveMode <> 0 Then
-            amount = ParseMass(CStr(MassControl(f, i).Text), parsed)
+            amount = ParseMass(CStr(MassControl(f, i).text), parsed)
             If parsed And amount > 0 Then sum = sum + amount
         End If
     Next i
@@ -252,14 +252,14 @@ Public Function MassAsk(ByVal f As Object, ByVal code As String) As Variant
     For i = firstMassField To 2
         If i <> 1 Or ValveFormDrive(f) <> 0 Then
             Set fieldControl = MassControl(f, i)
-            labelText = Ctl(f, CStr(Choose(i + 1, "lblMassCap", "lblDriveMass", "lblTotalMass"))).Caption
-            amount = ParseMass(CStr(fieldControl.Text), parsed)
+            labelText = Ctl(f, CStr(Choose(i + 1, "lblMassCap", "lblDriveMass", "lblTotalMass"))).caption
+            amount = ParseMass(CStr(fieldControl.text), parsed)
             If Not parsed Or amount <= 0 Then
                 MsgBox labelText & ". Введите положительное число.", vbExclamation
                 fieldControl.SetFocus
                 Exit Function
             End If
-            If fieldControl.tag = "manual" Then
+            If fieldControl.Tag = "manual" Then
                 limits = IIf(i = 1, 2#, 1.5)
                 If calc(i) > 0 And (amount < calc(i) * 0.5 Or amount > calc(i) * limits) Then
                     If MsgBox(labelText & vbCrLf & "Введено: " & FmtMass(amount) & _
@@ -291,12 +291,13 @@ End Function
 
 Public Function ValveDriveMass(ByVal code As String, ByVal dn As Double, ByVal pn As Double, _
                                ByVal driveMode As Long) As Double
-    Dim catalogRow As Long, driveWeightCell As Variant
+    Dim catalogRow As Long, driveWeightCell As Variant, massField As String
     If code = "CHECK_VALVE_F" Or driveMode < 1 Or driveMode > 3 Then Exit Function
     If driveMode = 1 And (dn < 150 Or code = "VALVE_M") Then Exit Function
     catalogRow = ArmRow(code, dn, pn)
     If catalogRow = 0 Then Exit Function
-    driveWeightCell = BVal(catalogRow, 6 + driveMode)
+    massField = Choose(driveMode, "Масса редуктора", "Масса электропривода", "Масса пневмопривода")
+    driveWeightCell = CatalogValue(code, catalogRow, massField)
     If IsNumeric(driveWeightCell) Then
         If CDbl(driveWeightCell) > 0 Then ValveDriveMass = CDbl(driveWeightCell)
     End If
@@ -327,22 +328,22 @@ End Function
 
 Public Function ValvePositionDrive(ByVal ws As Worksheet, ByVal r As Long) As Long
     Dim code As String
-    code = CStr(ws.Cells(r, col("Тип")).Value2)
+    code = CStr(ws.cells(r, col("Тип")).Value2)
     Select Case code
         Case "VALVE", "VALVE_M", "GATE_VALVE_FL"
-            ValvePositionDrive = ValveDriveFromParams(code, CStr(ws.Cells(r, col("ПарамАрм")).Value2))
+            ValvePositionDrive = ValveDriveFromParams(code, CStr(ws.cells(r, col("ПарамАрм")).Value2))
     End Select
 End Function
 
 Public Sub RefreshValvePositionKey(ByVal ws As Worksheet, ByVal r As Long)
     Dim code As String, quiz As String, key As String
-    code = CStr(ws.Cells(r, col("Тип")).Value2)
+    code = CStr(ws.cells(r, col("Тип")).Value2)
     Select Case code
         Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F"
-            quiz = Trim$(CStr(ws.Cells(r, 3).Value2))
-            key = ws.Cells(r, col("КлючБазы")).Value2 & "|" & ws.Cells(r, col("ПарамАрм")).Value2 & _
+            quiz = Trim$(CStr(ws.cells(r, 3).Value2))
+            key = ws.cells(r, col("КлючБазы")).Value2 & "|" & ws.cells(r, col("ПарамАрм")).Value2 & _
                   "|Управление=" & ValvePositionDrive(ws, r) & "|ОЛ=" & Len(quiz) & ":" & quiz
-            ws.Cells(r, col("КлючПозиции")).Value2 = key
+            ws.cells(r, col("КлючПозиции")).Value2 = key
     End Select
 End Sub
 
@@ -376,8 +377,8 @@ Public Sub ShowValveDriveFields(ByVal f As Object, ByVal driveMode As Long)
     For Each name In Array("cboKL", "txtTFrom", "txtTTo", "cboKorp", "cboKlim", "txtSred")
         f.Controls(CStr(name)).Enabled = Not powered
     Next name
-    f.Controls("lblDriveQuiz").Visible = powered
-    f.Controls("txtDriveQuiz").Visible = powered
+    f.Controls("lblDriveQuiz").visible = powered
+    f.Controls("txtDriveQuiz").visible = powered
 End Sub
 
 

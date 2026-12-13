@@ -10,17 +10,17 @@ Public Function ConfirmInput(ByVal reportDetails As String) As Boolean
     Dim promptLabel As Object
     mIsInputPrecheck = True
     mProceedExport = False
-    Me.Caption = "Проверка исходных данных"
+    Me.caption = "Проверка исходных данных"
     Me.txtReport.value = reportDetails
-    Me.txtReport.Height = Me.txtReport.Height - 28
+    Me.txtReport.height = Me.txtReport.height - 28
     Set promptLabel = Me.Controls.Add("Forms.Label.1")
-    promptLabel.Caption = "Продолжить формирование документа?"
+    promptLabel.caption = "Продолжить формирование документа?"
     promptLabel.Move 12, 334, 300, 20
-    Me.btnProceed.Visible = True
-    Me.btnClose.Caption = "Нет"
+    Me.btnProceed.visible = True
+    Me.btnClose.caption = "Нет"
     Me.btnClose.Move 525, 365, 75, 25
     Me.btnClose.Default = True
-    Me.btnCopy.Caption = "Копировать список"
+    Me.btnCopy.caption = "Копировать список"
     Me.btnCopy.Move 305, 365, 125, 25
     Me.show vbModal
     ConfirmInput = mProceedExport

@@ -33,20 +33,19 @@ End Function
 
 Private Function GroupOfRow(ByVal r As Long) As String
 Dim g As String
-g = Trim$(CStr(SprVal("tTypes", r, 11)))
+g = Trim$(CStr(DirectValue("tTypes", r, "ГруппаИзделий")))
 If Len(g) = 0 Then g = "Прочее"
 GroupOfRow = g
 End Function
 
 Private Function OrderOfRow(ByVal r As Long) As Double
-If IsNumeric(SprVal("tTypes", r, 10)) Then OrderOfRow = CDbl(SprVal("tTypes", r, 10)) Else OrderOfRow = 9999
+If IsNumeric(DirectValue("tTypes", r, "ПорядокТипа")) Then OrderOfRow = CDbl(DirectValue("tTypes", r, "ПорядокТипа")) Else OrderOfRow = 9999
 End Function
 
 Private Function GroupOf(ByVal code As String) As String
 Dim r As Long
-For r = 1 To SprRows("tTypes")
-If Trim$(CStr(SprVal("tTypes", r, 1))) = code Then GroupOf = GroupOfRow(r): Exit Function
-Next r
+r = TypeRow(code, False)
+If r > 0 Then GroupOf = GroupOfRow(r)
 End Function
 
 Private Sub FillGroups()
@@ -56,7 +55,7 @@ Dim names() As String, ords() As Double, n As Long, j As Long
 Dim a As Long, b As Long, tD As Double, ts As String
 Set gMin = CreateObject("Scripting.Dictionary")
 For r = 1 To SprRows("tTypes")
-c = Trim$(CStr(SprVal("tTypes", r, 1)))
+c = Trim$(CStr(DirectValue("tTypes", r, "Код")))
 If VisibleCode(c) Then
 g = GroupOfRow(r)
 If Not gMin.Exists(g) Then
@@ -98,11 +97,11 @@ ReDim codes(1 To SprRows("tTypes"))
 ReDim names(1 To SprRows("tTypes"))
 ReDim ords(1 To SprRows("tTypes"))
 For r = 1 To SprRows("tTypes")
-c = Trim$(CStr(SprVal("tTypes", r, 1)))
+c = Trim$(CStr(DirectValue("tTypes", r, "Код")))
 If VisibleCode(c) And GroupOfRow(r) = g Then
 n = n + 1
 codes(n) = c
-names(n) = CStr(SprVal("tTypes", r, 2))
+names(n) = CStr(DirectValue("tTypes", r, "Наименование"))
 ords(n) = OrderOfRow(r)
 End If
 Next r
@@ -177,12 +176,12 @@ Public Sub InitSignatures(ByVal surname As String, ByVal filenames As Variant)
     Dim leaf As Variant, tokens As Variant, labelText As String
     Picked = ""
     mLoading = True
-    Me.Caption = "Выбор подписи — " & surname
-    LstG.Visible = False
+    Me.caption = "Выбор подписи — " & surname
+    LstG.visible = False
     LstI.Left = 12
-    LstI.Width = Me.InsideWidth - 24
+    LstI.width = Me.InsideWidth - 24
     LstI.ColumnCount = 2
-    LstI.ColumnWidths = "0 pt;" & CStr(LstI.Width - 16) & " pt"
+    LstI.ColumnWidths = "0 pt;" & CStr(LstI.width - 16) & " pt"
     For Each leaf In filenames
         tokens = Split(Left$(CStr(leaf), InStrRev(CStr(leaf), ".") - 1), "_")
         labelText = CStr(leaf)

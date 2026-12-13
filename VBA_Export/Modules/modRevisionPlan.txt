@@ -1,0 +1,64 @@
+==============================================================================
+COMPONENT: modRevisionPlan   TYPE: Module
+==============================================================================
+Option Explicit
+
+' План выпуска вычисляется из сохранённого состояния документа.
+' Значение -1 означает отсутствие зарегистрированного выпуска или базы сравнения.
+Public Const NO_REGISTERED_REVISION As Long = -1
+
+Public Enum RevisionAction
+    RevisionWorkingOutput = 0
+    RevisionFirstIssue = 1
+    RevisionRepeatIssue = 2
+    RevisionNextIssue = 3
+End Enum
+
+Public Type RevisionPlan
+    issueNumber As Long
+    CompareWith As Long
+    RegisterIssue As Boolean
+End Type
+
+' Вызывается до подготовки Word и до любых записей в историю.
+Public Function ResolveRevisionPlan(ByVal action As RevisionAction, ByVal latestIssue As Long) As RevisionPlan
+    Dim plan As RevisionPlan
+    If latestIssue < NO_REGISTERED_REVISION Then _
+        Err.Raise vbObjectError + 780, , "Некорректный номер последнего зарегистрированного выпуска."
+
+    plan.issueNumber = NO_REGISTERED_REVISION
+    plan.CompareWith = NO_REGISTERED_REVISION
+    Select Case action
+        Case RevisionWorkingOutput
+            ' Рабочий вывод после регистрации получает предварительные номера от последнего снимка.
+            plan.CompareWith = latestIssue
+
+        Case RevisionFirstIssue
+            If latestIssue <> NO_REGISTERED_REVISION Then _
+                Err.Raise vbObjectError + 781, , "Первоначальный выпуск уже зарегистрирован."
+            plan.issueNumber = 0
+            plan.RegisterIssue = True
+
+        Case RevisionRepeatIssue
+            If latestIssue = NO_REGISTERED_REVISION Then _
+                Err.Raise vbObjectError + 782, , "Нет зарегистрированного выпуска для повтора."
+            plan.issueNumber = latestIssue
+            If latestIssue > 0 Then plan.CompareWith = latestIssue - 1
+            plan.RegisterIssue = True
+
+        Case RevisionNextIssue
+            If latestIssue = NO_REGISTERED_REVISION Then _
+                Err.Raise vbObjectError + 783, , "Сначала зарегистрируйте Изм. 0."
+            If latestIssue = 2147483647 Then _
+                Err.Raise vbObjectError + 784, , "Достигнут предел номера изменения."
+            plan.issueNumber = latestIssue + 1
+            plan.CompareWith = latestIssue
+            plan.RegisterIssue = True
+
+        Case Else
+            Err.Raise vbObjectError + 785, , "Неизвестный режим выпуска."
+    End Select
+    ResolveRevisionPlan = plan
+End Function
+
+

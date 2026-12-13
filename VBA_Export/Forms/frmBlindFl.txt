@@ -11,20 +11,20 @@ Set mTarget = targetCell
 Set ws = targetCell.Worksheet
 r = targetCell.row
 mLoading = True
-Me.Caption = TypeField("BLIND_FL", 2)
-Me.lblGost.Caption = TypeField("BLIND_FL", 4)
-FillFromTable Me.cboSteel, "tSteels", 1
+Me.caption = TypeValue("BLIND_FL", "Наименование")
+Me.lblGost.caption = TypeValue("BLIND_FL", "НД_сорт")
+FillFromDirect Me.cboSteel, "tSteels", "Сталь"
 Me.cboGrK.Clear
 Me.cboGrK.AddItem "I": Me.cboGrK.AddItem "II": Me.cboGrK.AddItem "III"
 Me.cboGrK.AddItem "IV": Me.cboGrK.AddItem "V"
-FillList Me.cboDN, BaseValues("BLIND_FL", 1, 0, Empty, 0, Empty)
-SelIf Me.cboDN, NumTxt0(ws.Cells(r, col("DN")).value)
+FillList Me.cboDN, CatalogValues("BLIND_FL", "DN")
+RestoreComboSelection Me.cboDN, NumTxtOrEmpty(ws.cells(r, col("DN")).value)
 RefillPN
-SelIf Me.cboPN, NumTxt0(ws.Cells(r, col("PN")).value)
+RestoreComboSelection Me.cboPN, NumTxtOrEmpty(ws.cells(r, col("PN")).value)
 RefillBlindSurfaces
-SelIf Me.cboUpl, CStr(ws.Cells(r, col("УплПов")).value)
-SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).value)
-SelIf Me.cboGrK, CStr(ws.Cells(r, col("ГрК")).value)
+RestoreComboSelection Me.cboUpl, CStr(ws.cells(r, col("УплПов")).value)
+RestoreComboSelection Me.cboSteel, CStr(ws.cells(r, col("Сталь")).value)
+RestoreComboSelection Me.cboGrK, CStr(ws.cells(r, col("ГрК")).value)
 mLoading = False
 Preview
 Me.show vbModal
@@ -33,29 +33,17 @@ fail:
 MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
 End Sub
 
-Private Function NumTxt0(ByVal v As Variant) As String
-    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
-End Function
-
-Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
-    Dim i As Long
-    For i = 0 To cbo.ListCount - 1
-        If cbo.List(i) = v Then cbo.ListIndex = i: Exit Sub
-    Next i
-    cbo.ListIndex = -1
-End Sub
-
 Private Sub RefillPN()
 Dim cur As String, wasLoading As Boolean
 cur = Me.cboPN.value
 wasLoading = mLoading
 mLoading = True
 If Me.cboDN.ListIndex >= 0 Then
-FillList Me.cboPN, BaseValues("BLIND_FL", 2, 1, CDbl(Me.cboDN.value), 0, Empty)
+FillList Me.cboPN, CatalogValues("BLIND_FL", "PN", "DN", CDbl(Me.cboDN.value))
 Else
-FillList Me.cboPN, BaseValues("BLIND_FL", 2, 0, Empty, 0, Empty)
+FillList Me.cboPN, CatalogValues("BLIND_FL", "PN")
 End If
-SelIf Me.cboPN, cur
+RestoreComboSelection Me.cboPN, cur
 mLoading = wasLoading
 End Sub
 
@@ -66,10 +54,10 @@ Private Sub RefillBlindSurfaces()
     mLoading = True
     Me.cboUpl.Clear
     If Me.cboDN.ListIndex >= 0 And Me.cboPN.ListIndex >= 0 Then
-        For Each surface In BaseValues("BLIND_FL", 4, 1, CDbl(Me.cboDN.value), 2, CDbl(Me.cboPN.value))
+        For Each surface In CatalogValues("BLIND_FL", "Уплотнение", "DN", CDbl(Me.cboDN.value), "PN", CDbl(Me.cboPN.value))
             Me.cboUpl.AddItem CStr(surface)
         Next surface
-        SelIf Me.cboUpl, previousSurface
+        RestoreComboSelection Me.cboUpl, previousSurface
     End If
     mLoading = wasLoading
 End Sub
@@ -95,18 +83,16 @@ Private Sub cboGrK_Change()
 End Sub
 
 Private Sub Preview()
-    If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 Or Me.cboUpl.ListIndex < 0 _
-       Or Me.cboSteel.ListIndex < 0 Or Me.cboGrK.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+    If Not HasComboSelections(Me.cboDN, Me.cboPN, Me.cboUpl, Me.cboSteel, Me.cboGrK) Then
+        Me.lblPreview.caption = "— выберите параметры —"
     Else
-        Me.lblPreview.Caption = BlindFlDes(CDbl(Me.cboDN.value), CDbl(Me.cboPN.value), _
+        Me.lblPreview.caption = BlindFlDes(CDbl(Me.cboDN.value), CDbl(Me.cboPN.value), _
             Me.cboUpl.value, 1, Me.cboSteel.value, Me.cboGrK.value)
     End If
 End Sub
 
 Private Sub btnOK_Click()
-    If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 Or Me.cboUpl.ListIndex < 0 _
-       Or Me.cboSteel.ListIndex < 0 Or Me.cboGrK.ListIndex < 0 Then
+    If Not HasComboSelections(Me.cboDN, Me.cboPN, Me.cboUpl, Me.cboSteel, Me.cboGrK) Then
         MsgBox "Выберите DN, PN, уплотн. пов., сталь и группу контроля.", vbExclamation
         Exit Sub
     End If

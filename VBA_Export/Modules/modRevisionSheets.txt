@@ -1,0 +1,511 @@
+==============================================================================
+COMPONENT: modRevisionSheets   TYPE: Module
+==============================================================================
+Option Explicit
+
+Private Const MARKER_COL As Long = 10
+Private Const SNAP_WIDTH As Long = 24
+Private Const DATA_ROW As Long = 4
+
+Public Function RevisionSheetNames() As Variant
+    RevisionSheetNames = Array("СО — текущий снимок", "СО — предыдущий снимок", "СО — история выпусков", _
+                               "ВТ — текущий снимок", "ВТ — предыдущий снимок", "ВТ — история выпусков", _
+                               "История нумерации", "Реестр изменений")
+End Function
+
+Public Function RevisionSheet(ByVal book As Workbook, ByVal sheetName As String) As Worksheet
+    On Error Resume Next
+    Set RevisionSheet = book.Worksheets(sheetName)
+End Function
+
+Public Function RevisionSheetsReady(ByVal book As Workbook) As Boolean
+    Dim names As Variant, name As Variant, existing As Long, ws As Worksheet
+    names = RevisionSheetNames()
+    For Each name In names
+        Set ws = RevisionSheet(book, CStr(name))
+        If Not ws Is Nothing Then existing = existing + 1
+    Next name
+    If existing <> 0 And existing <> UBound(names) + 1 Then _
+        Err.Raise vbObjectError + 810, "RevisionSheetsReady", "Неполный комплект листов истории выпусков."
+    RevisionSheetsReady = (existing > 0)
+End Function
+
+Public Sub MakeRevisionSheets(ByVal book As Workbook, ByVal created As Collection)
+    Dim name As Variant, ws As Worksheet, former As Object, view As Window, frozenRows As Long
+    Set former = book.ActiveSheet
+    For Each name In RevisionSheetNames()
+        If Not RevisionSheet(book, CStr(name)) Is Nothing Then _
+            Err.Raise vbObjectError + 810, "MakeRevisionSheets", "Лист истории уже существует: " & name
+        Set ws = book.Worksheets.Add(after:=book.Worksheets(book.Worksheets.count))
+        created.Add ws
+        ws.name = CStr(name)
+        If Application.ActiveWorkbook Is book Then
+            Set view = Application.ActiveWindow
+            If Not view Is Nothing Then
+                frozenRows = 3
+                If Left$(ws.name, 2) = "СО" And InStr(ws.name, "снимок") > 0 Then frozenRows = 4
+                If Left$(ws.name, 2) = "ВТ" And InStr(ws.name, "снимок") > 0 Then frozenRows = 2
+                view.SplitRow = frozenRows
+                view.FreezePanes = True
+            End If
+        End If
+        ws.visible = xlSheetVeryHidden
+    Next name
+    former.Activate
+End Sub
+
+Public Function RollbackNewRevisionSheets(ByVal created As Collection) As Boolean
+    Dim ws As Worksheet
+    RollbackNewRevisionSheets = True
+    On Error Resume Next
+    For Each ws In created
+        ws.visible = xlSheetVisible
+        ws.Delete
+        If Err.number <> 0 Then RollbackNewRevisionSheets = False
+        Err.Clear
+    Next ws
+End Function
+
+' Проекция схемы массива на физические столбцы. Видимые поля записываются один раз.
+Private Function ItemMap(ByVal isVt As Boolean) As Variant
+    If isVt Then
+        ItemMap = Array(11, 12, 13, 14, 4, 1, 15, 2, 16, 3, 5, 17, 6, 7, 8, 18, 19, 20, 21)
+    Else
+        ItemMap = Array(11, 12, 1, 13, 2, 14, 3, 6, 15, 7, 8, 9, 16, 17, 18, 19)
+    End If
+End Function
+
+Private Function PositionHeadings(ByVal isVt As Boolean) As Variant
+    If isVt Then
+        PositionHeadings = Array("Поз.", "Наименование", "Опросный лист", "Срок службы / отбраковочный размер", _
+                                "Ед.", "Количество", "Масса 1 ед.", "Примечание")
+    Else
+        PositionHeadings = Array("Поз.", "Наименование", "Опросный лист", "Код продукции", "Поставщик", _
+                                "Ед.", "Количество", "Масса 1 ед.", "Примечание")
+    End If
+End Function
+
+Public Sub WriteRevisionSnapshotSheets(ByVal book As Workbook, ByVal documentCode As String, ByVal latest As Long, _
+                                       ByRef items As Variant, ByRef passports As Variant, ByRef changes As Variant)
+    Dim names As Variant, first As Long, isVt As Boolean, labels As Variant
+    isVt = documentCode = "ВТ"
+    names = RevisionSheetNames()
+    If isVt Then first = 3
+    labels = RevisionHeaders(REVISION_PASSPORTS)
+    WriteSnapshotSheet book.Worksheets(names(first)), isVt, latest, latest, items, passports, labels, changes
+    WriteSnapshotSheet book.Worksheets(names(first + 1)), isVt, latest - 1, latest, items, passports, labels, changes
+End Sub
+
+Private Sub WriteSnapshotSheet(ByVal ws As Worksheet, ByVal isVt As Boolean, ByVal issue As Long, ByVal latest As Long, _
+                               ByRef items As Variant, ByRef passports As Variant, ByRef labels As Variant, _
+                               ByRef changes As Variant)
+    Dim data() As Variant, map As Variant, headings As Variant, used As Long, count As Long, i As Long, j As Long
+    Dim category As Long, currentCategory As Long, sectionRows As Object, rowList As Collection, row As Variant, id As String
+    Dim result() As Variant, width As Long, pCount As Long
+    map = ItemMap(isVt): headings = PositionHeadings(isVt)
+    width = UBound(headings) + 1
+    count = HistRows(items): pCount = HistRows(passports)
+    If CDbl(count) * 2 + CDbl(pCount) * 21 + 4 > ws.rows.count Then _
+        Err.Raise vbObjectError + 810, "WriteSnapshotSheet", "Снимок превышает предел строк Excel."
+    ReDim data(1 To count * 2 + pCount * 21 + 4, 1 To SNAP_WIDTH)
+    If issue < 0 Then
+        ws.UsedRange.UnMerge
+        ws.UsedRange.Clear
+        ws.cells(1, 1).Value2 = ws.name
+        ws.cells(2, 1).Value2 = "Снимок отсутствует"
+        FormatSnapshotSheet ws, width, isVt, 0
+        Exit Sub
+    End If
+    If Not isVt Then
+        AddSnapshotHeading data, used, headings
+        For i = 1 To count
+            If CLng(items(i, 1)) = issue Then
+                category = CLng(items(i, 2))
+                If currentCategory <> category Then
+                    used = used + 1
+                    data(used, MARKER_COL) = "CATEGORY"
+                    data(used, 2) = SpecSectionLabel(category)
+                    currentCategory = category
+                End If
+                AddSnapshotItem data, used, items, i, map
+            End If
+        Next i
+    Else
+        Set sectionRows = CreateObject("Scripting.Dictionary")
+        For i = 1 To count
+            If CLng(items(i, 1)) = issue Then
+                id = CStr(items(i, 2))
+                If Not sectionRows.Exists(id) Then
+                    Set rowList = New Collection
+                    sectionRows.Add id, rowList
+                End If
+                Set rowList = sectionRows(id)
+                rowList.Add i
+            End If
+        Next i
+        For i = 1 To pCount
+            If CLng(passports(i, 1)) = issue Then
+                If used > 0 Then used = used + 1
+                used = used + 1
+                data(used, MARKER_COL) = "PASSPORT"
+                data(used, 11) = passports(i, 1)
+                data(used, 12) = passports(i, 2)
+                data(used, 13) = passports(i, 3)
+                data(used, 2) = "Участок"
+                data(used, 3) = passports(i, 4)
+                For j = 5 To 22
+                    used = used + 1
+                    data(used, MARKER_COL) = "FIELD"
+                    data(used, 2) = labels(j - 1)
+                    data(used, 3) = passports(i, j)
+                Next j
+                AddSnapshotHeading data, used, headings
+                id = CStr(passports(i, 2))
+                If sectionRows.Exists(id) Then
+                    Set rowList = sectionRows(id)
+                    For Each row In rowList
+                        AddSnapshotItem data, used, items, CLng(row), map
+                    Next row
+                    sectionRows.Remove id
+                End If
+            End If
+        Next i
+        If sectionRows.count <> 0 Then Err.Raise vbObjectError + 810, , "В снимке ВТ есть позиции без паспорта."
+    End If
+    ws.UsedRange.UnMerge
+    ws.UsedRange.Clear
+    ws.cells(1, 1).Value2 = ws.name
+    ws.cells(2, 1).Value2 = "Изм. " & issue
+    ws.cells(2, MARKER_COL).Value2 = issue
+    If used > 0 Then
+        ReDim result(1 To used, 1 To SNAP_WIDTH)
+        For i = 1 To used
+            For j = 1 To SNAP_WIDTH
+                result(i, j) = data(i, j)
+            Next j
+        Next i
+        ws.cells(DATA_ROW, 1).Resize(used, SNAP_WIDTH).Value2 = HistoryLiteralCells(result)
+    End If
+    FormatSnapshotSheet ws, width, isVt, used
+    If latest > 0 Then ShadeRevisionSnapshot ws, isVt, issue = latest, latest, data, used, changes
+End Sub
+
+Private Sub AddSnapshotHeading(ByRef data() As Variant, ByRef used As Long, ByRef headings As Variant)
+    Dim i As Long
+    used = used + 1
+    data(used, MARKER_COL) = "HEADER"
+    For i = 0 To UBound(headings)
+        data(used, i + 1) = headings(i)
+    Next i
+End Sub
+
+Private Sub AddSnapshotItem(ByRef data() As Variant, ByRef used As Long, ByRef items As Variant, _
+                            ByVal row As Long, ByRef map As Variant)
+    Dim i As Long
+    used = used + 1
+    data(used, MARKER_COL) = "ITEM"
+    For i = 0 To UBound(map)
+        data(used, map(i)) = items(row, i + 1)
+    Next i
+End Sub
+
+Public Function ReadRevisionSnapshotSheets(ByVal book As Workbook, ByVal tableName As String) As Variant
+    Dim names As Variant, first As Long, isVt As Boolean
+    Dim oldRows As Variant, newRows As Variant
+    names = RevisionSheetNames()
+    isVt = tableName <> REVISION_SPEC
+    If isVt Then first = 3
+    oldRows = ReadSnapshotSheet(book.Worksheets(names(first + 1)), isVt, tableName = REVISION_PASSPORTS)
+    newRows = ReadSnapshotSheet(book.Worksheets(names(first)), isVt, tableName = REVISION_PASSPORTS)
+    ReadRevisionSnapshotSheets = JoinHistoryRows(oldRows, newRows)
+End Function
+
+Private Function ReadSnapshotSheet(ByVal ws As Worksheet, ByVal isVt As Boolean, ByVal passports As Boolean) As Variant
+    Dim lastRow As Long, data As Variant, map As Variant, i As Long, j As Long, count As Long, width As Long
+    Dim rows() As Variant, marker As String, issue As Variant
+    lastRow = ws.cells(ws.rows.count, MARKER_COL).End(xlUp).row
+    If lastRow < DATA_ROW Then Exit Function
+    issue = ws.cells(2, MARKER_COL).Value2
+    data = ws.cells(DATA_ROW, 1).Resize(lastRow - DATA_ROW + 1, SNAP_WIDTH).Value2
+    map = ItemMap(isVt)
+    marker = "ITEM": width = UBound(map) + 1
+    If passports Then marker = "PASSPORT": width = 22
+    For i = 1 To UBound(data, 1)
+        If CStr(data(i, MARKER_COL)) = marker Then count = count + 1
+    Next i
+    If count = 0 Then Exit Function
+    ReDim rows(1 To count, 1 To width)
+    count = 0
+    For i = 1 To UBound(data, 1)
+        If CStr(data(i, MARKER_COL)) = marker Then
+            count = count + 1
+            If passports Then
+                For j = 1 To 3: rows(count, j) = data(i, 10 + j): Next j
+                If i + 18 > UBound(data, 1) Then Err.Raise vbObjectError + 810, , "Неполный паспорт в снимке «" & ws.name & "»."
+                rows(count, 4) = data(i, 3)
+                For j = 5 To 22
+                    If data(i + j - 4, MARKER_COL) <> "FIELD" Then Err.Raise vbObjectError + 810, , "Нарушена структура паспорта."
+                    rows(count, j) = data(i + j - 4, 3)
+                Next j
+            Else
+                For j = 1 To width: rows(count, j) = data(i, map(j - 1)): Next j
+            End If
+            If IsEmpty(issue) Or rows(count, 1) <> issue Then Err.Raise vbObjectError + 810, , "Неверный Изм. в снимке «" & ws.name & "»."
+        End If
+    Next i
+    ReadSnapshotSheet = rows
+End Function
+
+Public Function HistRows(ByRef rows As Variant) As Long
+    If Not IsEmpty(rows) Then HistRows = UBound(rows, 1)
+End Function
+
+Public Function JoinHistoryRows(ByRef first As Variant, ByRef second As Variant) As Variant
+    Dim result() As Variant, i As Long, j As Long, n As Long, m As Long, width As Long
+    If IsEmpty(first) Then JoinHistoryRows = second: Exit Function
+    If IsEmpty(second) Then JoinHistoryRows = first: Exit Function
+    n = UBound(first, 1): m = UBound(second, 1): width = UBound(first, 2)
+    ReDim result(1 To n + m, 1 To width)
+    For i = 1 To n
+        For j = 1 To width: result(i, j) = first(i, j): Next j
+    Next i
+    For i = 1 To m
+        For j = 1 To width: result(n + i, j) = second(i, j): Next j
+    Next i
+    JoinHistoryRows = result
+End Function
+
+Public Function HistoryLiteralCells(ByRef values As Variant) As Variant
+    Dim result() As Variant, i As Long, j As Long
+    ReDim result(1 To UBound(values, 1), 1 To UBound(values, 2))
+    For i = 1 To UBound(values, 1)
+        For j = 1 To UBound(values, 2)
+            result(i, j) = values(i, j)
+            If VarType(result(i, j)) = vbString Then
+                If Len(result(i, j)) > 0 Then result(i, j) = "'" & result(i, j)
+            End If
+        Next j
+    Next i
+    HistoryLiteralCells = result
+End Function
+
+Private Sub FormatSnapshotSheet(ByVal ws As Worksheet, ByVal width As Long, ByVal isVt As Boolean, ByVal used As Long)
+    Dim widths As Variant, c As Long, r As Long, markers As Variant, marker As String, startRow As Long
+    If isVt Then widths = Array(8, 63, 16, 20, 7, 11, 11, 25) Else widths = Array(8, 63, 16, 10, 10, 7, 11, 11, 25)
+    With ws.cells(1, 1).Resize(used + DATA_ROW, width)
+        .Font.name = "Calibri": .Font.Size = 11
+        .VerticalAlignment = xlTop: .WrapText = True
+    End With
+    ws.cells(1, 1).Resize(1, width).Interior.Color = RGB(43, 62, 82)
+    ws.cells(1, 1).Resize(1, width).Font.Color = vbWhite
+    ws.cells(1, 1).Resize(1, width).Merge
+    ws.cells(1, 1).Font.bold = True: ws.rows(1).RowHeight = 24
+    ws.cells(2, 1).Resize(1, width).Merge
+    ws.cells(2, 1).Font.bold = True
+    ws.cells(2, 1).Resize(1, width).Interior.Color = RGB(232, 238, 245)
+    For c = 1 To width: ws.Columns(c).ColumnWidth = widths(c - 1): Next c
+    ws.cells(1, MARKER_COL).Resize(1, SNAP_WIDTH - MARKER_COL + 1).EntireColumn.Hidden = True
+    If used = 0 Then Exit Sub
+    markers = ws.cells(DATA_ROW, MARKER_COL).Resize(used + 1).Value2
+    For r = 1 To used
+        marker = CStr(markers(r, 1))
+        Select Case marker
+            Case "HEADER", "CATEGORY", "PASSPORT"
+                If marker = "PASSPORT" Then ws.cells(DATA_ROW + r - 1, 3).Resize(1, width - 2).Merge
+                With ws.cells(DATA_ROW + r - 1, 1).Resize(1, width)
+                    .Interior.Color = RGB(222, 231, 240): .Font.bold = True
+                End With
+            Case "FIELD"
+                ws.cells(DATA_ROW + r - 1, 3).Resize(1, width - 2).Merge
+                ws.cells(DATA_ROW + r - 1, 2).Font.Color = RGB(55, 74, 94)
+        End Select
+    Next r
+    ws.cells(DATA_ROW, 1).Resize(used, width).rows.AutoFit
+    If isVt Then
+        For r = 1 To used
+            If markers(r, 1) = "FIELD" Or markers(r, 1) = "PASSPORT" Then _
+                ws.rows(DATA_ROW + r - 1).RowHeight = Application.Max(18, 14 * (1 + UBound(Split(CStr(ws.cells(DATA_ROW + r - 1, 3).Value2), vbLf))))
+        Next r
+    End If
+End Sub
+
+Private Sub ShadeRevisionSnapshot(ByVal ws As Worksheet, ByVal isVt As Boolean, ByVal current As Boolean, _
+                                  ByVal latest As Long, ByRef data() As Variant, ByVal used As Long, ByRef changes As Variant)
+    Dim pos As Object, passports As Object, whole As Object, r As Long, key As String, id As String, row As Long, c As Long
+    Dim operation As String, field As String, width As Long, code As String, paint As Long, marker As String
+    Dim labels As Variant, j As Long
+    If IsEmpty(changes) Or used = 0 Then Exit Sub
+    Set pos = CreateObject("Scripting.Dictionary")
+    Set passports = CreateObject("Scripting.Dictionary")
+    Set whole = CreateObject("Scripting.Dictionary")
+    code = "СО": width = 9
+    If isVt Then code = "ВТ": width = 8
+    labels = RevisionHeaders(REVISION_PASSPORTS)
+    For r = 1 To used
+        marker = CStr(data(r, MARKER_COL))
+        id = vbNullString
+        If isVt Then id = CStr(data(r, 12))
+        If marker = "ITEM" Then
+            pos.Add RevisionKeyPart(id) & RevisionKeyPart(CStr(data(r, 1))), r
+        ElseIf marker = "PASSPORT" Then
+            passports.Add id, r
+        End If
+    Next r
+    For r = 1 To UBound(changes, 1)
+        If CStr(changes(r, 1)) = code And changes(r, 2) = latest Then
+            id = CStr(changes(r, 3))
+            field = CStr(changes(r, 8))
+            operation = CStr(changes(r, 7))
+            paint = 0
+            If operation = "Изменение" Then paint = RGB(255, 242, 204)
+            If operation = "Добавление" And current Then paint = RGB(226, 239, 218)
+            If operation = "Аннулирование" And Not current Then paint = RGB(252, 228, 228)
+            If paint <> 0 Then
+                If Len(CStr(changes(r, 6))) > 0 Then
+                    key = RevisionKeyPart(id) & RevisionKeyPart(CStr(changes(r, 6)))
+                    If pos.Exists(key) Then
+                        row = CLng(pos(key)) + DATA_ROW - 1
+                        If operation = "Изменение" Then
+                            c = SnapshotFieldColumn(field, isVt)
+                            If c > 0 Then ws.cells(row, c).Interior.Color = paint
+                        ElseIf Not whole.Exists(key) Then
+                            ws.cells(row, 1).Resize(1, width).Interior.Color = paint
+                            whole.Add key, True
+                        End If
+                    End If
+                ElseIf passports.Exists(id) Then
+                    row = CLng(passports(id)) + DATA_ROW - 1
+                    If operation <> "Изменение" Then
+                        key = "P:" & id
+                        If Not whole.Exists(key) Then
+                            ws.cells(row, 1).Resize(19, width).Interior.Color = paint
+                            whole.Add key, True
+                        End If
+                    ElseIf field = "Участок" Then
+                        ws.cells(row, 3).Interior.Color = paint
+                    Else
+                        For j = 4 To UBound(labels)
+                            If field = labels(j) Then ws.cells(row + j - 3, 3).Interior.Color = paint: Exit For
+                        Next j
+                    End If
+                End If
+            End If
+        End If
+    Next r
+End Sub
+
+Private Function SnapshotFieldColumn(ByVal field As String, ByVal isVt As Boolean) As Long
+    Select Case field
+        Case "Наименование": SnapshotFieldColumn = 2
+        Case "Опросный лист": SnapshotFieldColumn = 3
+        Case "Срок службы / отбраковочный размер": If isVt Then SnapshotFieldColumn = 4
+        Case "Единица измерения": SnapshotFieldColumn = IIf(isVt, 5, 6)
+        Case "Количество": SnapshotFieldColumn = IIf(isVt, 6, 7)
+        Case "Масса 1 ед.": SnapshotFieldColumn = IIf(isVt, 7, 8)
+        Case "Примечание": SnapshotFieldColumn = IIf(isVt, 8, 9)
+    End Select
+End Function
+
+Private Sub HistoryJournalLayout(ByVal tableName As String, ByRef names As Variant, ByRef map As Variant, _
+                                 ByRef captions As Variant, ByRef widths As Variant)
+    Dim allNames As Variant
+    allNames = RevisionSheetNames()
+    Select Case tableName
+        Case REVISION_RELEASES
+            names = Array(allNames(2), allNames(5))
+            map = Array(8, 1, 5, 4, 6, 7, 9, 10)
+            captions = Array("Изм.", "Кол. уч.", "Лист", "Номер документа", "Выпускающий", "Дата", _
+                            "Общие примечания", "Документ", "Строк в снимке", "Паспортов в снимке")
+            widths = Array(8, 10, 8, 19, 24, 14, 72)
+        Case REVISION_NUMBERS
+            names = Array(allNames(6))
+            map = Array(1, 2, 4, 3)
+            captions = Array("Документ", "Изм.", "Наибольший номер", "Идентификатор участка")
+            widths = Array(14, 10, 25)
+        Case REVISION_CHANGES
+            names = Array(allNames(7))
+            map = Array(1, 2, 11, 3, 4, 5, 6, 7, 8, 9, 10)
+            captions = Array("Документ", "Изм.", "Продукт", "Участок", "Поз.", "Операция", _
+                            "Поле", "Было", "Стало", "Наименование", "Идентификатор участка")
+            widths = Array(10, 7, 9, 9, 7, 16, 24, 36, 36, 33)
+        Case Else
+            Err.Raise vbObjectError + 810, "HistoryJournalLayout", "Неизвестный журнал «" & tableName & "»."
+    End Select
+End Sub
+
+Public Sub WriteRevisionJournal(ByVal book As Workbook, ByVal tableName As String, ByRef rows As Variant)
+    Dim names As Variant, map As Variant, captions As Variant, widths As Variant, ws As Worksheet, k As Long
+    Dim useRow As Boolean, data() As Variant, matches() As Long, i As Long, j As Long, count As Long
+    Dim heading() As Variant, table As ListObject, width As Long, total As Long, lastRow As Long
+    HistoryJournalLayout tableName, names, map, captions, widths
+    width = UBound(captions) + 1
+    total = HistRows(rows)
+    ReDim matches(1 To total + 1)
+    ReDim heading(1 To 1, 1 To width)
+    For j = 1 To width: heading(1, j) = captions(j - 1): Next j
+    For k = 0 To UBound(names)
+        Set ws = book.Worksheets(names(k))
+        count = 0
+        For i = 1 To total
+            useRow = True
+            If tableName = REVISION_RELEASES Then useRow = (CStr(rows(i, 1)) = IIf(k = 0, "СО", "ВТ"))
+            If useRow Then count = count + 1: matches(count) = i
+        Next i
+        If count > ws.rows.count - DATA_ROW Then Err.Raise vbObjectError + 810, , "Журнал превышает предел Excel."
+        Do While ws.ListObjects.count > 0: ws.ListObjects(1).Unlist: Loop
+        ws.UsedRange.Clear
+        ws.cells(1, 1).Value2 = ws.name
+        ws.cells(DATA_ROW - 1, 1).Resize(1, width).Value2 = heading
+        If count > 0 Then
+            ReDim data(1 To count, 1 To width)
+            For i = 1 To count
+                For j = 0 To UBound(map): data(i, map(j)) = rows(matches(i), j + 1): Next j
+                If tableName = REVISION_RELEASES Then
+                    If CLng(data(i, 1)) > 0 Then data(i, 2) = "—": data(i, 3) = "Зам."
+                End If
+            Next i
+            ws.cells(DATA_ROW, 1).Resize(count, width).Value2 = HistoryLiteralCells(data)
+        End If
+        lastRow = DATA_ROW - 1 + count
+        Set table = ws.ListObjects.Add(xlSrcRange, ws.cells(DATA_ROW - 1, 1).Resize(count + 1, width), , xlYes)
+        table.TableStyle = "TableStyleLight9"
+        If count = 0 Then
+            If table.ListRows.count > 0 Then table.ListRows(1).Delete
+        End If
+        For j = 1 To UBound(widths) + 1: ws.Columns(j).ColumnWidth = widths(j - 1): Next j
+        ws.cells(1, UBound(widths) + 2).Resize(1, width - UBound(widths) - 1).EntireColumn.Hidden = True
+        With ws.cells(1, 1).Resize(lastRow, UBound(widths) + 1)
+            .Font.name = "Calibri": .Font.Size = 11: .VerticalAlignment = xlTop: .WrapText = True
+        End With
+        If count > 0 Then ws.cells(DATA_ROW, 1).Resize(count, UBound(widths) + 1).rows.AutoFit
+        ws.cells(1, 1).Font.bold = True
+    Next k
+End Sub
+
+Public Function ReadRevisionJournal(ByVal book As Workbook, ByVal tableName As String) As Variant
+    Dim names As Variant, map As Variant, captions As Variant, widths As Variant, ws As Worksheet, t As ListObject
+    Dim name As Variant, actual As Variant, physical As Variant, values() As Variant, result As Variant, i As Long, j As Long
+    HistoryJournalLayout tableName, names, map, captions, widths
+    For Each name In names
+        Set ws = book.Worksheets(name)
+        If ws.ListObjects.count <> 1 Then Err.Raise vbObjectError + 810, , "Ожидается одна таблица на листе «" & name & "»."
+        Set t = ws.ListObjects(1)
+        If t.ListColumns.count <> UBound(captions) + 1 Then Err.Raise vbObjectError + 810, , "Неверные столбцы на листе «" & name & "»."
+        actual = t.HeaderRowRange.Value2
+        For j = 0 To UBound(captions)
+            If StrComp(CStr(actual(1, j + 1)), CStr(captions(j)), vbBinaryCompare) <> 0 Then _
+                Err.Raise vbObjectError + 810, , "Изменён заголовок таблицы на листе «" & name & "»."
+        Next j
+        If Not t.DataBodyRange Is Nothing Then
+            physical = t.DataBodyRange.Value2
+            ReDim values(1 To UBound(physical, 1), 1 To UBound(map) + 1)
+            For i = 1 To UBound(physical, 1)
+                For j = 0 To UBound(map): values(i, j + 1) = physical(i, map(j)): Next j
+            Next i
+            result = JoinHistoryRows(result, values)
+        End If
+    Next name
+    ReadRevisionJournal = result
+End Function
+
+

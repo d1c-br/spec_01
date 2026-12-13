@@ -13,7 +13,7 @@ Public Sub PrepareExportText()
     If n = 0 Then Exit Sub
     ReDim prefixes(1 To n)
     For i = 1 To n
-        prefixText = Trim$(CStr(SprVal("tNormDocs", i, 1)))
+        prefixText = Trim$(CStr(DirectValue("tNormDocs", i, "Префикс")))
         If Len(prefixText) > 0 Then
             j = i
             Do While j > 1

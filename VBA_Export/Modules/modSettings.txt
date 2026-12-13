@@ -42,7 +42,7 @@ End Sub
 
 
 Public Function CompactDocumentNames(ByVal isVt As Boolean) As Boolean
-    CompactDocumentNames = (CStr(Лист3.Cells(IIf(isVt, 5, 4), 2).Value2) = "2")
+    CompactDocumentNames = (CStr(Лист3.cells(IIf(isVt, 5, 4), 2).Value2) = "2")
 End Function
 
 Public Sub StoreDocumentNameFormats(ByVal compactSo As Boolean, ByVal compactVt As Boolean)

@@ -6,7 +6,7 @@ Option Explicit
 Private mSelection As Long
 
 Public Function PickFormat(Optional ByVal documentTitle As String = "Формирование сводной спецификации") As Long
-    Me.Caption = documentTitle
+    Me.caption = documentTitle
     mSelection = 0
     Me.show vbModal
     PickFormat = mSelection

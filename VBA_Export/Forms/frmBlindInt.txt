@@ -11,39 +11,27 @@ Set mTarget = targetCell
 Set ws = targetCell.Worksheet
 r = targetCell.row
 mLoading = True
-Me.Caption = TypeField("BLIND_INT", 2)
-Me.lblGost.Caption = TypeField("BLIND_INT", 4)
-FillFromTable Me.cboSteel, "tSteels", 1
+Me.caption = TypeValue("BLIND_INT", "Наименование")
+Me.lblGost.caption = TypeValue("BLIND_INT", "НД_сорт")
+FillFromDirect Me.cboSteel, "tSteels", "Сталь"
 Me.cboTyp.Clear
 Me.cboTyp.AddItem "1"
 Me.cboTyp.AddItem "2"
-SelIf Me.cboTyp, CStr(ws.Cells(r, col("ТипФ")).value)
+RestoreComboSelection Me.cboTyp, CStr(ws.cells(r, col("ТипФ")).value)
 If Me.cboTyp.ListIndex < 0 Then Me.cboTyp.ListIndex = 0
-execStr = CStr(ws.Cells(r, col("Исполн")).value)
+execStr = CStr(ws.cells(r, col("Исполн")).value)
 If InStr(execStr, "хвостовик") > 0 Then Me.optTail.value = True Else Me.optTurn.value = True
-SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).value)
+RestoreComboSelection Me.cboSteel, CStr(ws.cells(r, col("Сталь")).value)
 RefillDN
-SelIf Me.cboDN, NumTxt0(ws.Cells(r, col("DN")).value)
+RestoreComboSelection Me.cboDN, NumTxtOrEmpty(ws.cells(r, col("DN")).value)
 RefillPN
-SelIf Me.cboPN, NumTxt0(ws.Cells(r, col("PN")).value)
+RestoreComboSelection Me.cboPN, NumTxtOrEmpty(ws.cells(r, col("PN")).value)
 mLoading = False
 Preview
 Me.show vbModal
 Exit Sub
 fail:
 MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
-End Sub
-
-Private Function NumTxt0(ByVal v As Variant) As String
-    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
-End Function
-
-Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
-    Dim i As Long
-    For i = 0 To cbo.ListCount - 1
-        If cbo.List(i) = v Then cbo.ListIndex = i: Exit Sub
-    Next i
-    cbo.ListIndex = -1
 End Sub
 
 Private Function CurTurn() As Boolean
@@ -55,8 +43,8 @@ Dim cur As String, wasLoading As Boolean
 cur = Me.cboDN.value
 wasLoading = mLoading
 mLoading = True
-FillList Me.cboDN, BaseValues("BLIND_INT", 3, 1, CLng(Me.cboTyp.value), 0, Empty)
-SelIf Me.cboDN, cur
+FillList Me.cboDN, CatalogValues("BLIND_INT", "DN", "Тип", Me.cboTyp.value)
+RestoreComboSelection Me.cboDN, cur
 mLoading = wasLoading
 End Sub
 
@@ -66,11 +54,11 @@ cur = Me.cboPN.value
 wasLoading = mLoading
 mLoading = True
 If Me.cboDN.ListIndex >= 0 Then
-FillList Me.cboPN, BaseValues("BLIND_INT", 4, 1, CLng(Me.cboTyp.value), 3, CDbl(Me.cboDN.value))
+FillList Me.cboPN, CatalogValues("BLIND_INT", "PN", "Тип", Me.cboTyp.value, "DN", CDbl(Me.cboDN.value))
 Else
 Me.cboPN.Clear
 End If
-SelIf Me.cboPN, cur
+RestoreComboSelection Me.cboPN, cur
 mLoading = wasLoading
 End Sub
 
@@ -99,18 +87,16 @@ Private Sub cboSteel_Change()
 End Sub
 
 Private Sub Preview()
-    If Me.cboTyp.ListIndex < 0 Or Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 _
-       Or Me.cboSteel.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+    If Not HasComboSelections(Me.cboTyp, Me.cboDN, Me.cboPN, Me.cboSteel) Then
+        Me.lblPreview.caption = "— выберите параметры —"
     Else
-        Me.lblPreview.Caption = BlindIntDes(CLng(Me.cboTyp.value), CDbl(Me.cboDN.value), _
+        Me.lblPreview.caption = BlindIntDes(CLng(Me.cboTyp.value), CDbl(Me.cboDN.value), _
             CDbl(Me.cboPN.value), Me.cboSteel.value, CurTurn)
     End If
 End Sub
 
 Private Sub btnOK_Click()
-    If Me.cboTyp.ListIndex < 0 Or Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 _
-       Or Me.cboSteel.ListIndex < 0 Then
+    If Not HasComboSelections(Me.cboTyp, Me.cboDN, Me.cboPN, Me.cboSteel) Then
         MsgBox "Выберите тип, DN, PN и сталь.", vbExclamation
         Exit Sub
     End If

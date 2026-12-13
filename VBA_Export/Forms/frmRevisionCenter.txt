@@ -1,0 +1,252 @@
+==============================================================================
+COMPONENT: frmRevisionCenter   TYPE: Form
+==============================================================================
+Option Explicit
+
+Private WithEvents mSpec As MSForms.CommandButton
+Private WithEvents mVt As MSForms.CommandButton
+Private WithEvents mRepeat As MSForms.CommandButton
+Private WithEvents mNext As MSForms.CommandButton
+Private WithEvents mRun As MSForms.CommandButton
+Private WithEvents mCancel As MSForms.CommandButton
+Private WithEvents mSurname As MSForms.TextBox
+Private mCurrentValue As MSForms.label, mNextValue As MSForms.label
+Private mRepeatHint As MSForms.label, mNextHint As MSForms.label, mEffect As MSForms.label
+Private mDocument As String, mAction As RevisionAction, mAccepted As Boolean, mIssue As Long
+Private mSpecLatest As Long, mVtLatest As Long, mLatest As Long
+Private mInk As Long, mMuted As Long, mBlue As Long, mSelected As Long, mPanel As Long
+
+Public Sub Prepare(ByVal specLatest As Long, ByVal vtLatest As Long)
+    mSpecLatest = specLatest
+    mVtLatest = vtLatest
+    mAccepted = False
+    mSurname.value = vbNullString
+    SelectDocument "СО"
+End Sub
+
+Public Property Get Accepted() As Boolean
+    Accepted = mAccepted
+End Property
+
+Public Property Get documentCode() As String
+    documentCode = mDocument
+End Property
+
+Public Property Get action() As RevisionAction
+    action = mAction
+End Property
+
+Public Property Get issueNumber() As Long
+    issueNumber = mIssue
+End Property
+
+Public Property Get author() As String
+    author = Trim$(mSurname.value)
+End Property
+
+Private Sub UserForm_Initialize()
+    Dim topColor As Long, paper As Long, control As MSForms.label
+    mInk = RGB(36, 47, 59): mMuted = RGB(83, 101, 120)
+    topColor = RGB(41, 58, 76): mBlue = RGB(24, 66, 105)
+    mSelected = RGB(209, 229, 248): mPanel = RGB(232, 238, 245)
+    paper = RGB(246, 248, 250)
+    Me.caption = "Регистрация изменений"
+    Me.width = 500: Me.height = 540
+    Me.BackColor = paper
+    Set control = PlaceLabel("band", "", 0, 0, 498, 65, 10, True, vbWhite, topColor)
+    Set control = PlaceLabel("title", "Регистрация изменений", 20, 12, 453, 25, 18, True, vbWhite, topColor)
+    Set control = PlaceLabel("subtitle", "Официальный выпуск документа", 21, 41, 453, 16, 10, False, RGB(221, 231, 240), topColor)
+
+    Set control = PlaceLabel("documentHeading", "01 / ДОКУМЕНТ", 20, 80, 455, 16, 10, True, mMuted)
+    Set mSpec = PlaceButton("btnSpec", "СО — Сводная спецификация", 20, 101, 220, 37)
+    Set mVt = PlaceButton("btnVt", "ВТ — Ведомость трубопроводов", 252, 101, 220, 37)
+    mSpec.Font.bold = True: mVt.Font.bold = True
+    Set control = PlaceLabel("currentPanel", "", 20, 150, 220, 52, 10, False, mInk, mPanel)
+    Set control = PlaceLabel("nextPanel", "", 252, 150, 220, 52, 10, False, mInk, mPanel)
+    Set control = PlaceLabel("currentLabel", "Текущий зарегистрированный выпуск", 30, 157, 202, 15, 9, False, mMuted, mPanel)
+    Set control = PlaceLabel("nextLabel", "Следующий выпуск", 262, 157, 202, 15, 9, False, mMuted, mPanel)
+    Set mCurrentValue = PlaceLabel("currentValue", "", 30, 176, 202, 19, 11, True, mInk, mPanel)
+    Set mNextValue = PlaceLabel("nextValue", "", 262, 176, 202, 19, 11, True, mInk, mPanel)
+
+    Set control = PlaceLabel("actionHeading", "02 / ДЕЙСТВИЕ", 20, 218, 455, 16, 10, True, mMuted)
+    Set mRepeat = PlaceButton("btnRepeat", "", 20, 240, 220, 34)
+    Set mNext = PlaceButton("btnNext", "", 252, 240, 220, 34)
+    Set mRepeatHint = PlaceLabel("repeatHint", "", 22, 281, 215, 30, 9, False, mMuted)
+    Set mNextHint = PlaceLabel("nextHint", "", 254, 281, 215, 30, 9, False, mMuted)
+    Set control = PlaceLabel("effectPanel", "", 20, 318, 452, 60, 10, False, mInk, mPanel)
+    Set mEffect = PlaceLabel("effectText", "", 30, 328, 431, 43, 10, False, mInk, mPanel)
+
+    Set control = PlaceLabel("authorHeading", "03 / ВЫПУСКАЮЩИЙ", 20, 393, 455, 16, 10, True, mMuted)
+    Set control = PlaceLabel("surnameLabel", "Фамилия выпускающего", 20, 415, 450, 15, 10, False, mInk)
+    Set mSurname = Me.Controls.Add("Forms.TextBox.1", "txtAuthor", True)
+    With mSurname
+        .Left = 20: .Top = 432: .width = 452: .height = 24
+        .Font.name = "Segoe UI": .Font.Size = 11
+        .ForeColor = mInk: .BackColor = vbWhite
+    End With
+    Set mCancel = PlaceButton("btnCancel", "Отмена", 190, 466, 107, 28)
+    Set mRun = PlaceButton("btnRun", "Выполнить выпуск", 307, 466, 165, 28)
+    mCancel.Cancel = True
+    mRun.Default = False
+    mRun.Font.bold = True
+End Sub
+
+Private Function PlaceLabel(ByVal id As String, ByVal title As String, ByVal x As Single, ByVal y As Single, _
+                            ByVal width As Single, ByVal height As Single, ByVal fontSize As Single, _
+                            ByVal bold As Boolean, ByVal fore As Long, Optional ByVal fill As Long = -1) As MSForms.label
+    Dim control As MSForms.label
+    Set control = Me.Controls.Add("Forms.Label.1", id, True)
+    With control
+        .Left = x: .Top = y: .width = width: .height = height
+        .caption = title: .Font.name = "Segoe UI": .Font.Size = fontSize: .Font.bold = bold
+        .WordWrap = True: .ForeColor = fore
+        If fill = -1 Then
+            .BackStyle = fmBackStyleTransparent
+        Else
+            .BackStyle = fmBackStyleOpaque: .BackColor = fill
+        End If
+    End With
+    Set PlaceLabel = control
+End Function
+
+Private Function PlaceButton(ByVal id As String, ByVal title As String, ByVal x As Single, ByVal y As Single, _
+                             ByVal width As Single, ByVal height As Single) As MSForms.CommandButton
+    Dim control As MSForms.CommandButton
+    Set control = Me.Controls.Add("Forms.CommandButton.1", id, True)
+    With control
+        .Left = x: .Top = y: .width = width: .height = height
+        .caption = title: .Font.name = "Segoe UI": .Font.Size = 10
+        .ForeColor = mInk: .BackColor = vbWhite
+        .Default = False
+    End With
+    Set PlaceButton = control
+End Function
+
+Private Sub SelectDocument(ByVal code As String)
+    mDocument = code
+    If code = "СО" Then mLatest = mSpecLatest Else mLatest = mVtLatest
+    PaintChoice mSpec, code = "СО"
+    PaintChoice mVt, code = "ВТ"
+    mAction = RevisionWorkingOutput
+    mIssue = NO_REGISTERED_REVISION
+    mRepeat.visible = mLatest >= 0
+    mRepeatHint.visible = mRepeat.visible
+    mNext.visible = mLatest < 2147483647
+    mNextHint.visible = mNext.visible
+    mNext.Left = 252
+    mNextHint.Left = 254
+    If mLatest < 0 Then
+        mCurrentValue.caption = "Выпусков нет"
+        mNextValue.caption = "Изм. 0"
+        mNext.Left = 20
+        mNextHint.Left = 22
+        mNext.caption = "Выпустить Изм. 0"
+        mNextHint.caption = "Создать исходный выпуск."
+    Else
+        mCurrentValue.caption = "Изм. " & mLatest
+        mRepeat.caption = "Повторно выпустить Изм. " & mLatest
+        mRepeatHint.caption = "Заново сформировать текущий выпуск."
+        If mNext.visible Then
+            mNextValue.caption = "Изм. " & (mLatest + 1)
+            mNext.caption = "Выпустить Изм. " & (mLatest + 1)
+            mNextHint.caption = "Зарегистрировать следующее изменение."
+        Else
+            mNextValue.caption = "Предел нумерации"
+        End If
+    End If
+    RefreshAction
+End Sub
+
+Private Sub SelectAction(ByVal choice As RevisionAction)
+    Dim plan As RevisionPlan
+    plan = ResolveRevisionPlan(choice, mLatest)
+    mAction = choice
+    mIssue = plan.issueNumber
+    RefreshAction
+End Sub
+
+Private Sub RefreshAction()
+    Dim caption As String, effect As String
+    PaintChoice mRepeat, mAction = RevisionRepeatIssue
+    PaintChoice mNext, mAction = RevisionFirstIssue Or mAction = RevisionNextIssue
+    caption = "Выполнить выпуск"
+    Select Case mAction
+        Case RevisionFirstIssue
+            effect = "Будет зарегистрирован первоначальный выпуск Изм. 0. Перечень изменений не формируется."
+        Case RevisionRepeatIssue
+            effect = "Будет повторно зарегистрирован Изм. " & mIssue & _
+                     ". Номер выпуска и ранее введённые реквизиты штампа сохранятся. "
+            If mIssue = 0 Then
+                effect = effect & "Документ будет сформирован заново."
+            Else
+                effect = effect & "Документ и перечень изменений будут сформированы заново."
+            End If
+        Case RevisionNextIssue
+            effect = "Будет зарегистрирован Изм. " & mIssue & ". Предыдущий выпуск Изм. " & mLatest & _
+                     " станет зафиксированной базой сравнения. Будут сформированы документ и перечень изменений."
+        Case Else
+            effect = "Выберите действие, чтобы увидеть последствия выпуска."
+    End Select
+    If mAction <> RevisionWorkingOutput Then
+        caption = "Выпустить "
+        If mAction = RevisionRepeatIssue Then caption = "Повторить "
+        caption = caption & mDocument & " " & ChrW$(183) & " Изм. " & mIssue
+    End If
+    mEffect.caption = effect
+    mRun.caption = caption
+    RefreshRunButton
+End Sub
+
+Private Sub RefreshRunButton()
+    mRun.Enabled = (mAction <> RevisionWorkingOutput And Len(author) > 0)
+    If mRun.Enabled Then
+        mRun.BackColor = mBlue: mRun.ForeColor = vbWhite
+    Else
+        mRun.BackColor = mPanel: mRun.ForeColor = mMuted
+    End If
+End Sub
+
+Private Sub PaintChoice(ByVal button As MSForms.CommandButton, ByVal selected As Boolean)
+    If selected Then button.BackColor = mSelected Else button.BackColor = vbWhite
+End Sub
+
+Private Sub mSpec_Click()
+    If mDocument <> "СО" Then SelectDocument "СО"
+End Sub
+
+Private Sub mVt_Click()
+    If mDocument <> "ВТ" Then SelectDocument "ВТ"
+End Sub
+
+Private Sub mRepeat_Click()
+    SelectAction RevisionRepeatIssue
+End Sub
+
+Private Sub mNext_Click()
+    If mLatest < 0 Then SelectAction RevisionFirstIssue Else SelectAction RevisionNextIssue
+End Sub
+
+Private Sub mSurname_Change()
+    If Not mRun Is Nothing Then RefreshRunButton
+End Sub
+
+Private Sub mRun_Click()
+    If mRun.Enabled Then
+        mAccepted = True
+        Me.Hide
+    End If
+End Sub
+
+Private Sub mCancel_Click()
+    mAccepted = False
+    Me.Hide
+End Sub
+
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    If CloseMode = vbFormControlMenu Then
+        Cancel = True
+        mCancel_Click
+    End If
+End Sub
+
+

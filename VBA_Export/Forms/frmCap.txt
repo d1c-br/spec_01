@@ -11,18 +11,18 @@ Set mTarget = targetCell
 Set ws = targetCell.Worksheet
 r = targetCell.row
 mLoading = True
-Me.Caption = TypeField("CAP", 2)
-Me.lblGost.Caption = TypeField("CAP", 4)
-FillFromTable Me.cboSteel, "tSteels", 1
-FillList Me.cboD, BaseValues("CAP", 2, 0, Empty, 0, Empty)
-SelIf Me.cboD, NumTxt0(ws.Cells(r, col("D")).value)
+Me.caption = TypeValue("CAP", "Наименование")
+Me.lblGost.caption = TypeValue("CAP", "НД_сорт")
+FillFromDirect Me.cboSteel, "tSteels", "Сталь"
+FillList Me.cboD, CatalogValues("CAP", "D")
+RestoreComboSelection Me.cboD, NumTxtOrEmpty(ws.cells(r, col("D")).value)
 RefillT
-SelIf Me.cboT, NumTxt0(ws.Cells(r, col("S")).value)
-SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).value)
-If Len(Trim$(CStr(ws.Cells(r, col("Тип")).value))) = 0 Then
+RestoreComboSelection Me.cboT, NumTxtOrEmpty(ws.cells(r, col("S")).value)
+RestoreComboSelection Me.cboSteel, CStr(ws.cells(r, col("Сталь")).value)
+If Len(Trim$(CStr(ws.cells(r, col("Тип")).value))) = 0 Then
 Me.chkPodk.value = True
 Else
-Me.chkPodk.value = (CStr(ws.Cells(r, col("Подк")).value) = "П")
+Me.chkPodk.value = (CStr(ws.cells(r, col("Подк")).value) = "П")
 End If
 mLoading = False
 Preview
@@ -32,29 +32,17 @@ fail:
 MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
 End Sub
 
-Private Function NumTxt0(ByVal v As Variant) As String
-    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
-End Function
-
-Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
-    Dim i As Long
-    For i = 0 To cbo.ListCount - 1
-        If cbo.List(i) = v Then cbo.ListIndex = i: Exit Sub
-    Next i
-    cbo.ListIndex = -1
-End Sub
-
 Private Sub RefillT()
 Dim cur As String, wasLoading As Boolean
 cur = Me.cboT.value
 wasLoading = mLoading
 mLoading = True
 If Me.cboD.ListIndex >= 0 Then
-FillList Me.cboT, BaseValues("CAP", 3, 2, CDbl(Me.cboD.value), 0, Empty)
+FillList Me.cboT, CatalogValues("CAP", "S", "D", CDbl(Me.cboD.value))
 Else
-FillList Me.cboT, BaseValues("CAP", 3, 0, Empty, 0, Empty)
+FillList Me.cboT, CatalogValues("CAP", "S")
 End If
-SelIf Me.cboT, cur
+RestoreComboSelection Me.cboT, cur
 mLoading = wasLoading
 End Sub
 
@@ -75,16 +63,16 @@ Private Sub chkPodk_Click()
 End Sub
 
 Private Sub Preview()
-    If Me.cboD.ListIndex < 0 Or Me.cboT.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+    If Not HasComboSelections(Me.cboD, Me.cboT, Me.cboSteel) Then
+        Me.lblPreview.caption = "— выберите параметры —"
     Else
-        Me.lblPreview.Caption = CapDes(CDbl(Me.cboD.value), CDbl(Me.cboT.value), _
+        Me.lblPreview.caption = CapDes(CDbl(Me.cboD.value), CDbl(Me.cboT.value), _
             Me.cboSteel.value, Me.chkPodk.value)
     End If
 End Sub
 
 Private Sub btnOK_Click()
-    If Me.cboD.ListIndex < 0 Or Me.cboT.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
+    If Not HasComboSelections(Me.cboD, Me.cboT, Me.cboSteel) Then
         MsgBox "Выберите D, T и сталь.", vbExclamation
         Exit Sub
     End If

@@ -16,7 +16,7 @@ Set ws = targetCell.Worksheet
 r = targetCell.row
 mCode = code
 mLoading = True
-Me.Caption = TypeField(mCode, 2)
+Me.caption = TypeValue(mCode, "Наименование")
 Me.cboKorp.Clear
 Me.cboKorp.AddItem "сталь 20"
 Me.cboKorp.AddItem "сталь 20Л"
@@ -43,33 +43,33 @@ Me.cboOFTyp.AddItem "01"
 Me.cboPRTyp.Clear
 Me.cboPRTyp.AddItem "СНП"
 Me.cboPRTyp.AddItem "ПОН"
-FillFromTable Me.cboZPSteel, "tSteels", 1
-FillFromTable Me.cboZFSteel, "tSteels", 1
-FillList Me.cboDN, BaseValues(mCode, 2, 0, Empty, 0, Empty)
-SelIf Me.cboDN, NumTxt0(ws.Cells(r, col("DN")).value)
+FillFromDirect Me.cboZPSteel, "tSteels", "Сталь"
+FillFromDirect Me.cboZFSteel, "tSteels", "Сталь"
+FillList Me.cboDN, CatalogValues(mCode, "DN")
+RestoreComboSelection Me.cboDN, NumTxtOrEmpty(ws.cells(r, col("DN")).value), True, True
 RefillPN
-SelIf Me.cboPN, NumTxt0(ws.Cells(r, col("PN")).value)
-params = CStr(ws.Cells(r, col("ПарамАрм")).value)
+RestoreComboSelection Me.cboPN, NumTxtOrEmpty(ws.cells(r, col("PN")).value), True, True
+params = CStr(ws.cells(r, col("ПарамАрм")).value)
 If Len(params) > 0 Then
 p = Split(params, "|")
 If UBound(p) >= 17 Then
-SelIf Me.cboKL, p(0)
+RestoreComboSelection Me.cboKL, p(0), True, True
 Me.txtTFrom.value = p(1)
 Me.txtTTo.value = p(2)
-SelIf Me.cboKorp, p(3)
-SelIf Me.cboKlim, p(4)
+RestoreComboSelection Me.cboKorp, p(3), True, True
+RestoreComboSelection Me.cboKlim, p(4), True, True
 Me.txtSred.value = p(5)
-SelIf Me.cboUpl, p(6)
+RestoreComboSelection Me.cboUpl, p(6), True, True
 Me.chkZP.value = (p(7) = "1")
-SelIf Me.cboZPExec, p(8)
-SelIf Me.cboZPSteel, p(9)
+RestoreComboSelection Me.cboZPExec, p(8), True, True
+RestoreComboSelection Me.cboZPSteel, p(9), True, True
 Me.chkZF.value = (p(10) = "1")
-SelIf Me.cboZFSteel, p(11)
+RestoreComboSelection Me.cboZFSteel, p(11), True, True
 If UBound(p) >= 19 Then savedBlindSurface = p(19)
 Me.chkOF.value = (p(12) = "1")
-SelIf Me.cboOFTyp, p(13)
+RestoreComboSelection Me.cboOFTyp, p(13), True, True
 Me.chkPR.value = (p(14) = "1")
-SelIf Me.cboPRTyp, p(15)
+RestoreComboSelection Me.cboPRTyp, p(15), True, True
 Me.chkSH.value = (p(16) = "1")
 Me.chkG.value = (p(17) = "1")
 Else
@@ -78,14 +78,14 @@ End If
 Else
 SetDefaults
 End If
-Me.Controls("txtDriveQuiz").value = CStr(ws.Cells(r, 3).Value2)
+Me.Controls("txtDriveQuiz").value = CStr(ws.cells(r, 3).Value2)
 If mCode = "CHECK_VALVE_F" Then
     ApplyCheckValveLayout
 Else
     UpdateValveDriveControls Me, mCode, ValveDriveFromParams(mCode, params)
 End If
 UpdateVisibility
-If Not mBlindSurface Is Nothing Then SelIf mBlindSurface, savedBlindSurface
+If Not mBlindSurface Is Nothing Then RestoreComboSelection mBlindSurface, savedBlindSurface, True, True
 modValveMass.MassInit Me, mCode, params
 mLoading = False
 Me.show vbModal
@@ -119,30 +119,17 @@ Me.txtSred.value = ""
 mLoading = wasLoading
 End Sub
 
-Private Function NumTxt0(ByVal v As Variant) As String
-    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
-End Function
-
-Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
-    Dim i As Long
-    If Len(v) = 0 Then cbo.ListIndex = -1: Exit Sub
-    For i = 0 To cbo.ListCount - 1
-        If cbo.List(i, cbo.BoundColumn - 1) = v Then cbo.ListIndex = i: Exit Sub
-    Next i
-    cbo.ListIndex = -1
-End Sub
-
 Private Sub RefillPN()
 Dim cur As String, wasLoading As Boolean
 If Me.cboPN.ListIndex >= 0 Then cur = CStr(Me.cboPN.value)
 wasLoading = mLoading
 mLoading = True
 If Me.cboDN.ListIndex >= 0 Then
-FillList Me.cboPN, BaseValues(mCode, 3, 2, CDbl(Me.cboDN.value), 0, Empty), True
+FillList Me.cboPN, CatalogValues(mCode, "PN", "DN", CDbl(Me.cboDN.value)), True
 Else
 Me.cboPN.Clear
 End If
-SelIf Me.cboPN, cur
+RestoreComboSelection Me.cboPN, cur, True, True
 mLoading = wasLoading
 End Sub
 
@@ -150,25 +137,25 @@ Private Sub UpdateBlindSurfaceControl(ByVal showSurface As Boolean)
     If mBlindSurface Is Nothing Then
         Set mBlindSurfaceLabel = Me.Controls.Add("Forms.Label.1", "lblZFSurface", False)
         With mBlindSurfaceLabel
-            .Caption = "Упл. пов. заглушки"
-            .Left = Me.cboZFSteel.Left + Me.cboZFSteel.Width + 8
+            .caption = "Упл. пов. заглушки"
+            .Left = Me.cboZFSteel.Left + Me.cboZFSteel.width + 8
             .Top = Me.cboZFSteel.Top + 3
-            .Width = 108
-            .Height = 16
+            .width = 108
+            .height = 16
         End With
         Set mBlindSurface = Me.Controls.Add("Forms.ComboBox.1", "cboZFSurface", False)
         With mBlindSurface
-            .Left = mBlindSurfaceLabel.Left + mBlindSurfaceLabel.Width
+            .Left = mBlindSurfaceLabel.Left + mBlindSurfaceLabel.width
             .Top = Me.cboZFSteel.Top
-            .Width = 52
-            .Height = Me.cboZFSteel.Height
+            .width = 52
+            .height = Me.cboZFSteel.height
             .style = 2
             .AddItem "E"
             .AddItem "F"
         End With
     End If
-    mBlindSurfaceLabel.Visible = showSurface
-    mBlindSurface.Visible = showSurface
+    mBlindSurfaceLabel.visible = showSurface
+    mBlindSurface.visible = showSurface
 End Sub
 
 Private Sub UpdateVisibility()
@@ -283,7 +270,7 @@ Private Sub UpdateDriveForSize()
     UpdateVisibility
 End Sub
 
-Private Sub DriveChanged()
+Private Sub driveChanged()
     If mLoading Then Exit Sub
     ShowValveDriveFields Me, ValveFormDrive(Me)
     UpdateVisibility
@@ -291,7 +278,7 @@ Private Sub DriveChanged()
 End Sub
 
 Private Sub cboDrive_Change()
-    DriveChanged
+    driveChanged
 End Sub
 
 Private Sub cboDN_Change()
@@ -469,7 +456,7 @@ Private Sub ApplyCheckValveLayout()
     Me.chkZF.value = False
     For Each controlName In Array("lblDriveMode", "cboDrive", "lblDriveQuiz", "txtDriveQuiz", _
                                   "chkZP", "cboZPExec", "cboZPSteel", "chkZF", "cboZFSteel")
-        Me.Controls(CStr(controlName)).Visible = False
+        Me.Controls(CStr(controlName)).visible = False
     Next controlName
     For Each fieldControl In Me.Controls
         If fieldControl.Top >= 60 Then fieldControl.Top = fieldControl.Top - 28
@@ -482,13 +469,13 @@ Private Sub ApplyCheckValveLayout()
             Case "lblTotalMass", "txtTotalMass", "btnMassTotal"
                 fieldControl.Top = fieldControl.Top - 106
             Case Else
-                fieldControl.Visible = False
+                fieldControl.visible = False
         End Select
     Next fieldControl
-    Me.fraMass.Height = 75
+    Me.fraMass.height = 75
     Me.btnOK.Top = Me.chkG.Top + 28
     Me.btnCancel.Top = Me.btnOK.Top
-    Me.Height = Me.btnOK.Top + 50
+    Me.height = Me.btnOK.Top + 50
 End Sub
 
 

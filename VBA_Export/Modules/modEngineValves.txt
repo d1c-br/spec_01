@@ -14,18 +14,7 @@ End Function
 ' ==================== АРМАТУРА: ПРОСТОЙ И НАДЕЖНЫЙ КОД ====================
 
 Public Function ArmRow(ByVal code As String, ByVal dn As Double, ByVal pn As Double) As Long
-    Dim r As Long
-    UseBase code
-    For r = 1 To BRows()
-    If CStr(BVal(r, 6)) = code & "|" & NumKey(dn) & "|" & NumKey(pn) Then
-    ArmRow = r: Exit Function
-    End If
-    Next r
-    ArmRow = 0
-End Function
-
-Public Function ValveRow(ByVal dn As Double, ByVal pn As Double) As Long
-    ValveRow = ArmRow("VALVE", dn, pn)
+    ArmRow = FindCatalogRow(code, code & "|" & NumKey(dn) & "|" & NumKey(pn))
 End Function
 
 Public Function ValveDes(ByVal code As String, ByVal dn As Variant, ByVal pn As Variant, _
@@ -34,7 +23,7 @@ ByVal korp As String, ByVal klim As String, ByVal sred As String, _
 ByVal upl As String, ByVal params As String) As String
     Dim lines() As String, n As Long
     ReDim lines(0 To 20)
-    lines(n) = TypeField(code, 2) & " DN " & NumTxt(dn) & " PN " & PnMpa(CDbl(pn)) & " МПа.": n = n + 1
+    lines(n) = TypeValue(code, "Наименование") & " DN " & NumTxt(dn) & " PN " & PnMpa(CDbl(pn)) & " МПа.": n = n + 1
     Dim driveMode As Long
     driveMode = ValveDriveFromParams(code, params)
     If code <> "CHECK_VALVE_F" Then
@@ -177,8 +166,7 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
     On Error GoTo fin
     Set ws = ShSv()
     r = tgt.row
-    h = HdrOf(r)
-    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    h = RequirePositionHeader(r)
 
     If code = "CHECK_VALVE_F" Then
         params = CheckValveParams(params)
@@ -217,49 +205,49 @@ Public Sub WriteValveEx(ByVal tgt As Range, ByVal code As String, _
     ClearPosParams r
 
     WriteValveDisplay ws, r, ValveDes(code, dn, pn, kl, tFrom, tTo, korp, klim, sred, upl, paramsFull)
-    ws.Cells(r, col("Ед.изм.")).value = TypeField(code, 6)
-    ws.Cells(r, col("Тип")).value = code
-    ws.Cells(r, col("DN")).value = dn
-    ws.Cells(r, col("PN")).value = pn
+    ws.cells(r, col("Ед.изм.")).value = TypeValue(code, "ЕдИзм")
+    ws.cells(r, col("Тип")).value = code
+    ws.cells(r, col("DN")).value = dn
+    ws.cells(r, col("PN")).value = pn
     k = ArmRow(code, dn, pn)
-    If k > 0 Then ws.Cells(r, col("Длина")).value = BVal(k, 5)
-    ws.Cells(r, col("DNсорт")).value = dn
-    ws.Cells(r, col("ПарамАрм")).value = paramsFull
-    ws.Cells(r, col("КлючБазы")).value = code & "|" & NumKey(dn) & "|" & NumKey(pn)
+    If k > 0 Then ws.cells(r, col("Длина")).value = CatalogValue(code, k, "L")
+    ws.cells(r, col("DNсорт")).value = dn
+    ws.cells(r, col("ПарамАрм")).value = paramsFull
+    ws.cells(r, col("КлючБазы")).value = code & "|" & NumKey(dn) & "|" & NumKey(pn)
     If Not IsMissing(quiz) Then
-        ws.Cells(r, 3).NumberFormat = "@"
-        ws.Cells(r, 3).Value2 = CStr(quiz)
+        ws.cells(r, 3).NumberFormat = "@"
+        ws.cells(r, 3).Value2 = CStr(quiz)
     End If
     RefreshValvePositionKey ws, r
-    ws.Cells(r, col("ПорядокГруппы")).value = TypeField(code, 10)
+    ws.cells(r, col("ПорядокГруппы")).value = TypeValue(code, "ПорядокТипа")
 
     If hasBase Then
-        ws.Cells(r, col("Масса 1 ед")).value = mass
-        ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
-        ws.Cells(r, col("Статус")).value = "ОК"
+        ws.cells(r, col("Масса 1 ед")).value = mass
+        ws.cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+        ws.cells(r, col("Статус")).value = "ОК"
     Else
-        ws.Cells(r, col("Масса 1 ед")).value = "нет в базе"
-        ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+        ws.cells(r, col("Масса 1 ед")).value = "нет в базе"
+        ws.cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
     End If
     
     ' --- контроль полноты комплекта ---
     Dim missK As String
     missK = ValveKomplMissing(dn, pn, params, upl)
     If Len(missK) > 0 Then
-        ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+        ws.cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
         MsgBox "Комплект арматуры не найден в базах:" & vbCrLf & vbCrLf & missK & vbCrLf & _
                "Масса посчитана без этих позиций и занижена." & vbCrLf & _
                "Строка помечена «НЕТ В БАЗЕ».", vbExclamation, "Комплект не найден"
     End If
     
-    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then ws.Cells(r, col("№ввода")).value = NextInputNo()
+    EnsurePositionInputNumber ws, r
     
     On Error Resume Next
     ПеренумероватьБлок h, r
     On Error GoTo fin
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
 End Sub
 
 Public Sub WriteValveM(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Double, _
@@ -276,8 +264,7 @@ Public Sub WriteValveM(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
     On Error GoTo fin
     Set ws = ShSv()
     r = tgt.row
-    h = HdrOf(r)
-    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    h = RequirePositionHeader(r)
 
     mBase = ValveBaseMass("VALVE_M", dn, pn)
     hasBase = (mBase > 0)
@@ -304,46 +291,46 @@ Public Sub WriteValveM(ByVal tgt As Range, ByVal dn As Double, ByVal pn As Doubl
     ClearPosParams r
 
     WriteValveDisplay ws, r, ValveMDes(dn, pn, kl, tFrom, tTo, korp, klim, sred, paramsFull)
-    ws.Cells(r, col("Ед.изм.")).value = TypeField("VALVE_M", 6)
-    ws.Cells(r, col("Тип")).value = "VALVE_M"
-    ws.Cells(r, col("DN")).value = dn
-    ws.Cells(r, col("PN")).value = pn
+    ws.cells(r, col("Ед.изм.")).value = TypeValue("VALVE_M", "ЕдИзм")
+    ws.cells(r, col("Тип")).value = "VALVE_M"
+    ws.cells(r, col("DN")).value = dn
+    ws.cells(r, col("PN")).value = pn
     k = ArmRow("VALVE_M", dn, pn)
-    If k > 0 Then ws.Cells(r, col("Длина")).value = BVal(k, 5)
-    ws.Cells(r, col("DNсорт")).value = dn
-    ws.Cells(r, col("ПарамАрм")).value = paramsFull
-    ws.Cells(r, col("КлючБазы")).value = "VALVE_M|" & NumKey(dn) & "|" & NumKey(pn)
+    If k > 0 Then ws.cells(r, col("Длина")).value = CatalogValue("VALVE_M", k, "L")
+    ws.cells(r, col("DNсорт")).value = dn
+    ws.cells(r, col("ПарамАрм")).value = paramsFull
+    ws.cells(r, col("КлючБазы")).value = "VALVE_M|" & NumKey(dn) & "|" & NumKey(pn)
     If Not IsMissing(quiz) Then
-        ws.Cells(r, 3).NumberFormat = "@"
-        ws.Cells(r, 3).Value2 = CStr(quiz)
+        ws.cells(r, 3).NumberFormat = "@"
+        ws.cells(r, 3).Value2 = CStr(quiz)
     End If
     RefreshValvePositionKey ws, r
-    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("VALVE_M", 10)
+    ws.cells(r, col("ПорядокГруппы")).value = TypeValue("VALVE_M", "ПорядокТипа")
 
     If hasBase Then
-        ws.Cells(r, col("Масса 1 ед")).value = FinalValveMass(mBase, ValveDriveMass("VALVE_M", dn, pn, driveMode), massEdits)
-        ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
-        ws.Cells(r, col("Статус")).value = "ОК"
+        ws.cells(r, col("Масса 1 ед")).value = FinalValveMass(mBase, ValveDriveMass("VALVE_M", dn, pn, driveMode), massEdits)
+        ws.cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+        ws.cells(r, col("Статус")).value = "ОК"
     Else
-        ws.Cells(r, col("Масса 1 ед")).value = "нет в базе"
-        ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+        ws.cells(r, col("Масса 1 ед")).value = "нет в базе"
+        ws.cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
     End If
 
-    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then ws.Cells(r, col("№ввода")).value = NextInputNo()
+    EnsurePositionInputNumber ws, r
     
     On Error Resume Next
     ПеренумероватьБлок h, r
     On Error GoTo fin
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
 End Sub
 
 Public Function ValveBaseMass(ByVal code As String, ByVal dn As Double, ByVal pn As Double) As Double
     Dim k As Long
     k = ArmRow(code, dn, pn)
     If k = 0 Then Exit Function
-    If IsNumeric(BVal(k, 4)) Then ValveBaseMass = CDbl(BVal(k, 4))
+    ValveBaseMass = CDbl(CatalogValue(code, k, "Масса"))
 End Function
 
 Public Function ValveKomplMass(ByVal dn As Double, ByVal pn As Double, _
@@ -354,40 +341,18 @@ ByVal params As String, ByVal upl As String) As Double
     p = Split(params, "|")
     If UBound(p) < 17 Then Exit Function
     If p(7) = "1" Then
-    UseBase "BLIND_INT"
-    For r = 1 To BRows()
-    If CStr(BVal(r, 1)) = "1" And CStr(BVal(r, 2)) = p(8) And _
-Abs(BNum(r, 3, "tBlinds_Int") - dn) < 0.001 And _
-Abs(BNum(r, 4, "tBlinds_Int") - pn) < 0.001 Then
-    t = t + BNum(r, 5, "tBlinds_Int")
-    Exit For
-    End If
-    Next r
+    r = BlindIntExecRow(1, dn, pn, p(8))
+    If r > 0 Then t = t + CDbl(CatalogValue("BLIND_INT", r, "Масса"))
     End If
     If p(10) = "1" Then
-    UseBase "BLIND_FL"
-    For r = 1 To BRows()
-    If Abs(BNum(r, 1, "tBlindsFl") - dn) < 0.001 And _
-Abs(BNum(r, 2, "tBlindsFl") - pn) < 0.001 And _
-CStr(BVal(r, 3)) = "1" Then
-    t = t + BNum(r, 5, "tBlindsFl")
-    Exit For
-    End If
-    Next r
+    r = BlindFlRow(dn, pn)
+    If r > 0 Then t = t + CDbl(CatalogValue("BLIND_FL", r, "Масса"))
     End If
     If p(12) = "1" Then
     nFl = IIf(p(10) = "1", 1, 2)
     flUpl = IIf(Left$(upl, 1) = "E", "E", "B")
-    UseBase "FLANGE"
-    For r = 1 To BRows()
-    If Abs(BNum(r, 1, "tFlanges") - dn) < 0.001 And _
-Abs(BNum(r, 2, "tFlanges") - pn) < 0.001 And _
-CStr(BVal(r, 3)) = p(13) And _
-CStr(BVal(r, 4)) = flUpl Then
-    t = t + nFl * BNum(r, 6, "tFlanges")
-    Exit For
-    End If
-    Next r
+    r = FlangeRow(dn, pn, p(13), flUpl)
+    If r > 0 Then t = t + nFl * CDbl(CatalogValue("FLANGE", r, "Масса"))
     End If
     ValveKomplMass = t
 End Function
@@ -402,44 +367,25 @@ End Function
 
 Public Function ValveKomplMissing(ByVal dn As Double, ByVal pn As Double, _
 ByVal params As String, ByVal upl As String) As String
-    Dim p() As String, r As Long, res As String
+    Dim p() As String, res As String
     Dim found As Boolean, nFl As Long, flUpl As String
     If Len(Trim$(params)) = 0 Then Exit Function
     p = Split(params, "|")
     If UBound(p) < 17 Then Exit Function
     If p(7) = "1" Then
-    found = False
-    UseBase "BLIND_INT"
-    For r = 1 To BRows()
-    If CStr(BVal(r, 1)) = "1" And CStr(BVal(r, 2)) = p(8) And _
-Abs(BNum(r, 3, "tBlinds_Int") - dn) < 0.001 And _
-Abs(BNum(r, 4, "tBlinds_Int") - pn) < 0.001 Then found = True: Exit For
-    Next r
+    found = (BlindIntExecRow(1, dn, pn, p(8)) > 0)
     If Not found Then res = res & "  - заглушка межфланцевая тип 1, " & p(8) & _
 ", DN" & NumTxt(dn) & " PN" & NumTxt(pn) & vbCrLf
     End If
     If p(10) = "1" Then
-    found = False
-    UseBase "BLIND_FL"
-    For r = 1 To BRows()
-    If Abs(BNum(r, 1, "tBlindsFl") - dn) < 0.001 And _
-Abs(BNum(r, 2, "tBlindsFl") - pn) < 0.001 And _
-CStr(BVal(r, 3)) = "1" Then found = True: Exit For
-    Next r
+    found = (BlindFlRow(dn, pn) > 0)
     If Not found Then res = res & "  - заглушка фланцевая Ряд 1, DN" & NumTxt(dn) & _
 " PN" & NumTxt(pn) & vbCrLf
     End If
     If p(12) = "1" Then
     nFl = IIf(p(10) = "1", 1, 2)
     flUpl = IIf(Left$(upl, 1) = "E", "E", "B")
-    found = False
-    UseBase "FLANGE"
-    For r = 1 To BRows()
-    If Abs(BNum(r, 1, "tFlanges") - dn) < 0.001 And _
-Abs(BNum(r, 2, "tFlanges") - pn) < 0.001 And _
-CStr(BVal(r, 3)) = p(13) And _
-CStr(BVal(r, 4)) = flUpl Then found = True: Exit For
-    Next r
+    found = (FlangeRow(dn, pn, p(13), flUpl) > 0)
     If Not found Then res = res & "  - фланец тип " & p(13) & ", упл. " & flUpl & _
 ", DN" & NumTxt(dn) & " PN" & NumTxt(pn) & _
 " (" & nFl & " шт.)" & vbCrLf

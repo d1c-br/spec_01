@@ -11,26 +11,26 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Set ws = targetCell.Worksheet
     r = targetCell.row
     mLoading = True
-    Me.Caption = "Опора типа ТО"
+    Me.caption = "Опора типа ТО"
     Me.cboSteel.Clear
     Me.cboSteel.AddItem "20"
     Me.cboSteel.AddItem "09Г2С"
     Me.cboSteel.AddItem "ВСт3пс"
-    FillList Me.cboD, BaseValues("SUP_TO", 1, 0, Empty, 0, Empty)
+    FillList Me.cboD, CatalogValues("SUP_TO", "D")
     Me.cboExec.Clear
     Me.cboExec.AddItem "А1"
     Me.cboExec.AddItem "А2"
-    SelIf Me.cboD, NumTxt0(ws.Cells(r, col("D")).value)
-    SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).value)
+    RestoreComboSelection Me.cboD, NumTxtOrEmpty(ws.cells(r, col("D")).value)
+    RestoreComboSelection Me.cboSteel, CStr(ws.cells(r, col("Сталь")).value)
     Dim execStr As String
-    execStr = CStr(ws.Cells(r, col("Исполн")).value)
+    execStr = CStr(ws.cells(r, col("Исполн")).value)
     If Len(execStr) > 0 Then
         If Right$(execStr, 1) = "О" Then
             Me.chkHole.value = True
-            SelIf Me.cboExec, Left$(execStr, Len(execStr) - 1)
+            RestoreComboSelection Me.cboExec, Left$(execStr, Len(execStr) - 1)
         Else
             Me.chkHole.value = False
-            SelIf Me.cboExec, execStr
+            RestoreComboSelection Me.cboExec, execStr
         End If
     Else
         Me.chkHole.value = False
@@ -42,18 +42,6 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Exit Sub
 fail:
     MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
-End Sub
-
-Private Function NumTxt0(ByVal v As Variant) As String
-    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
-End Function
-
-Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
-    Dim i As Long
-    For i = 0 To cbo.ListCount - 1
-        If cbo.List(i) = v Then cbo.ListIndex = i: Exit Sub
-    Next i
-    cbo.ListIndex = -1
 End Sub
 
 Private Sub cboD_Change()
@@ -73,17 +61,17 @@ Private Sub chkHole_Click()
 End Sub
 
 Private Sub Preview()
-    If Me.cboD.ListIndex < 0 Or Me.cboExec.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+    If Not HasComboSelections(Me.cboD, Me.cboExec, Me.cboSteel) Then
+        Me.lblPreview.caption = "— выберите параметры —"
         Exit Sub
     End If
     Dim exec As String
     exec = SupportExec(Me.cboExec.value, False, Me.chkHole.value, False)
-    Me.lblPreview.Caption = SupportDes("SUP_TO", CDbl(Me.cboD.value), exec, Me.cboSteel.value, False)
+    Me.lblPreview.caption = SupportDes("SUP_TO", CDbl(Me.cboD.value), exec, Me.cboSteel.value, False)
 End Sub
 
 Private Sub btnOK_Click()
-    If Me.cboD.ListIndex < 0 Or Me.cboExec.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
+    If Not HasComboSelections(Me.cboD, Me.cboExec, Me.cboSteel) Then
         MsgBox "Выберите D, исполнение и сталь.", vbExclamation
         Exit Sub
     End If

@@ -12,17 +12,17 @@ Public Sub ShowFor(ByVal targetCell As Range)
     Set ws = targetCell.Worksheet
     r = targetCell.row
     mLoading = True
-    Me.Caption = TypeField("TEE", 2)
-    Me.lblGost.Caption = TypeField("TEE", 4)
-    FillFromTable Me.cboSteel, "tSteels", 1
-    storedType = CStr(ws.Cells(r, col("Тип")).Value2)
+    Me.caption = TypeValue("TEE", "Наименование")
+    Me.lblGost.caption = TypeValue("TEE", "НД_сорт")
+    FillFromDirect Me.cboSteel, "tSteels", "Сталь"
+    storedType = CStr(ws.cells(r, col("Тип")).Value2)
     saved = Array(Empty, Empty, Empty, Empty)
     If storedType = "TEE" Then
-        saved = Array(ws.Cells(r, col("D")).Value2, ws.Cells(r, col("S")).Value2, _
-                      ws.Cells(r, col("D2")).Value2, ws.Cells(r, col("S2")).Value2)
-        SelectFittingValue Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value2)
+        saved = Array(ws.cells(r, col("D")).Value2, ws.cells(r, col("S")).Value2, _
+                      ws.cells(r, col("D2")).Value2, ws.cells(r, col("S2")).Value2)
+        SelectFittingValue Me.cboSteel, CStr(ws.cells(r, col("Сталь")).Value2)
     End If
-    Me.chkPodk.value = (storedType <> "TEE" Or CStr(ws.Cells(r, col("Подк")).Value2) = "П")
+    Me.chkPodk.value = (storedType <> "TEE" Or CStr(ws.cells(r, col("Подк")).Value2) = "П")
     Me.optEqual.value = True
     If IsNumeric(saved(2)) And IsNumeric(saved(0)) Then
         Me.optReducing.value = (CDbl(saved(2)) > 0 And CDbl(saved(2)) <> CDbl(saved(0)))
@@ -33,7 +33,7 @@ Public Sub ShowFor(ByVal targetCell As Range)
     mLoading = False
     Preview
     If storedType = "TEE" And Not Me.btnOK.Enabled Then _
-        Me.lblPreview.Caption = "Сохранённое сочетание недоступно. Уточните параметры по базе."
+        Me.lblPreview.caption = "Сохранённое сочетание недоступно. Уточните параметры по базе."
     Me.show vbModal
     Exit Sub
 failed:
@@ -49,6 +49,8 @@ End Function
 Private Sub RefreshSizes(ByVal firstField As Long, ByVal saved As Variant, Optional ByVal restoring As Boolean = False)
     Dim fittingControls As Variant, selectedSizes As Variant, i As Long, fittingMode As Long
     Dim choices As Collection, preceding As Boolean, wasLoading As Boolean
+    Dim fieldNames As Variant
+    fieldNames = Array("D", "S", "D1", "S1")
     fittingControls = SizeControls()
     selectedSizes = Array(Empty, Empty, Empty, Empty, Empty)
     fittingMode = IIf(Me.optEqual.value, 1, 2)
@@ -58,7 +60,7 @@ Private Sub RefreshSizes(ByVal firstField As Long, ByVal saved As Variant, Optio
     For i = 0 To UBound(fittingControls)
         If i >= firstField Then
             If preceding Then
-                Set choices = FittingValues("TEE", i + 1, _
+                Set choices = TeeCatalogValues(CStr(fieldNames(i)), _
                                            selectedSizes(0), selectedSizes(1), selectedSizes(2), selectedSizes(3), fittingMode)
                 FillList fittingControls(i), choices
                 If IsNumeric(saved(i)) Then SelectFittingValue fittingControls(i), NumTxt(saved(i))
@@ -133,24 +135,24 @@ End Sub
 Private Sub ApplyMode()
     Dim eq As Boolean
     eq = Me.optEqual.value
-    Me.cboD1.Visible = Not eq
-    Me.lblX2.Visible = Not eq
-    Me.lblT1.Visible = False
-    Me.cboT1.Visible = Not eq
-    Me.lblDash2.Visible = Not eq
-    Me.lblDash1.Visible = Not eq
+    Me.cboD1.visible = Not eq
+    Me.lblX2.visible = Not eq
+    Me.lblT1.visible = False
+    Me.cboT1.visible = Not eq
+    Me.lblDash2.visible = Not eq
+    Me.lblDash1.visible = Not eq
     If eq Then
-        Me.Width = 400
+        Me.width = 400
         Me.cboSteel.Left = 196
-        Me.lblGost.Left = 274: Me.lblGost.Width = 100
+        Me.lblGost.Left = 274: Me.lblGost.width = 100
     Else
-        Me.Width = 560
+        Me.width = 560
         Me.cboSteel.Left = 316
-        Me.lblGost.Left = 394: Me.lblGost.Width = 140
+        Me.lblGost.Left = 394: Me.lblGost.width = 140
     End If
-    Me.lblPreview.Width = Me.Width - 38
-    Me.btnCancel.Left = Me.Width - Me.btnCancel.Width - 28
-    Me.btnOK.Left = Me.btnCancel.Left - Me.btnOK.Width - 10
+    Me.lblPreview.width = Me.width - 38
+    Me.btnCancel.Left = Me.width - Me.btnCancel.width - 28
+    Me.btnOK.Left = Me.btnCancel.Left - Me.btnOK.width - 10
 End Sub
 
 Private Sub BranchSizes(ByRef branchD As Double, ByRef branchT As Double)
@@ -168,11 +170,11 @@ Private Sub Preview()
     If Not Me.optEqual.value Then _
         Me.btnOK.Enabled = Me.btnOK.Enabled And Me.cboD1.ListIndex >= 0 And Me.cboT1.ListIndex >= 0
     If Not Me.btnOK.Enabled Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+        Me.lblPreview.caption = "— выберите параметры —"
         Exit Sub
     End If
     BranchSizes branchD, branchT
-    Me.lblPreview.Caption = TeeDes(CDbl(Me.cboD.value), CDbl(Me.cboT.value), branchD, branchT, _
+    Me.lblPreview.caption = TeeDes(CDbl(Me.cboD.value), CDbl(Me.cboT.value), branchD, branchT, _
                                    Me.cboSteel.value, Me.chkPodk.value)
 End Sub
 

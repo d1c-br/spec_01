@@ -20,9 +20,9 @@ Public Function FillReportNotes(ByVal wdDoc As Object, ByVal notesTag As String,
     End If
     notesText = Replace(Replace(Replace(notesText, vbCrLf, vbLf), vbCr, vbLf), vbLf, vbCr)
     If Len(notesText) = 0 Then
-        noteRange.Text = " "
+        noteRange.text = " "
     Else
-        noteRange.Text = notesText
+        noteRange.text = notesText
     End If
     FormatReportNotes matches(1).Range
     If Len(notesText) > 0 Then FillReportNotes = ReportNotesOverflow(wdDoc.Application, notesText)
@@ -56,7 +56,7 @@ Private Function ReportNotesOverflow(ByVal wdApp As Object, ByVal notesText As S
         .TopMargin = 10
         .BottomMargin = 10
     End With
-    measureDoc.Content.Text = notesText
+    measureDoc.Content.text = notesText
     FormatReportNotes measureDoc.Content
     measureDoc.Repaginate
     ReportNotesOverflow = (measureDoc.ComputeStatistics(2) > 1)
@@ -65,7 +65,7 @@ done:
     If failureNumber <> 0 Then Err.Raise failureNumber, "ReportNotesOverflow", failureText
     Exit Function
 failed:
-    failureNumber = Err.Number: failureText = Err.Description
+    failureNumber = Err.number: failureText = Err.Description
     Resume done
 End Function
 

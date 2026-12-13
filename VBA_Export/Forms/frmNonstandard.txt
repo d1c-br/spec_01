@@ -12,9 +12,9 @@ Public Sub ShowFor(ByVal r As Long, ByVal requestSend As Boolean)
     mSend = requestSend
     currentCode = LocalNonstandardType(ws, r)
     mEdit = (Len(currentCode) > 0)
-    Me.txtName.value = CStr(ws.Cells(r, col("Наименование")).Value2)
-    Me.txtUnit.value = CStr(ws.Cells(r, col("Ед.изм.")).Value2)
-    sourceValue = ws.Cells(r, col("Масса 1 ед")).Value2
+    Me.txtName.value = CStr(ws.cells(r, col("Наименование")).Value2)
+    Me.txtUnit.value = CStr(ws.cells(r, col("Ед.изм.")).Value2)
+    sourceValue = ws.cells(r, col("Масса 1 ед")).Value2
     If Not IsError(sourceValue) Then Me.txtMass.value = CStr(sourceValue)
     Me.txtName.Locked = mEdit
     Me.txtUnit.Locked = mEdit
@@ -23,7 +23,7 @@ Public Sub ShowFor(ByVal r As Long, ByVal requestSend As Boolean)
     Me.txtUnit.BackColor = IIf(Me.txtUnit.Locked, RGB(235, 235, 235), vbWhite)
     Me.txtMass.BackColor = IIf(Me.txtMass.Locked, RGB(235, 235, 235), vbWhite)
     Me.cboKind.BackColor = vbWhite
-    Me.lblMass.Caption = "Масса единицы, кг"
+    Me.lblMass.caption = "Масса единицы, кг"
     Me.cboKind.Clear
     nsLabels = NonstandardCatalog()
     For i = 0 To UBound(nsLabels)

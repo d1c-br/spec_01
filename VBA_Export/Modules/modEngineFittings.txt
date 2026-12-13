@@ -33,46 +33,40 @@ ByVal st As String, ByVal podk As Boolean)
     On Error GoTo fin
     Set ws = ShSv()
     r = tgt.row
-    h = HdrOf(r)
-    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
-    UseBase code
+    h = RequirePositionHeader(r)
     Application.EnableEvents = False
     ClearPosParams r
-    ws.Cells(r, col("Наименование")).value = ElbowDesEx(code, d, s, ang, st, podk)
-    ws.Cells(r, col("Ед.изм.")).value = TypeField(code, 6)
-    ws.Cells(r, col("Тип")).value = code
-    ws.Cells(r, col("D")).value = d
-    ws.Cells(r, col("S")).value = s
-    ws.Cells(r, col("Угол")).value = ang
-    ws.Cells(r, col("Сталь")).value = st
-    ws.Cells(r, col("Подк")).value = IIf(podk, "П", "")
-    ws.Cells(r, col("КлючБазы")).value = code & "|" & NumKey(d) & "|" & NumKey(s) & "|90"
-    ws.Cells(r, col("КлючПозиции")).value = code & "|" & NumKey(d) & "|" & NumKey(s) & "|" & NumKey(ang) & "|" & st & "|" & IIf(podk, "П", "-")
-    ws.Cells(r, col("ПорядокГруппы")).value = TypeField(code, 10)
-    For k = 1 To BRows()
-    If CStr(BVal(k, 7)) = code & "|" & NumKey(d) & "|" & NumKey(s) & "|90" Then
-    ws.Cells(r, col("Масса 1 ед")).value = Application.WorksheetFunction.Round(CDbl(BVal(k, 6)) * ang / 90#, 2)
-    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
-    ws.Cells(r, col("DNсорт")).value = BVal(k, 5)
+    ws.cells(r, col("Наименование")).value = ElbowDesEx(code, d, s, ang, st, podk)
+    ws.cells(r, col("Ед.изм.")).value = TypeValue(code, "ЕдИзм")
+    ws.cells(r, col("Тип")).value = code
+    ws.cells(r, col("D")).value = d
+    ws.cells(r, col("S")).value = s
+    ws.cells(r, col("Угол")).value = ang
+    ws.cells(r, col("Сталь")).value = st
+    ws.cells(r, col("Подк")).value = IIf(podk, "П", "")
+    ws.cells(r, col("КлючБазы")).value = code & "|" & NumKey(d) & "|" & NumKey(s) & "|90"
+    ws.cells(r, col("КлючПозиции")).value = code & "|" & NumKey(d) & "|" & NumKey(s) & "|" & NumKey(ang) & "|" & st & "|" & IIf(podk, "П", "-")
+    ws.cells(r, col("ПорядокГруппы")).value = TypeValue(code, "ПорядокТипа")
+    k = ElbowCatalogRow(code, d, s)
+    If k > 0 Then
+    ws.cells(r, col("Масса 1 ед")).value = Application.WorksheetFunction.Round(CDbl(CatalogValue(code, k, "Масса")) * ang / 90#, 2)
+    ws.cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.cells(r, col("DNсорт")).value = CatalogValue(code, k, "DN")
     found = True
-    Exit For
     End If
-    Next k
     If found Then
-    ws.Cells(r, col("Статус")).value = "ОК"
+    ws.cells(r, col("Статус")).value = "ОК"
     Else
-    ws.Cells(r, col("Масса 1 ед")).value = "нет в базе"
-    ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+    ws.cells(r, col("Масса 1 ед")).value = "нет в базе"
+    ws.cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
     End If
-    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then
-    ws.Cells(r, col("№ввода")).value = NextInputNo()
-    End If
+    EnsurePositionInputNumber ws, r
     ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then
+    If Err.number <> 0 Then
     On Error Resume Next
-    ShSv().Cells(r, col("Статус")).value = "ОШИБКА"
+    ShSv().cells(r, col("Статус")).value = "ОШИБКА"
     ПеренумероватьБлок h, r
     On Error GoTo 0
     MsgBox "Ошибка записи: " & Err.Description, vbExclamation
@@ -86,23 +80,21 @@ End Sub
 
 ' ==================== ТРОЙНИКИ ====================
 
+Public Function ElbowCatalogRow(ByVal code As String, ByVal d As Double, ByVal s As Double) As Long
+    ' Каталожная запись относится к 90°, фактический угол хранится в позиции.
+    ElbowCatalogRow = FindCatalogRow(code, code & "|" & NumKey(d) & "|" & NumKey(s) & "|90")
+End Function
+
 Public Function TeeRow(ByVal d As Double, ByVal t As Double, ByVal d1 As Double, ByVal T1 As Double) As Long
-    Dim r As Long
-    UseBase "TEE"
-    For r = 1 To BRows()
-    If CStr(BVal(r, 10)) = "TEE|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1) & "|" & NumKey(T1) Then
-    TeeRow = r: Exit Function
-    End If
-    Next r
-    TeeRow = 0
+    TeeRow = FindCatalogRow("TEE", "TEE|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1) & "|" & NumKey(T1))
 End Function
 
 Public Function TeePositionRow(ByVal ws As Worksheet, ByVal r As Long) As Long
     Dim d As Double, t As Double, d1 As Double, T1 As Double
-    d = CDbl(ws.Cells(r, col("D")).Value2)
-    t = CDbl(ws.Cells(r, col("S")).Value2)
-    d1 = CDbl(ws.Cells(r, col("D2")).Value2)
-    T1 = CDbl(ws.Cells(r, col("S2")).Value2)
+    d = CDbl(ws.cells(r, col("D")).Value2)
+    t = CDbl(ws.cells(r, col("S")).Value2)
+    d1 = CDbl(ws.cells(r, col("D2")).Value2)
+    T1 = CDbl(ws.cells(r, col("S2")).Value2)
     If d1 = 0 Then d1 = d
     If d = d1 Then T1 = t
     If d > 0 And t > 0 And d1 > 0 And T1 > 0 Then TeePositionRow = TeeRow(d, t, d1, T1)
@@ -132,90 +124,60 @@ Public Sub WriteTee(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
     On Error GoTo fin
     Set ws = ShSv()
     r = tgt.row
-    h = HdrOf(r)
-    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    h = RequirePositionHeader(r)
     k = TeeRow(d, t, d1, T1)
     If k = 0 Then Err.Raise vbObjectError + 31, , "Нет такого тройника в базе tTees."
-    UseBase "TEE"
     Application.EnableEvents = False
     ClearPosParams r
-    ws.Cells(r, col("Наименование")).value = TeeDes(d, t, d1, T1, st, podk)
-    ws.Cells(r, col("Ед.изм.")).value = TypeField("TEE", 6)
-    ws.Cells(r, col("Тип")).value = "TEE"
-    ws.Cells(r, col("D")).value = d
-    ws.Cells(r, col("S")).value = t
-    ws.Cells(r, col("D2")).value = d1
-    ws.Cells(r, col("S2")).value = T1
-    ws.Cells(r, col("Сталь")).value = st
-    ws.Cells(r, col("Подк")).value = IIf(podk, "П", "")
-    ws.Cells(r, col("КлючБазы")).value = "TEE|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1) & "|" & NumKey(T1)
-    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & st & "|" & IIf(podk, "П", "-")
-    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("TEE", 10)
-    ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 9)
-    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
-    ws.Cells(r, col("DNсорт")).value = BVal(k, 5)
-    ws.Cells(r, col("Статус")).value = "ОК"
-    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then
-        ws.Cells(r, col("№ввода")).value = NextInputNo()
-    End If
+    ws.cells(r, col("Наименование")).value = TeeDes(d, t, d1, T1, st, podk)
+    ws.cells(r, col("Ед.изм.")).value = TypeValue("TEE", "ЕдИзм")
+    ws.cells(r, col("Тип")).value = "TEE"
+    ws.cells(r, col("D")).value = d
+    ws.cells(r, col("S")).value = t
+    ws.cells(r, col("D2")).value = d1
+    ws.cells(r, col("S2")).value = T1
+    ws.cells(r, col("Сталь")).value = st
+    ws.cells(r, col("Подк")).value = IIf(podk, "П", "")
+    ws.cells(r, col("КлючБазы")).value = "TEE|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1) & "|" & NumKey(T1)
+    ws.cells(r, col("КлючПозиции")).value = ws.cells(r, col("КлючБазы")).value & "|" & st & "|" & IIf(podk, "П", "-")
+    ws.cells(r, col("ПорядокГруппы")).value = TypeValue("TEE", "ПорядокТипа")
+    ws.cells(r, col("Масса 1 ед")).value = CatalogValue("TEE", k, "Масса")
+    ws.cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.cells(r, col("DNсорт")).value = CatalogValue("TEE", k, "DN")
+    ws.cells(r, col("Статус")).value = "ОК"
+    EnsurePositionInputNumber ws, r
     
     ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
 End Sub
 
 ' ==================== ПЕРЕХОДЫ ====================
 
-Public Function FittingValues(ByVal fittingCode As String, ByVal field As Long, _
-                              ByVal d As Variant, ByVal t As Variant, ByVal d1 As Variant, ByVal T1 As Variant, _
-                              Optional ByVal teeMode As Long = 0) As Collection
-    Dim r As Long, i As Long, filters As Variant, matching As Boolean, v As Variant
-    Dim result As New Collection
-    filters = Array(d, t, d1, T1)
-    UseBase fittingCode
-    For r = 1 To BRows()
-        matching = True
-        For i = 0 To 3
-            If Not IsEmpty(filters(i)) Then
-                If Abs(CDbl(BVal(r, i + 1)) - CDbl(filters(i))) >= 0.001 Then
-                    matching = False
-                    Exit For
-                End If
-            End If
-        Next i
-        If matching And teeMode <> 0 Then
-            If teeMode = 1 Then
-                matching = (BVal(r, 1) = BVal(r, 3) And BVal(r, 2) = BVal(r, 4))
-            Else
-                matching = (BVal(r, 1) <> BVal(r, 3))
-            End If
-        End If
-        If matching Then
-            v = BVal(r, field)
-            On Error Resume Next
-            result.Add v, NumKey(v)
-            On Error GoTo 0
-        End If
-    Next r
-    Set FittingValues = result
+Public Function TeeCatalogMode(ByVal d As Variant, ByVal s As Variant, _
+                               ByVal d1 As Variant, ByVal s1 As Variant) As Variant
+    If d = d1 Then
+        If s = s1 Then TeeCatalogMode = 1
+    Else
+        TeeCatalogMode = 2
+    End If
 End Function
 
-Public Function TransValues(ByVal field As Long, ByVal d As Variant, ByVal t As Variant, _
-                            ByVal d1 As Variant, ByVal T1 As Variant) As Collection
-    Set TransValues = FittingValues("TRANS", field, d, t, d1, T1)
+Public Function TeeCatalogValues(ByVal fieldName As String, ByVal d As Variant, ByVal s As Variant, _
+                                ByVal d1 As Variant, ByVal s1 As Variant, ByVal teeMode As Long) As Collection
+    Set TeeCatalogValues = CatalogValues("TEE", fieldName, "D", d, "S", s, _
+                                       "D1", d1, "S1", s1, "Вид тройника", teeMode)
+End Function
+
+Public Function TransCatalogValues(ByVal fieldName As String, ByVal d As Variant, ByVal s As Variant, _
+                                  ByVal d1 As Variant, ByVal s1 As Variant) As Collection
+    Set TransCatalogValues = CatalogValues("TRANS", fieldName, "D", d, "S", s, "D1", d1, "S1", s1)
 End Function
 
 Public Function TransRow(ByVal d As Double, ByVal t As Double, ByVal d1 As Double, _
 ByVal T1 As Double, ByVal L As Double) As Long
-    Dim r As Long
-    UseBase "TRANS"
-    For r = 1 To BRows()
-    If CStr(BVal(r, 8)) = "TRANS|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1) & "|" & NumKey(T1) & "|" & NumKey(L) Then
-    TransRow = r: Exit Function
-    End If
-    Next r
-    TransRow = 0
+    TransRow = FindCatalogRow("TRANS", "TRANS|" & NumKey(d) & "|" & NumKey(t) & "|" & NumKey(d1) & "|" & NumKey(T1) & "|" & NumKey(L))
 End Function
 
 Public Function TransDes(ByVal d As Variant, ByVal t As Variant, ByVal d1 As Variant, _
@@ -243,54 +205,50 @@ Public Sub WriteTrans(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, 
     On Error GoTo fin
     Set ws = ShSv()
     r = tgt.row
-    h = HdrOf(r)
-    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    h = RequirePositionHeader(r)
     Application.EnableEvents = False
 
     k = TransRow(d, t, d1, T1, L)
     If k = 0 Then Err.Raise vbObjectError + 32, , "Нет такого перехода в базе tTransitions."
-    lMulti = (TransValues(6, d, t, d1, T1).count > 1)
-    UseBase "TRANS"
+    lMulti = (TransCatalogValues("L", d, t, d1, T1).count > 1)
 
     ClearPosParams r
-    ws.Cells(r, col("Наименование")).value = TransNameWithExec(TransDes(d, t, d1, T1, st, podk, L, lMulti), transExec)
-    ws.Cells(r, col("Ед.изм.")).value = TypeField("TRANS", 6)
-    ws.Cells(r, col("Тип")).value = "TRANS"
-    ws.Cells(r, col("Исполн")).value = transExec
-    ws.Cells(r, col("D")).value = d
-    ws.Cells(r, col("S")).value = t
-    ws.Cells(r, col("D2")).value = d1
-    ws.Cells(r, col("S2")).value = T1
-    ws.Cells(r, col("Длина")).value = L
-    ws.Cells(r, col("Сталь")).value = st
-    ws.Cells(r, col("Подк")).value = IIf(podk, "П", "")
-    ws.Cells(r, col("КлючБазы")).value = "TRANS|" & NumKey(d) & "|" & NumKey(t) & "|" & _
+    ws.cells(r, col("Наименование")).value = TransNameWithExec(TransDes(d, t, d1, T1, st, podk, L, lMulti), transExec)
+    ws.cells(r, col("Ед.изм.")).value = TypeValue("TRANS", "ЕдИзм")
+    ws.cells(r, col("Тип")).value = "TRANS"
+    ws.cells(r, col("Исполн")).value = transExec
+    ws.cells(r, col("D")).value = d
+    ws.cells(r, col("S")).value = t
+    ws.cells(r, col("D2")).value = d1
+    ws.cells(r, col("S2")).value = T1
+    ws.cells(r, col("Длина")).value = L
+    ws.cells(r, col("Сталь")).value = st
+    ws.cells(r, col("Подк")).value = IIf(podk, "П", "")
+    ws.cells(r, col("КлючБазы")).value = "TRANS|" & NumKey(d) & "|" & NumKey(t) & "|" & _
         NumKey(d1) & "|" & NumKey(T1) & "|" & NumKey(L)
-    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & st & "|" & IIf(podk, "П", "-") & "|" & transExec
-    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("TRANS", 10)
-    ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 7)
-    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
-    ws.Cells(r, col("DNсорт")).value = BVal(k, 5)
-    ws.Cells(r, col("Статус")).value = "ОК"
-    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then
-        ws.Cells(r, col("№ввода")).value = NextInputNo()
-    End If
+    ws.cells(r, col("КлючПозиции")).value = ws.cells(r, col("КлючБазы")).value & "|" & st & "|" & IIf(podk, "П", "-") & "|" & transExec
+    ws.cells(r, col("ПорядокГруппы")).value = TypeValue("TRANS", "ПорядокТипа")
+    ws.cells(r, col("Масса 1 ед")).value = CatalogValue("TRANS", k, "Масса")
+    ws.cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.cells(r, col("DNсорт")).value = CatalogValue("TRANS", k, "DN")
+    ws.cells(r, col("Статус")).value = "ОК"
+    EnsurePositionInputNumber ws, r
     
     ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
 End Sub
 
 Public Sub ДиагностикаПереходов()
-    Dim r As Long, msg As String, c As Collection, v As Variant
-    UseBase "TRANS"
-    msg = "tTransitions: " & BRows() & " строк" & vbCrLf & vbCrLf
-    For r = 1 To 10
-        msg = msg & r & ": D=" & BVal(r, 1) & " T=" & BVal(r, 2) & _
-              " D1=" & BVal(r, 3) & " T1=" & BVal(r, 4) & vbCrLf
+    Dim r As Long, msg As String, c As Collection, keys As Collection, v As Variant
+    Set keys = CatalogValues("TRANS", "Ключ")
+    msg = "tTransitions: " & keys.count & " строк" & vbCrLf & vbCrLf
+    For r = 1 To Application.Min(10, keys.count)
+        msg = msg & r & ": D=" & CatalogValue("TRANS", r, "D") & " T=" & CatalogValue("TRANS", r, "S") & _
+              " D1=" & CatalogValue("TRANS", r, "D1") & " T1=" & CatalogValue("TRANS", r, "S1") & vbCrLf
     Next r
-    Set c = TransValues(2, 426, Empty, Empty, Empty)
+    Set c = TransCatalogValues("S", 426, Empty, Empty, Empty)
     msg = msg & vbCrLf & "Толщины для D=426: " & c.count & vbCrLf
     For Each v In c
         msg = msg & v & " "
@@ -301,13 +259,7 @@ End Sub
 ' ==================== ЗАГЛУШКИ ЭЛЛИПТИЧЕСКИЕ (ГОСТ 17379) ====================
 
 Public Function CapRow(ByVal d As Double, ByVal t As Double) As Long
-    Dim r As Long, key As String
-    key = "CAP|" & NumKey(d) & "|" & NumKey(t)
-    UseBase "CAP"
-    For r = 1 To BRows()
-        If CStr(BVal(r, 6)) = key Then CapRow = r: Exit Function
-    Next r
-    CapRow = 0
+    CapRow = FindCatalogRow("CAP", "CAP|" & NumKey(d) & "|" & NumKey(t))
 End Function
 
 Public Function CapDes(ByVal d As Variant, ByVal t As Variant, _
@@ -329,35 +281,33 @@ Public Sub WriteCap(ByVal tgt As Range, ByVal d As Double, ByVal t As Double, _
     On Error GoTo fin
     Set ws = ShSv()
     r = tgt.row
-    h = HdrOf(r)
-    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    h = RequirePositionHeader(r)
     k = CapRow(d, t)
     If k = 0 Then Err.Raise vbObjectError + 35, , "Нет такой заглушки в базе tCaps."
-    UseBase "CAP"
     Application.EnableEvents = False
     ClearPosParams r
-    ws.Cells(r, col("Наименование")).value = CapDes(d, t, st, podk)
-    ws.Cells(r, col("Ед.изм.")).value = TypeField("CAP", 6)
-    ws.Cells(r, col("Тип")).value = "CAP"
-    ws.Cells(r, col("D")).value = d
-    ws.Cells(r, col("S")).value = t
-    ws.Cells(r, col("DN")).value = BVal(k, 1)
-    ws.Cells(r, col("Сталь")).value = st
-    ws.Cells(r, col("Подк")).value = IIf(podk, "П", "")
-    ws.Cells(r, col("Длина")).value = BVal(k, 5)
-    ws.Cells(r, col("КлючБазы")).value = "CAP|" & NumKey(d) & "|" & NumKey(t)
-    ws.Cells(r, col("КлючПозиции")).value = ws.Cells(r, col("КлючБазы")).value & "|" & st & "|" & IIf(podk, "П", "-")
-    ws.Cells(r, col("ПорядокГруппы")).value = TypeField("CAP", 10)
-    ws.Cells(r, col("Масса 1 ед")).value = BVal(k, 4)
-    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
-    ws.Cells(r, col("DNсорт")).value = BVal(k, 1)
-    ws.Cells(r, col("Статус")).value = "ОК"
-    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then ws.Cells(r, col("№ввода")).value = NextInputNo()
+    ws.cells(r, col("Наименование")).value = CapDes(d, t, st, podk)
+    ws.cells(r, col("Ед.изм.")).value = TypeValue("CAP", "ЕдИзм")
+    ws.cells(r, col("Тип")).value = "CAP"
+    ws.cells(r, col("D")).value = d
+    ws.cells(r, col("S")).value = t
+    ws.cells(r, col("DN")).value = CatalogValue("CAP", k, "DN")
+    ws.cells(r, col("Сталь")).value = st
+    ws.cells(r, col("Подк")).value = IIf(podk, "П", "")
+    ws.cells(r, col("Длина")).value = CatalogValue("CAP", k, "H")
+    ws.cells(r, col("КлючБазы")).value = "CAP|" & NumKey(d) & "|" & NumKey(t)
+    ws.cells(r, col("КлючПозиции")).value = ws.cells(r, col("КлючБазы")).value & "|" & st & "|" & IIf(podk, "П", "-")
+    ws.cells(r, col("ПорядокГруппы")).value = TypeValue("CAP", "ПорядокТипа")
+    ws.cells(r, col("Масса 1 ед")).value = CatalogValue("CAP", k, "Масса")
+    ws.cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.cells(r, col("DNсорт")).value = CatalogValue("CAP", k, "DN")
+    ws.cells(r, col("Статус")).value = "ОК"
+    EnsurePositionInputNumber ws, r
     
     ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка записи: " & Err.Description, vbExclamation
 End Sub
 
 ' ==================== ПЕРЕХОДЫ: ИСПОЛНЕНИЕ К / Э ====================

@@ -130,7 +130,7 @@ parts = Split(segBr, "х"): If UBound(parts) <> 1 Then Exit Function
 dBr = ToNum(parts(0))
 branchWall = ToNum(parts(1))
 If lenMm = 0 Then
-    Set vals = TransValues(6, dMain, thk, dBr, branchWall)
+    Set vals = TransCatalogValues("L", dMain, thk, dBr, branchWall)
     If vals.count = 0 Then Exit Function
     If vals.count = 1 Then
         lenMm = CDbl(vals(1))
@@ -503,9 +503,9 @@ Private Function ExistingPoweredParams(ByVal tgt As Range, ByVal code As String,
     If Not ValveDrivePowered(driveMode) Then Exit Function
     Set ws = tgt.Worksheet
     r = tgt.row
-    If CStr(ws.Cells(r, col("Тип")).Value2) <> code Then Exit Function
-    If ws.Cells(r, col("DN")).Value2 <> dn Or ws.Cells(r, col("PN")).Value2 <> pn Then Exit Function
-    params = CStr(ws.Cells(r, col("ПарамАрм")).Value2)
+    If CStr(ws.cells(r, col("Тип")).Value2) <> code Then Exit Function
+    If ws.cells(r, col("DN")).Value2 <> dn Or ws.cells(r, col("PN")).Value2 <> pn Then Exit Function
+    params = CStr(ws.cells(r, col("ПарамАрм")).Value2)
     If ValveDriveFromParams(code, params) = driveMode Then ExistingPoweredParams = params
 End Function
 
@@ -518,7 +518,7 @@ Private Function RecognizeBoss(ByVal tgt As Range, ByVal bossText As String) As 
     bossParts = Split(Mid$(bossText, 11, Len(bossText) - 10 - Len(bossSuffix)), "-", 4)
     If UBound(bossParts) <> 3 Then Exit Function
     For i = 1 To SprRows("tSteels")
-        bossSteel = CStr(SprVal("tSteels", i, 1))
+        bossSteel = CStr(DirectValue("tSteels", i, "Сталь"))
         If StrComp(bossSteel, Trim$(bossParts(3)), vbTextCompare) = 0 Then
             RecognizeBoss = WriteBoss(tgt, Trim$(bossParts(0)), Trim$(bossParts(1)), _
                                       Trim$(bossParts(2)), bossSteel, True)
@@ -532,11 +532,11 @@ Private Function SavedTransitionLength(ByVal tgt As Range, ByVal d As Double, By
     Dim ws As Worksheet, r As Long, storedLength As Double
     Set ws = tgt.Worksheet
     r = tgt.row
-    If CStr(ws.Cells(r, col("Тип")).Value2) <> "TRANS" Then Exit Function
-    If ws.Cells(r, col("D")).Value2 <> d Or ws.Cells(r, col("S")).Value2 <> t Or _
-       ws.Cells(r, col("D2")).Value2 <> d1 Or ws.Cells(r, col("S2")).Value2 <> T1 Then Exit Function
-    If Not IsNumeric(ws.Cells(r, col("Длина")).Value2) Then Exit Function
-    storedLength = CDbl(ws.Cells(r, col("Длина")).Value2)
+    If CStr(ws.cells(r, col("Тип")).Value2) <> "TRANS" Then Exit Function
+    If ws.cells(r, col("D")).Value2 <> d Or ws.cells(r, col("S")).Value2 <> t Or _
+       ws.cells(r, col("D2")).Value2 <> d1 Or ws.cells(r, col("S2")).Value2 <> T1 Then Exit Function
+    If Not IsNumeric(ws.cells(r, col("Длина")).Value2) Then Exit Function
+    storedLength = CDbl(ws.cells(r, col("Длина")).Value2)
     If TransRow(d, t, d1, T1, storedLength) > 0 Then SavedTransitionLength = storedLength
 End Function
 

@@ -11,9 +11,9 @@ Set mTarget = targetCell
 Set ws = targetCell.Worksheet
 r = targetCell.row
 mLoading = True
-Me.Caption = TypeField("FLANGE", 2)
-Me.lblGost.Caption = TypeField("FLANGE", 4)
-FillFromTable Me.cboSteel, "tSteels", 1
+Me.caption = TypeValue("FLANGE", "Наименование")
+Me.lblGost.caption = TypeValue("FLANGE", "НД_сорт")
+FillFromDirect Me.cboSteel, "tSteels", "Сталь"
 Me.cboGrK.Clear
 Me.cboGrK.AddItem "I"
 Me.cboGrK.AddItem "II"
@@ -24,35 +24,22 @@ Me.cboUpl.Clear
 Me.cboUpl.AddItem "B"
 Me.cboUpl.AddItem "E"
 Me.cboUpl.AddItem "F"
-FillList Me.cboDN, FlangeValues(1, Empty, Empty, Empty)
-SelIf Me.cboDN, NumTxt0(ws.Cells(r, col("DN")).value)
-RefillPN
-SelIf Me.cboPN, NumTxt0(ws.Cells(r, col("PN")).value)
+FillList Me.cboDN, FlangeValues("DN", Empty, Empty, Empty)
+RestoreComboSelection Me.cboDN, NumTxtOrEmpty(ws.cells(r, col("DN")).value)
 Dim savedTyp As String
-savedTyp = CStr(ws.Cells(r, col("ТипФ")).value)
+savedTyp = FlangeTypeText(ws.cells(r, col("ТипФ")).Value2)
 If savedTyp = "01" Then Me.opt01.value = True Else Me.opt11.value = True
 RefillPN
-SelIf Me.cboUpl, CStr(ws.Cells(r, col("УплПов")).value)
-SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).value)
-SelIf Me.cboGrK, CStr(ws.Cells(r, col("ГрК")).value)
+RestoreComboSelection Me.cboPN, NumTxtOrEmpty(ws.cells(r, col("PN")).Value2)
+RestoreComboSelection Me.cboUpl, CStr(ws.cells(r, col("УплПов")).value)
+RestoreComboSelection Me.cboSteel, CStr(ws.cells(r, col("Сталь")).value)
+RestoreComboSelection Me.cboGrK, CStr(ws.cells(r, col("ГрК")).value)
 mLoading = False
 Preview
 Me.show vbModal
 Exit Sub
 fail:
 MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
-End Sub
-
-Private Function NumTxt0(ByVal v As Variant) As String
-    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
-End Function
-
-Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
-    Dim i As Long
-    For i = 0 To cbo.ListCount - 1
-        If cbo.List(i) = v Then cbo.ListIndex = i: Exit Sub
-    Next i
-    cbo.ListIndex = -1
 End Sub
 
 Private Function CurTyp() As String
@@ -65,11 +52,11 @@ cur = Me.cboPN.value
 wasLoading = mLoading
 mLoading = True
 If Me.cboDN.ListIndex >= 0 Then
-FillList Me.cboPN, FlangeValues(2, CDbl(Me.cboDN.value), Empty, CurTyp)
+FillList Me.cboPN, FlangeValues("PN", CDbl(Me.cboDN.value), Empty, CurTyp)
 Else
-FillList Me.cboPN, FlangeValues(2, Empty, Empty, CurTyp)
+FillList Me.cboPN, FlangeValues("PN", Empty, Empty, CurTyp)
 End If
-SelIf Me.cboPN, cur
+RestoreComboSelection Me.cboPN, cur
 mLoading = wasLoading
 End Sub
 
@@ -112,21 +99,17 @@ Private Sub cboGrK_Change()
 End Sub
 
 Private Sub Preview()
-    If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 _
-       Or Me.cboUpl.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 _
-       Or Me.cboGrK.ListIndex < 0 Then
-        Me.lblPreview.Caption = "— выберите параметры —"
+    If Not HasComboSelections(Me.cboDN, Me.cboPN, Me.cboUpl, Me.cboSteel, Me.cboGrK) Then
+        Me.lblPreview.caption = "— выберите параметры —"
     Else
-        Me.lblTyp.Caption = CurTyp
-        Me.lblPreview.Caption = FlangeDes(CDbl(Me.cboDN.value), CDbl(Me.cboPN.value), _
+        Me.lblTyp.caption = CurTyp
+        Me.lblPreview.caption = FlangeDes(CDbl(Me.cboDN.value), CDbl(Me.cboPN.value), _
             CurTyp, Me.cboUpl.value, Me.cboSteel.value, Me.cboGrK.value)
     End If
 End Sub
 
 Private Sub btnOK_Click()
-    If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 _
-       Or Me.cboUpl.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 _
-       Or Me.cboGrK.ListIndex < 0 Then
+    If Not HasComboSelections(Me.cboDN, Me.cboPN, Me.cboUpl, Me.cboSteel, Me.cboGrK) Then
         MsgBox "Выберите DN, PN, уплотн. пов., сталь и группу контроля.", vbExclamation
         Exit Sub
     End If

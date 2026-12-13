@@ -1,0 +1,199 @@
+==============================================================================
+COMPONENT: modRevisionStamp   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Подготовка строк изменений большого и малого штампов без изменения Excel и Word.
+Private Const LARGE_STAMP_ROWS As Long = 4
+Private Const SMALL_STAMP_ROWS As Long = 2
+
+' Колонки результата: Изм., Кол.уч., Лист, № док., фамилия для подписи, дата.
+' records возвращает историю с учётом ручных реквизитов для последующей регистрации.
+Public Sub PrepareRevisionStamp(ByVal stampSheet As Worksheet, ByVal documentCode As String, _
+                                ByRef revision As PreparedRevision, ByVal author As String, _
+                                ByRef bigStamp As Variant, ByRef smallStamp As Variant, ByRef records As Variant)
+    Dim releases As Variant, releaseIndex As Object, visible As Object, i As Long, newest As Long
+    Dim issue As Long, previous As Long, surname As String, dateText As String, permit As String
+    releases = ReadRevisionTable(stampSheet.Parent, REVISION_RELEASES)
+    Set releaseIndex = CreateObject("Scripting.Dictionary")
+    If Not IsEmpty(releases) Then
+        For i = 1 To UBound(releases, 1)
+            If CStr(releases(i, 1)) = documentCode Then releaseIndex.Add CLng(releases(i, 2)), i
+        Next i
+    End If
+
+    ' Ручные реквизиты привязываются к указанному Изм., а не к номеру строки.
+    Set visible = CreateObject("Scripting.Dictionary")
+    For i = 1 To LARGE_STAMP_ROWS
+        issue = ShownStampIssue(stampSheet.cells(i, 1).Value2)
+        If issue > 0 And releaseIndex.Exists(issue) Then
+            If visible.Exists(issue) Then _
+                Err.Raise vbObjectError + 806, "PrepareRevisionStamp", "В штампе повторяется Изм. " & issue & "."
+            visible.Add issue, True
+            previous = CLng(releaseIndex(issue))
+            releases(previous, 4) = CStr(stampSheet.cells(i, 4).Value2)
+            releases(previous, 5) = CStr(stampSheet.cells(i, 6).text)
+        End If
+    Next i
+
+    newest = revision.BaseIssue
+    If revision.plan.RegisterIssue Then newest = revision.plan.issueNumber
+    records = releases
+    If newest < 1 Then
+        bigStamp = EmptyStampChanges(LARGE_STAMP_ROWS)
+        smallStamp = EmptyStampChanges(SMALL_STAMP_ROWS)
+        Exit Sub
+    End If
+
+    Set visible = CreateObject("Scripting.Dictionary")
+    For issue = newest To Application.Max(1, newest - LARGE_STAMP_ROWS + 1) Step -1
+        permit = vbNullString
+        dateText = vbNullString
+        surname = vbNullString
+        If releaseIndex.Exists(issue) Then
+            previous = CLng(releaseIndex(issue))
+            surname = CStr(releases(previous, 3))
+            permit = CStr(releases(previous, 4))
+            dateText = CStr(releases(previous, 5))
+        End If
+        If revision.plan.RegisterIssue And issue = newest Then surname = Trim$(author)
+        visible.Add issue, Array(issue, "—", "Зам.", permit, surname, dateText)
+    Next issue
+    bigStamp = StampChangesForCapacity(visible, newest, LARGE_STAMP_ROWS)
+    smallStamp = StampChangesForCapacity(visible, newest, SMALL_STAMP_ROWS)
+End Sub
+
+Private Function ShownStampIssue(ByVal value As Variant) As Long
+    Dim text As String, number As Double
+    text = Trim$(CStr(value))
+    If Len(text) = 0 Or Len(text) > 10 Then Exit Function
+    If text Like "*[!0-9]*" Then Exit Function
+    number = val(text)
+    If number >= 1 And number <= 2147483647 Then ShownStampIssue = CLng(number)
+End Function
+
+Private Function EmptyStampChanges(ByVal capacity As Long) As Variant
+    Dim result() As Variant
+    ReDim result(1 To capacity, 1 To 6)
+    EmptyStampChanges = result
+End Function
+
+Private Function StampChangesForCapacity(ByVal visible As Object, ByVal newest As Long, ByVal capacity As Long) As Variant
+    Dim result As Variant, fields As Variant, firstRow As Long, issue As Long, r As Long, c As Long
+    result = EmptyStampChanges(capacity)
+    firstRow = CLng(Application.Max(1, capacity - newest + 1))
+    issue = newest
+    For r = firstRow To capacity
+        fields = visible(issue)
+        For c = 1 To 6
+            result(r, c) = fields(c - 1)
+        Next c
+        issue = issue - 1
+    Next r
+    StampChangesForCapacity = result
+End Function
+
+' Заполняет только существующие ячейки изменений в большом и малом штампах.
+' Изображения подписей используют штатное размещение поверх текста.
+Public Sub FillRevisionWordStamps(ByVal wdDoc As Object, ByRef bigStamp As Variant, ByRef smallStamp As Variant, _
+                                  Optional ByVal signatures As Object)
+    Dim section As Object, footer As Object, filledBig As Boolean, filledSmall As Boolean
+    For Each section In wdDoc.sections
+        For Each footer In section.Footers
+            If footer.Exists Then
+                If section.index = 1 Or Not footer.LinkToPrevious Then
+                    If footer.index = 2 Then
+                        FillRevisionFooter footer, bigStamp, signatures
+                        filledBig = True
+                    Else
+                        FillRevisionFooter footer, smallStamp, signatures
+                        filledSmall = True
+                    End If
+                End If
+            End If
+        Next footer
+    Next section
+    If Not filledBig Or Not filledSmall Then _
+        Err.Raise vbObjectError + 807, "FillRevisionWordStamps", "В документе отсутствует большой или малый штамп."
+End Sub
+
+Private Sub FillRevisionFooter(ByVal footer As Object, ByRef values As Variant, ByVal signatures As Object)
+    Dim table As Object, slot As Object, header As Object, target As Object
+    Dim slots() As Object, headerRow As Long, firstColumn As Long, capacity As Long
+    Dim r As Long, c As Long, expected As Variant, surname As String, imagePath As String
+    capacity = UBound(values, 1)
+    expected = Array("Изм.", "Кол.уч.", "Лист", "№док.", "Подп.", "Дата")
+    For Each table In footer.Range.Tables
+        For Each slot In table.Range.cells
+            If RevisionHeaderText(slot) = "Изм." Then
+                Set header = slot
+                headerRow = slot.rowIndex
+                firstColumn = slot.columnIndex
+                For c = 1 To UBound(expected)
+                    Set header = header.Next
+                    If header Is Nothing Then Exit For
+                    If header.rowIndex <> headerRow Or RevisionHeaderText(header) <> CStr(expected(c)) Then Exit For
+                Next c
+                If c > UBound(expected) Then Exit For
+                headerRow = 0
+            End If
+        Next slot
+        If headerRow > 0 Then Exit For
+    Next table
+    If headerRow <= capacity Then _
+        Err.Raise vbObjectError + 807, "FillRevisionWordStamps", "В колонтитуле не найдена таблица изменений на " & capacity & " строки."
+
+    ' Range.Cells доступен и в таблице с вертикально объединёнными ячейками.
+    ReDim slots(1 To capacity, 1 To 6)
+    For Each slot In table.Range.cells
+        r = slot.rowIndex - (headerRow - capacity) + 1
+        c = slot.columnIndex - firstColumn + 1
+        If r >= 1 And r <= capacity And c >= 1 And c <= 6 Then Set slots(r, c) = slot
+    Next slot
+    For r = 1 To capacity
+        For c = 1 To 6
+            If slots(r, c) Is Nothing Then _
+                Err.Raise vbObjectError + 807, "FillRevisionWordStamps", "Не найдена ячейка таблицы изменений в строке " & r & ", графе " & c & "."
+        Next c
+    Next r
+    For r = 1 To capacity
+        For c = 1 To 6
+            If c <> 5 Then
+                Set target = slots(r, c).Range.Duplicate
+                target.End = target.End - 1
+                target.text = CStr(values(r, c))
+            ElseIf Not signatures Is Nothing Then
+                surname = Trim$(CStr(values(r, c)))
+                If signatures.Exists(surname) Then
+                    imagePath = CStr(signatures(surname))
+                    If Len(imagePath) > 0 Then _
+                        InsertStampSignatureInCell footer.Shapes, slots(r, c), imagePath, _
+                                                   "Изм_" & capacity & "_" & values(r, 1)
+                End If
+            End If
+        Next c
+    Next r
+End Sub
+
+Private Function RevisionHeaderText(ByVal cell As Object) As String
+    Dim value As String
+    value = Replace(Replace(cell.Range.text, vbCr, ""), Chr$(7), "")
+    RevisionHeaderText = Replace(Replace(value, ChrW$(160), ""), " ", "")
+End Function
+
+Public Sub ReadCurrentStampRequisites(ByRef bigStamp As Variant, ByVal issueNumber As Long, _
+                                      ByRef permit As String, ByRef dateText As String)
+    Dim r As Long
+    permit = vbNullString
+    dateText = vbNullString
+    If issueNumber <= 0 Then Exit Sub
+    For r = 1 To UBound(bigStamp, 1)
+        If bigStamp(r, 1) = issueNumber Then
+            permit = CStr(bigStamp(r, 4))
+            dateText = CStr(bigStamp(r, 6))
+            Exit Sub
+        End If
+    Next r
+End Sub
+
+

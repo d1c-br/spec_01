@@ -1,0 +1,496 @@
+==============================================================================
+COMPONENT: modRevisionListText   TYPE: Module
+==============================================================================
+Option Explicit
+
+Public Function RevisionListItemText(ByVal fields As Object, ByVal operation As String, _
+                                    ByVal itemName As String) As String
+    Dim text As String, beforeName As String, afterName As String, nameChanged As Boolean, technicalChanged As Boolean
+    Dim quantity As String, field As Variant, oldValue As String, newValue As String
+    Dim driveChanged As Boolean, driveRepresentationChanged As Boolean
+    If operation <> "Изменение" Then
+        text = AsSentence(FirstNameLine(itemName))
+        If operation = "Добавление" Then
+            quantity = ListUnitText(FieldValue(fields, "Количество", 1))
+            AddSentence text, "Позиция добавлена" & QuantitySuffix(quantity)
+        Else
+            quantity = ListUnitText(FieldValue(fields, "Количество", 0))
+            AddSentence text, "Позиция аннулирована" & QuantitySuffix(quantity)
+        End If
+        RevisionListItemText = text
+        Exit Function
+    End If
+
+    beforeName = FieldValue(fields, "Наименование", 0)
+    afterName = FieldValue(fields, "Наименование", 1)
+    nameChanged = StrComp(FirstNameLine(beforeName), FirstNameLine(afterName), vbBinaryCompare) <> 0
+    If nameChanged Then
+        AddSentence text, "Позиция изменена"
+        AddSentence text, "Наименование изменено с " & Quoted(FirstNameLine(beforeName)) & " на " & Quoted(FirstNameLine(afterName))
+    Else
+        AddSentence text, FirstNameLine(itemName)
+    End If
+    If fields.Exists("Наименование") Then
+        AddSentence text, RevisionNameDetails(beforeName, afterName, technicalChanged, driveChanged, driveRepresentationChanged)
+    End If
+    For Each field In Array("Опросный лист", "Срок службы / отбраковочный размер", "Единица измерения", _
+                            "Количество", "Масса 1 ед.", "Примечание")
+        If fields.Exists(field) Then
+            oldValue = FieldValue(fields, field, 0)
+            newValue = FieldValue(fields, field, 1)
+            Select Case CStr(field)
+                Case "Опросный лист"
+                    If Not driveChanged Or (Len(Trim$(oldValue)) > 0 And Len(Trim$(newValue)) > 0) Then _
+                        AddSentence text, ItemFieldText(CStr(field), oldValue, newValue)
+                Case "Масса 1 ед."
+                    If Not (nameChanged Or technicalChanged Or driveRepresentationChanged) Then _
+                        AddSentence text, ItemFieldText(CStr(field), oldValue, newValue)
+                Case "Количество", "Примечание"
+                    AddSentence text, ItemFieldText(CStr(field), oldValue, newValue)
+                Case Else
+                    If Not driveRepresentationChanged Then AddSentence text, ItemFieldText(CStr(field), oldValue, newValue)
+            End Select
+        ElseIf CStr(field) = "Количество" And nameChanged And Not driveRepresentationChanged Then
+            AddSentence text, "Количество не изменилось"
+        End If
+    Next field
+    RevisionListItemText = text
+End Function
+
+Private Function ItemFieldText(ByVal field As String, ByVal oldValue As String, ByVal newValue As String) As String
+    Select Case field
+        Case "Количество"
+            ItemFieldText = ChangedValue("Количество изменено", ListUnitText(oldValue), ListUnitText(newValue))
+        Case "Масса 1 ед."
+            ItemFieldText = ChangedValue("Масса единицы изменена", WithUnit(oldValue, "кг"), WithUnit(newValue, "кг"))
+        Case "Опросный лист"
+            If Len(oldValue) = 0 Then
+                ItemFieldText = "Добавлен опросный лист " & newValue
+            ElseIf Len(newValue) = 0 Then
+                ItemFieldText = "Опросный лист " & oldValue & " удалён"
+            Else
+                ItemFieldText = ChangedValue("Опросный лист изменён", oldValue, newValue)
+            End If
+        Case "Примечание"
+            If Len(oldValue) = 0 Then
+                ItemFieldText = "Добавлено примечание " & Quoted(newValue)
+            ElseIf Len(newValue) = 0 Then
+                ItemFieldText = "Примечание " & Quoted(oldValue) & " удалено"
+            Else
+                ItemFieldText = ChangedValue("Примечание изменено", Quoted(oldValue), Quoted(newValue))
+            End If
+        Case "Единица измерения"
+            ItemFieldText = ChangedValue("Единица измерения изменена", ListUnitText(oldValue), ListUnitText(newValue))
+        Case "Срок службы / отбраковочный размер"
+            If IsSingleMeasure(oldValue, "лет") And IsSingleMeasure(newValue, "лет") Then
+                ItemFieldText = ChangedValue("Срок службы изменён", Left$(oldValue, Len(oldValue) - 4), newValue)
+            ElseIf IsSingleMeasure(oldValue, "мм") And IsSingleMeasure(newValue, "мм") Then
+                ItemFieldText = ChangedValue("Отбраковочная толщина изменена", oldValue, newValue)
+            Else
+                ItemFieldText = GenericFieldChange(field, oldValue, newValue)
+            End If
+        Case Else
+            ItemFieldText = GenericFieldChange(field, oldValue, newValue)
+    End Select
+End Function
+
+Public Function RevisionListPassportText(ByVal fields As Object, ByVal operation As String, ByVal section As String) As String
+    Dim text As String, field As Variant, oldValue As String, newValue As String
+    If operation = "Добавление" Then
+        RevisionListPassportText = AsSentence("Добавлен участок " & section & ProductSuffix(FieldValue(fields, "Продукт", 1)))
+        Exit Function
+    ElseIf operation = "Аннулирование" Then
+        RevisionListPassportText = AsSentence("Аннулирован участок " & section & ProductSuffix(FieldValue(fields, "Продукт", 0)))
+        Exit Function
+    End If
+    For Each field In fields.keys
+        oldValue = FieldValue(fields, field, 0)
+        newValue = FieldValue(fields, field, 1)
+        Select Case CStr(field)
+            Case "Участок": AddSentence text, ChangedValue("Нумерация участка изменена", oldValue, newValue)
+            Case "Продукт"
+                If ProductName(oldValue) = ProductName(newValue) Then
+                    AddSentence text, ChangedValue("Номер продукта изменён", Left$(oldValue, 3), Left$(newValue, 3))
+                Else
+                    AddSentence text, ChangedValue("Продукт изменён", Quoted(ProductName(oldValue)), Quoted(ProductName(newValue)))
+                End If
+            Case "Изоляция"
+                AddSentence text, InsulationChange(oldValue, newValue)
+            Case "Рабочее давление", "Расчётное давление", "Давление прочности", "Давление плотности", "Давление герметичности"
+                AddSentence text, ChangedValue(CStr(field) & " изменено", WithUnit(oldValue, "МПа"), WithUnit(newValue, "МПа"))
+            Case "Рабочая температура", "Расчётная температура"
+                AddSentence text, ChangedValue(CStr(field) & " изменена", WithUnit(oldValue, "°С"), WithUnit(newValue, "°С"))
+            Case Else
+                AddSentence text, GenericFieldChange(CStr(field), oldValue, newValue)
+        End Select
+    Next field
+    RevisionListPassportText = text
+End Function
+
+Public Function RevisionListNotesText(ByVal fields As Object) As String
+    Dim oldValue As String, newValue As String
+    oldValue = FieldValue(fields, "Общие примечания", 0)
+    newValue = FieldValue(fields, "Общие примечания", 1)
+    If Len(oldValue) = 0 Then
+        RevisionListNotesText = "Добавлены общие примечания документа." & vbLf & vbLf & newValue
+    ElseIf Len(newValue) = 0 Then
+        RevisionListNotesText = "Удалены общие примечания документа." & vbLf & vbLf & oldValue
+    Else
+        RevisionListNotesText = "Изменены общие примечания документа." & vbLf & vbLf & _
+                                "Было:" & vbLf & oldValue & vbLf & vbLf & "Стало:" & vbLf & newValue
+    End If
+End Function
+
+Private Function FieldValue(ByVal fields As Object, ByVal field As String, ByVal index As Long) As String
+    Dim pair As Variant
+    If fields.Exists(field) Then
+        pair = fields(field)
+        FieldValue = CStr(pair(index))
+    End If
+End Function
+
+Private Function InsulationChange(ByVal oldValue As String, ByVal newValue As String) As String
+    oldValue = SectionInsulationLabel(oldValue)
+    newValue = SectionInsulationLabel(newValue)
+    If Len(oldValue) = 0 Or oldValue = "без изоляции" Then
+        If Len(newValue) > 0 And newValue <> "без изоляции" Then InsulationChange = "Добавлена тепловая изоляция"
+    ElseIf Len(newValue) = 0 Or newValue = "без изоляции" Then
+        InsulationChange = "Тепловая изоляция удалена"
+    ElseIf oldValue <> newValue Then
+        InsulationChange = ChangedValue("Тепловая изоляция изменена", oldValue, newValue)
+    End If
+End Function
+
+Private Function ProductSuffix(ByVal value As String) As String
+    If Len(value) > 0 Then ProductSuffix = " для продукта " & Quoted(ProductName(value))
+End Function
+
+Private Function ProductName(ByVal value As String) As String
+    ProductName = value
+    If Left$(value, 5) Like "###. " Then ProductName = Mid$(value, 6)
+End Function
+
+Private Function ListUnitText(ByVal value As String) As String
+    value = Trim$(value)
+    If Right$(value, 3) = " шт" Or value = "шт" Then value = value & "."
+    If Right$(value, 3) = " м2" Then value = Left$(value, Len(value) - 1) & ChrW$(178)
+    If Right$(value, 3) = " м3" Then value = Left$(value, Len(value) - 1) & ChrW$(179)
+    ListUnitText = value
+End Function
+
+Private Function IsSingleMeasure(ByVal value As String, ByVal unit As String) As Boolean
+    If Right$(value, Len(unit) + 1) = " " & unit Then _
+        IsSingleMeasure = IsNumeric(Left$(value, Len(value) - Len(unit) - 1))
+End Function
+
+Private Function WithUnit(ByVal value As String, ByVal unit As String) As String
+    WithUnit = value
+    If IsNumeric(value) Then WithUnit = value & " " & unit
+End Function
+
+Private Function QuantitySuffix(ByVal quantity As String) As String
+    If Len(quantity) > 0 Then QuantitySuffix = " в количестве " & quantity
+End Function
+
+Private Function Quoted(ByVal value As String) As String
+    If Len(value) > 0 Then Quoted = "«" & value & "»"
+End Function
+
+Private Function GenericFieldChange(ByVal field As String, ByVal oldValue As String, ByVal newValue As String) As String
+    GenericFieldChange = ChangedValue("Изменено поле " & Quoted(field), Quoted(oldValue), Quoted(newValue))
+End Function
+
+Private Function ChangedValue(ByVal label As String, ByVal oldValue As String, ByVal newValue As String) As String
+    Dim preposition As String
+    preposition = " с "
+    If Left$(oldValue, 1) = "1" And (Mid$(oldValue, 2, 1) Like "[0-9]") Then preposition = " со "
+    If Left$(oldValue, 6) = "стали " Then preposition = " со "
+    If Len(oldValue) = 0 Then
+        ChangedValue = label & ". Указано " & newValue
+    ElseIf Len(newValue) = 0 Then
+        ChangedValue = label & ". Удалено прежнее значение " & oldValue
+    Else
+        ChangedValue = label & preposition & oldValue & " на " & newValue
+    End If
+End Function
+
+Private Sub AddSentence(ByRef text As String, ByVal sentence As String)
+    sentence = AsSentence(sentence)
+    If Len(sentence) = 0 Then Exit Sub
+    If Len(text) > 0 Then text = text & " "
+    text = text & sentence
+End Sub
+
+Private Function AsSentence(ByVal text As String) As String
+    text = Trim$(text)
+    If Len(text) > 0 Then
+        If InStr(".!?", Right$(text, 1)) = 0 Then text = text & "."
+    End If
+    AsSentence = text
+End Function
+
+Private Function NameLines(ByVal text As String) As Variant
+    NameLines = Split(Replace(Replace(text, vbCrLf, vbLf), vbCr, vbLf), vbLf)
+End Function
+
+Private Function FirstNameLine(ByVal text As String) As String
+    Dim lines As Variant
+    If Len(text) = 0 Then Exit Function
+    lines = NameLines(text)
+    FirstNameLine = Trim$(CStr(lines(0)))
+End Function
+
+' Разбираем только известные строки, формируемые modEngineValves.
+Private Function RevisionNameDetails(ByVal previous As String, ByVal current As String, _
+                                     ByRef technicalChanged As Boolean, ByRef driveChanged As Boolean, _
+                                     ByRef driveRepresentationChanged As Boolean) As String
+    Dim a As Object, b As Object, key As Variant, before As String, after As String
+    Dim text As String, added As String, removed As String, looseOld As String, looseNew As String, label As String
+    Const DRIVE_FIELD As String = "Тип управления"
+    Const BLIND_KEY As String = "K:заглушка"
+    Const FLANGE_KEY As String = "K:ответные фланцы"
+    Dim oldDrive As Long, newDrive As Long
+    Set a = RevisionDetailLines(previous)
+    Set b = RevisionDetailLines(current)
+    If a.Exists("T:" & DRIVE_FIELD) And b.Exists("T:" & DRIVE_FIELD) Then
+        oldDrive = RevisionDriveMode(CStr(a("T:" & DRIVE_FIELD)))
+        newDrive = RevisionDriveMode(CStr(b("T:" & DRIVE_FIELD)))
+        driveChanged = oldDrive >= 0 And newDrive >= 0 And oldDrive <> newDrive
+        driveRepresentationChanged = driveChanged And (ValveDrivePowered(oldDrive) <> ValveDrivePowered(newDrive))
+        If driveRepresentationChanged Then
+            RevisionNameDetails = AsSentence(DriveChangeText(oldDrive, newDrive))
+            Exit Function
+        End If
+        ' С заглушкой генератор пишет «ответным фланцем», без неё — «ответными фланцами».
+        ' Сравниваем остаток строки, сохраняя различия типа, материала и других реквизитов.
+        If oldDrive >= 0 And newDrive >= 0 And Not ValveDrivePowered(oldDrive) And Not ValveDrivePowered(newDrive) Then
+            If a.Exists(BLIND_KEY) <> b.Exists(BLIND_KEY) Then
+                If a.Exists(FLANGE_KEY) And b.Exists(FLANGE_KEY) Then
+                    a(FLANGE_KEY) = NormalizeFlangeCount(CStr(a(FLANGE_KEY)))
+                    b(FLANGE_KEY) = NormalizeFlangeCount(CStr(b(FLANGE_KEY)))
+                End If
+            End If
+        End If
+    End If
+    For Each key In a.keys
+        before = CStr(a(key))
+        after = ""
+        If b.Exists(key) Then after = CStr(b(key))
+        If before <> after Then
+            label = Mid$(CStr(key), 3)
+            Select Case Left$(key, 2)
+                Case "T:"
+                    technicalChanged = True
+                    AddSentence text, TechnicalDetail(label, before, after)
+                Case "K:"
+                    technicalChanged = True
+                    If Len(after) = 0 Then
+                        AppendKit removed, label
+                    Else
+                        AddSentence text, KitChange(label, before, after)
+                    End If
+                Case Else
+                    If Len(looseOld) > 0 Then looseOld = looseOld & vbLf
+                    looseOld = looseOld & before
+            End Select
+        End If
+    Next key
+    For Each key In b.keys
+        If Not a.Exists(key) Then
+            label = Mid$(CStr(key), 3)
+            Select Case Left$(key, 2)
+                Case "T:"
+                    technicalChanged = True
+                    AddSentence text, TechnicalDetail(label, "", CStr(b(key)))
+                Case "K:"
+                    technicalChanged = True
+                    AppendKit added, label
+                Case Else
+                    If Len(looseNew) > 0 Then looseNew = looseNew & vbLf
+                    looseNew = looseNew & CStr(b(key))
+            End Select
+        End If
+    Next key
+    If Len(added) > 0 Then AddSentence text, KitListing(added, True)
+    If Len(removed) > 0 Then AddSentence text, KitListing(removed, False)
+    If Len(looseOld) > 0 Or Len(looseNew) > 0 Then _
+        AddSentence text, GenericFieldChange("Дополнительный текст наименования", looseOld, looseNew)
+    If Len(text) = 0 And FirstNameLine(previous) = FirstNameLine(current) Then
+        before = FollowingNameLines(previous)
+        after = FollowingNameLines(current)
+        If StrComp(before, after, vbBinaryCompare) <> 0 Then _
+            AddSentence text, GenericFieldChange("Дополнительный текст наименования", before, after)
+    End If
+    RevisionNameDetails = text
+End Function
+
+Private Function RevisionDetailLines(ByVal source As String) As Object
+    Dim fields As Object, lines As Variant, heading As Variant, i As Long, line As String, key As String, inKit As Boolean
+    Set fields = CreateObject("Scripting.Dictionary")
+    Set RevisionDetailLines = fields
+    If Len(source) = 0 Then Exit Function
+    lines = NameLines(source)
+    For i = 1 To UBound(lines)
+        line = Trim$(CStr(lines(i)))
+        If LCase$(line) = "в комплекте с:" Then
+            inKit = True
+        ElseIf Len(line) > 0 Then
+            key = ""
+            If inKit Then key = KitKind(LCase$(line))
+            If Len(key) > 0 Then
+                key = "K:" & key
+                If Right$(line, 1) = "." Or Right$(line, 1) = ";" Then line = Left$(line, Len(line) - 1)
+            Else
+                For Each heading In Array("Тип управления", "Тип присоединения", "Класс герметичности", _
+                                          "Температура рабочей среды", "Материал корпуса", "Климатическое исполнение", _
+                                          "Рабочая среда", "Уплотнительные поверхности фланцев")
+                    If Left$(LCase$(line), Len(heading) + 1) = LCase$(heading) & " " Then
+                        key = "T:" & heading
+                        Exit For
+                    End If
+                Next heading
+            End If
+            If Len(key) = 0 Or fields.Exists(key) Then
+                key = "U:" & RevisionKeyPart(line)
+                Do While fields.Exists(key)
+                    key = key & "#"
+                Loop
+            End If
+            fields.Add key, line
+        End If
+    Next i
+End Function
+
+Private Function TechnicalDetail(ByVal field As String, ByVal oldLine As String, ByVal newLine As String) As String
+    Dim before As String, after As String, ending As String, oldDrive As Long, newDrive As Long
+    If Len(oldLine) = 0 Or Len(newLine) = 0 Then
+        TechnicalDetail = GenericFieldChange(field, oldLine, newLine)
+        Exit Function
+    End If
+    before = TechnicalValue(oldLine, field)
+    after = TechnicalValue(newLine, field)
+    ending = " изменён"
+    Select Case field
+        Case "Тип управления"
+            oldDrive = RevisionDriveMode(oldLine)
+            newDrive = RevisionDriveMode(newLine)
+            If oldDrive >= 0 And newDrive >= 0 Then
+                TechnicalDetail = DriveChangeText(oldDrive, newDrive)
+                Exit Function
+            End If
+        Case "Материал корпуса"
+            If before Like "сталь *" Then before = "стали " & Mid$(before, 7)
+        Case "Температура рабочей среды", "Рабочая среда": ending = " изменена"
+        Case "Уплотнительные поверхности фланцев": ending = " изменены"
+        Case "Климатическое исполнение": ending = " изменено"
+    End Select
+    TechnicalDetail = ChangedValue(field & ending, before, after)
+End Function
+
+Private Function RevisionDriveMode(ByVal line As String) As Long
+    Dim caption As String, mode As Long
+    caption = LCase$(TechnicalValue(line, "Тип управления"))
+    RevisionDriveMode = -1
+    For mode = 0 To 3
+        If caption = ValveDriveCaption(mode) Then
+            RevisionDriveMode = mode
+            Exit Function
+        End If
+    Next mode
+End Function
+
+Private Function DriveChangeText(ByVal oldDrive As Long, ByVal newDrive As Long) As String
+    Dim fromText As Variant, toText As Variant
+    fromText = Array("ручного управления", "ручного управления через редуктор", _
+                     "управления через электропривод", "управления через пневмопривод")
+    toText = Array("ручное управление", "ручное управление через редуктор", _
+                   "управление через электропривод", "управление через пневмопривод")
+    DriveChangeText = ChangedValue("Тип управления изменён", CStr(fromText(oldDrive)), CStr(toText(newDrive)))
+End Function
+
+Private Function NormalizeFlangeCount(ByVal line As String) As String
+    NormalizeFlangeCount = Replace(line, "ответным фланцем ", "ответными фланцами ", 1, 1, vbTextCompare)
+End Function
+
+Private Function TechnicalValue(ByVal line As String, ByVal field As String) As String
+    line = Trim$(Mid$(line, Len(field) + 1))
+    If Len(line) > 0 Then
+        If InStr("–—-", Left$(line, 1)) > 0 Then line = Trim$(Mid$(line, 2))
+        If Right$(line, 1) = "." Then line = Left$(line, Len(line) - 1)
+    End If
+    TechnicalValue = line
+End Function
+
+Private Function KitKind(ByVal line As String) As String
+    Select Case True
+        Case line Like "заглушкой*"
+            If InStr(line, "71797") > 0 Then KitKind = "поворотная заглушка" Else KitKind = "заглушка"
+        Case line Like "ответным*фланц*": KitKind = "ответные фланцы"
+        Case line Like "прокладками*": KitKind = "прокладки"
+        Case line Like "шпильками*": KitKind = "шпильки"
+        Case line Like "гайками*": KitKind = "гайки"
+    End Select
+End Function
+
+Private Sub AppendKit(ByRef text As String, ByVal kind As String)
+    If Len(text) > 0 Then text = text & ", "
+    text = text & kind
+End Sub
+
+Private Function KitListing(ByVal items As String, ByVal added As Boolean) As String
+    Dim i As Long, action As String
+    i = InStrRev(items, ", ")
+    If i > 0 Then items = Left$(items, i - 1) & " и " & Mid$(items, i + 2)
+    If added Then action = "В комплект добавлены " Else action = "Из комплекта исключены "
+    If items = "заглушка" Or items = "поворотная заглушка" Then
+        If added Then action = "В комплект добавлена " Else action = "Из комплекта исключена "
+    End If
+    KitListing = action & items
+End Function
+
+Private Function KitChange(ByVal kind As String, ByVal oldLine As String, ByVal newLine As String) As String
+    Select Case kind
+        Case "ответные фланцы"
+            KitChange = KitAttribute(oldLine, newLine, "типа ", " по ", "Тип ответных фланцев изменён")
+        Case "шпильки"
+            KitChange = KitAttribute(oldLine, newLine, "из стали ", "", "Материал шпилек изменён", "стали ", "сталь ")
+        Case "гайки"
+            KitChange = KitAttribute(oldLine, newLine, "из стали ", "", "Материал гаек изменён", "стали ", "сталь ")
+        Case "прокладки"
+            KitChange = KitAttribute(oldLine, newLine, "прокладками ", " по ", "Тип прокладок изменён", "", "", True)
+    End Select
+    If Len(KitChange) = 0 Then KitChange = ChangedValue("Комплектность изменена", Quoted(oldLine), Quoted(newLine))
+End Function
+
+Private Function KitAttribute(ByVal oldLine As String, ByVal newLine As String, ByVal token As String, _
+                              ByVal suffix As String, ByVal label As String, Optional ByVal oldPrefix As String = "", _
+                              Optional ByVal newPrefix As String = "", Optional ByVal showSuffix As Boolean = False) As String
+    Dim a As Long, b As Long, c As Long, d As Long, before As String, after As String
+    a = InStr(oldLine, token): b = InStr(newLine, token)
+    If a = 0 Or b = 0 Then Exit Function
+    If Left$(oldLine, a - 1) <> Left$(newLine, b - 1) Then Exit Function
+    a = a + Len(token): b = b + Len(token)
+    If Len(suffix) = 0 Then
+        c = Len(oldLine) + 1: d = Len(newLine) + 1
+    Else
+        c = InStr(a, oldLine, suffix): d = InStr(b, newLine, suffix)
+        If c = 0 Or d = 0 Then Exit Function
+    End If
+    before = Mid$(oldLine, a, c - a): after = Mid$(newLine, b, d - b)
+    If before = after Then Exit Function
+    If Mid$(oldLine, c) <> Mid$(newLine, d) Then
+        If Not showSuffix Then Exit Function
+        before = before & " (" & Trim$(Mid$(oldLine, c)) & ")"
+        after = after & " (" & Trim$(Mid$(newLine, d)) & ")"
+    End If
+    KitAttribute = ChangedValue(label, oldPrefix & before, newPrefix & after)
+End Function
+
+Private Function FollowingNameLines(ByVal source As String) As String
+    Dim position As Long
+    source = Replace(Replace(source, vbCrLf, vbLf), vbCr, vbLf)
+    position = InStr(source, vbLf)
+    If position > 0 Then FollowingNameLines = Mid$(source, position + 1)
+End Function
+
+

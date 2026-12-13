@@ -6,6 +6,17 @@ Option Explicit
 ' Выпуск СО, таблица позиций, категории и нумерация.
 
 Public Sub ExportSpecToWord()
+    ExportSpecDocument RevisionWorkingOutput, "", False
+End Sub
+
+' Вызывается после подтверждения выпуска и ввода фамилии в интерфейсе регистрации.
+Public Sub ExportRegisteredSpec(ByVal action As RevisionAction, ByVal author As String, ByVal allowEmptyRegister As Boolean)
+    If action = RevisionWorkingOutput Or Len(Trim$(author)) = 0 Then _
+        Err.Raise vbObjectError + 805, "ExportRegisteredSpec", "Подтвердите режим выпуска и укажите фамилию выпускающего."
+    ExportSpecDocument action, author, allowEmptyRegister
+End Sub
+
+Private Sub ExportSpecDocument(ByVal action As RevisionAction, ByVal author As String, ByVal allowEmptyRegister As Boolean)
     Dim n() As String, t() As String, c As Long
     Dim allowance As frmPipeAllowance, coeff As Double
     If Not PrecheckExportQuantities() Then Exit Sub
@@ -19,7 +30,7 @@ Public Sub ExportSpecToWord()
     Unload allowance
 
     BuildStampPairs n, t, c
-    RunExport n, t, c, True, coeff, CompactDocumentNames(False)
+    RunExport n, t, c, True, coeff, CompactDocumentNames(False), action, author, allowEmptyRegister
 End Sub
 
 Public Sub ExportStampOnlyToWord()
@@ -36,13 +47,17 @@ End Sub
 
 Private Sub RunExport(ByRef namesArr() As String, ByRef tagsArr() As String, _
 ByVal cnt As Long, ByVal withTable As Boolean, Optional ByVal pipeCoeff As Double = 1#, _
-Optional ByVal compactNames As Boolean = False)
+Optional ByVal compactNames As Boolean = False, Optional ByVal action As RevisionAction = RevisionWorkingOutput, _
+Optional ByVal author As String = "", Optional ByVal allowEmptyRegister As Boolean = False)
     Dim tplPath As String, outPath As String, cipher As String
     Dim wdApp As Object, wdDoc As Object, tbl As Object
     Dim items() As SpecItem, itemCnt As Long
     Dim errNum As Long, errDesc As String, signatures As Object
     Dim tAll As Double, templateProblem As String, notesText As String, notesOverflow As Boolean
-    Dim headingRows As Variant
+    Dim headingRows As Variant, revision As PreparedRevision, usesPreparedNumbers As Boolean
+    Dim revisionSignatures As Object
+    Dim largeStamp As Variant, smallStamp As Variant, stampRequisites As Variant
+    Dim permit As String, dateText As String, wordSaved As Boolean, issueSaved As Boolean
 
     mLog = "": mT = Timer: tAll = Timer
     mStep = "старт"
@@ -55,6 +70,8 @@ Optional ByVal compactNames As Boolean = False)
     Tick "проверка шаблона"
 
     On Error GoTo EH
+    If action <> RevisionWorkingOutput And ThisWorkbook.ReadOnly Then _
+        Err.Raise vbObjectError + 805, "RunExport", "Для регистрации СО требуется доступ на запись в книгу Excel."
     BeginExportResult
     ReviewStampRows Лист6
     If ReleaseUsesSignatures() Then
@@ -73,18 +90,41 @@ Optional ByVal compactNames As Boolean = False)
         End If
         AppendAKZSpecItems items, itemCnt
         Tick "расчёт АКЗ"
+        notesText = CStr(Лист6.Range("L2").Value2)
+        usesPreparedNumbers = (action <> RevisionWorkingOutput Or LatestRegisteredIssue(ThisWorkbook, "СО") >= 0)
+        If usesPreparedNumbers Then
+            mStep = "подготовка выпуска СО"
+            PrepareReportRevision ThisWorkbook, "СО", action, _
+                                  SpecRevisionItems(ShSv(), items, itemCnt, compactNames), Empty, notesText, revision
+            If revision.plan.RegisterIssue And revision.plan.issueNumber > 0 And IsEmpty(revision.changes) Then
+                If Not allowEmptyRegister Then
+                    If action = RevisionNextIssue Then
+                        If Not ConfirmEmptyNextRevision("СО", revision.plan.issueNumber) Then Exit Sub
+                    Else
+                        Err.Raise vbObjectError + 805, "RunExport", "Нет содержательных изменений для регистрации СО."
+                    End If
+                End If
+            End If
+            PrepareRevisionStamp Лист6, "СО", revision, author, largeStamp, smallStamp, stampRequisites
+            Set revisionSignatures = PrepareRevisionSignatures(largeStamp)
+            If revision.plan.RegisterIssue Then ReadCurrentStampRequisites largeStamp, revision.plan.issueNumber, permit, dateText
+        End If
     End If
 
     mStep = "шифр / имя файла"
     cipher = TryGetNamedRangeText(namesArr, tagsArr, cnt, tagsArr(1))
-    outPath = OutFolder() & SafeFileName(cipher) & ".docx"
+    If revision.plan.RegisterIssue Then
+        outPath = RegisteredRevisionWordPath(cipher, revision.plan.issueNumber)
+    Else
+        outPath = OutFolder() & SafeFileName(cipher) & ".docx"
+    End If
 
     mStep = "запуск Word"
     Set wdApp = CreateWordWithRetry()
     Tick "запуск Word"
 
     WordSpeedOn wdApp
-    wdApp.Visible = False
+    wdApp.visible = False
 
     mStep = "документ из шаблона"
     Set wdDoc = NewDocFromTemplate(wdApp, tplPath)
@@ -92,6 +132,7 @@ Optional ByVal compactNames As Boolean = False)
 
     mStep = "переменные штампа + поля"
     ApplyStampTagsToWord wdDoc, namesArr, tagsArr, cnt
+    If usesPreparedNumbers Then FillRevisionWordStamps wdDoc, largeStamp, smallStamp, revisionSignatures
     If Not signatures Is Nothing Then InsertStampSignatures wdDoc, signatures
     Tick "вставка подписей"
 
@@ -105,11 +146,11 @@ Optional ByVal compactNames As Boolean = False)
     If withTable Then
         mStep = "заполнение таблицы"
         PrepareExportText
-        FillWordSpecTable tbl, items, itemCnt, compactNames, headingRows
+        FillWordSpecTable tbl, items, itemCnt, compactNames, headingRows, revision.items
         Tick "таблица: строки + ячейки"
 
         mStep = "нумерация позиций"
-        NumberSpecRows tbl, headingRows
+        If Not usesPreparedNumbers Then NumberSpecRows tbl, headingRows
         Tick mStep
         mStep = "оформление таблицы"
         FormatSpecHeadings tbl, wdApp, headingRows
@@ -121,7 +162,6 @@ Optional ByVal compactNames As Boolean = False)
     End If
 
     mStep = "примечания и пагинация СО"
-    If withTable Then notesText = CStr(Лист6.Range("L2").Value2)
     NormalizeReportEnd wdDoc, tbl
     notesOverflow = FillReportNotes(wdDoc, "SpecNotes", notesText)
     wdDoc.Repaginate
@@ -133,14 +173,24 @@ Optional ByVal compactNames As Boolean = False)
 
     mStep = "сохранение"
     SaveDocWithRetry wdDoc, outPath
+    wordSaved = True
     Tick "сохранение"
+
+    If revision.plan.RegisterIssue Then
+        mStep = "регистрация СО в Excel"
+        CommitPreparedReport ThisWorkbook, "СО", revision, outPath, author, permit, dateText, _
+                             stampRequisites:=stampRequisites, stampSheet:=Лист6, stampRows:=largeStamp
+        issueSaved = True
+        If revision.plan.issueNumber > 0 Then SaveAutomaticRevisionList ThisWorkbook, "СО", outPath
+        Tick mStep
+    End If
 
     mLog = mLog & "ИТОГО: " & Format$(Timer - tAll, "0.00") & " s" & vbCrLf & _
            "Позиций: " & itemCnt
     DumpTiming
 
     On Error Resume Next
-    wdApp.Visible = True
+    wdApp.visible = True
     wdDoc.Activate
     On Error GoTo 0
 
@@ -150,7 +200,7 @@ Optional ByVal compactNames As Boolean = False)
     Exit Sub
 
 EH:
-    errNum = Err.Number: errDesc = Err.Description
+    errNum = Err.number: errDesc = Err.Description
     On Error Resume Next
     WordSpeedOff wdApp
     If Not wdDoc Is Nothing Then wdDoc.Close SaveChanges:=False
@@ -158,7 +208,17 @@ EH:
     mLog = mLog & "СБОЙ НА ШАГЕ: " & mStep
     DumpTiming
     On Error GoTo 0
-    MsgBox "Документ не сохранён." & vbCrLf & "Ошибка " & errNum & vbCrLf & "ШАГ: " & mStep & vbCrLf & vbCrLf & errDesc, vbExclamation
+    If wordSaved Then
+        If issueSaved Then
+            MsgBox "Документ сохранён, выпуск зарегистрирован." & vbCrLf & outPath & vbCrLf & errDesc, vbExclamation
+        ElseIf revision.plan.RegisterIssue Then
+            MsgBox errDesc, vbExclamation
+        Else
+            MsgBox "Документ сохранён." & vbCrLf & outPath & vbCrLf & errDesc, vbExclamation
+        End If
+    Else
+        MsgBox "Документ не сохранён." & vbCrLf & "Ошибка " & errNum & vbCrLf & "ШАГ: " & mStep & vbCrLf & vbCrLf & errDesc, vbExclamation
+    End If
 End Sub
 
 ' ==================== ТАБЛИЦА СПЕЦИФИКАЦИИ ====================
@@ -177,7 +237,8 @@ Private Function FindSpecTable(ByVal wdDoc As Object) As Object
 End Function
 
 Private Sub FillWordSpecTable(ByVal tbl As Object, ByRef items() As SpecItem, ByVal itemCnt As Long, _
-                              ByVal compactNames As Boolean, ByRef headingRows As Variant)
+                              ByVal compactNames As Boolean, ByRef headingRows As Variant, _
+                              ByVal revisionRows As Variant)
     Dim nRows As Long, keep As Long, i As Long, rowIdx As Long, sectionIndex As Long
     Dim sectionHasItems(1 To 7) As Boolean, headings() As Boolean
     Dim rng As Object
@@ -192,20 +253,20 @@ Private Sub FillWordSpecTable(ByVal tbl As Object, ByRef items() As SpecItem, By
     If keep < 1 Then keep = 1
     ReDim headings(1 To keep)
 
-    nRows = tbl.Rows.count
+    nRows = tbl.rows.count
     Do While nRows < keep
-        tbl.Rows.Add
+        tbl.rows.Add
         nRows = nRows + 1
     Loop
     If nRows > keep Then
         On Error Resume Next
-        Set rng = tbl.Rows(keep + 1).Range
+        Set rng = tbl.rows(keep + 1).Range
         rng.End = tbl.Range.End
-        rng.Rows.Delete
+        rng.rows.Delete
         On Error GoTo 0
-        nRows = tbl.Rows.count
+        nRows = tbl.rows.count
         Do While nRows > keep
-            tbl.Rows(nRows).Delete
+            tbl.rows(nRows).Delete
             nRows = nRows - 1
         Loop
     End If
@@ -216,29 +277,49 @@ Private Sub FillWordSpecTable(ByVal tbl As Object, ByRef items() As SpecItem, By
             rowIdx = rowIdx + 1
             headings(rowIdx) = True
             SetCell tbl, rowIdx, 2, SpecSectionLabel(sectionIndex)
-            For i = 1 To itemCnt
-                If items(i).SpecSection = sectionIndex Then
-                    rowIdx = rowIdx + 1
-                    With items(i)
-                        If compactNames Then
-                            SetCell tbl, rowIdx, 2, CompactSpecName(.NameText)
-                        Else
-                            SetCell tbl, rowIdx, 2, .NameText
-                        End If
-                        SetCell tbl, rowIdx, 3, .QuizSheet
-                        SetCell tbl, rowIdx, 6, .UnitText
-                        If .HasQty Then SetCell tbl, rowIdx, 7, FormatNumberClean(.QtySum)
-                        If .HasQty And .MassIsValid Then SetCell tbl, rowIdx, 8, .UnitMassText
-                        SetCell tbl, rowIdx, 9, .NoteText
-                    End With
-                End If
-            Next i
+            If IsEmpty(revisionRows) Then
+                For i = 1 To itemCnt
+                    If items(i).SpecSection = sectionIndex Then
+                        rowIdx = rowIdx + 1
+                        With items(i)
+                            If compactNames Then
+                                SetCell tbl, rowIdx, 2, CompactSpecName(.NameText)
+                            Else
+                                SetCell tbl, rowIdx, 2, .NameText
+                            End If
+                            SetCell tbl, rowIdx, 3, .QuizSheet
+                            SetCell tbl, rowIdx, 6, .unitText
+                            If .HasQty Then SetCell tbl, rowIdx, 7, FormatNumberClean(.QtySum)
+                            If .HasQty And .MassIsValid Then SetCell tbl, rowIdx, 8, .UnitMassText
+                            SetCell tbl, rowIdx, 9, .NoteText
+                        End With
+                    End If
+                Next i
+            Else
+                For i = 1 To UBound(revisionRows, 1)
+                    If CLng(revisionRows(i, 2)) = sectionIndex Then
+                        rowIdx = rowIdx + 1
+                        FillSpecRevisionRow tbl, rowIdx, revisionRows, i
+                    End If
+                Next i
+            End If
         End If
     Next sectionIndex
     headingRows = headings
 End Sub
 
-Private Function SpecSectionLabel(ByVal sectionIndex As Long) As String
+Private Sub FillSpecRevisionRow(ByVal tbl As Object, ByVal rowNumber As Long, _
+                                ByRef revisionRows As Variant, ByVal i As Long)
+    SetCell tbl, rowNumber, 1, CStr(revisionRows(i, 3))
+    SetCell tbl, rowNumber, 2, CStr(revisionRows(i, 6))
+    SetCell tbl, rowNumber, 3, CStr(revisionRows(i, 7))
+    SetCell tbl, rowNumber, 6, CStr(revisionRows(i, 8))
+    SetCell tbl, rowNumber, 7, CStr(revisionRows(i, 10))
+    SetCell tbl, rowNumber, 8, CStr(revisionRows(i, 11))
+    SetCell tbl, rowNumber, 9, CStr(revisionRows(i, 12))
+End Sub
+
+Public Function SpecSectionLabel(ByVal sectionIndex As Long) As String
     SpecSectionLabel = Choose(sectionIndex, "Трубопроводная арматура", "Трубы и детали трубопроводов", _
         "Опоры трубопроводов", "Фланцы и фланцевые заглушки", "Закладные детали", "Прочее", "Антикоррозионное покрытие")
 End Function
@@ -247,16 +328,16 @@ Private Sub FormatSpecHeadings(ByVal tbl As Object, ByVal wdApp As Object, ByVal
     Dim r As Long
     For r = LBound(headingRows) To UBound(headingRows)
         If headingRows(r) Then
-            With tbl.Rows(r)
+            With tbl.rows(r)
                 .HeightRule = 2
-                .Height = wdApp.CentimetersToPoints(0.8)
+                .height = wdApp.CentimetersToPoints(0.8)
                 .Range.ParagraphFormat.Alignment = 1
                 .Range.ParagraphFormat.KeepWithNext = True
             End With
             With tbl.cell(r, 2).Range.Font
                 .name = "Times New Roman"
                 .Size = 11
-                .Bold = False
+                .bold = False
                 .Underline = 1
             End With
         End If
@@ -270,7 +351,7 @@ Private Sub SetCell(ByVal tbl As Object, ByVal r As Long, ByVal c As Long, ByVal
     Set clRng = tbl.cell(r, c).Range
     If clRng Is Nothing Then Exit Sub
     clRng.MoveEnd 1, -1
-    clRng.Text = FormatExportText(s)
+    clRng.text = FormatExportText(s)
 End Sub
 
 Public Function CompactSpecName(ByVal sourceText As String) As String
@@ -280,8 +361,8 @@ End Function
 
 Private Sub NumberSpecRows(ByVal tbl As Object, ByVal headingRows As Variant)
     Dim r As Long, specNumber As Long
-    For r = 1 To tbl.Rows.count
-        If Not headingRows(r) And Len(Trim$(Replace(Replace(tbl.cell(r, 2).Range.Text, vbCr, ""), Chr$(7), ""))) > 0 Then
+    For r = 1 To tbl.rows.count
+        If Not headingRows(r) And Len(Trim$(Replace(Replace(tbl.cell(r, 2).Range.text, vbCr, ""), Chr$(7), ""))) > 0 Then
             specNumber = specNumber + 1
             SetCell tbl, r, 1, CStr(specNumber)
         End If

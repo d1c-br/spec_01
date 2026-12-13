@@ -11,12 +11,12 @@ Dim i As Long
 For i = 0 To lbPick.ListCount - 1: lbPick.selected(i) = False: Next i
 End Sub
 Private Sub btnOK_Click()
-Me.tag = "OK": Me.Hide
+Me.Tag = "OK": Me.Hide
 End Sub
 Private Sub btnCancel_Click()
-Me.tag = "": Me.Hide
+Me.Tag = "": Me.Hide
 End Sub
 Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
-If CloseMode = 0 Then Cancel = 1: Me.tag = "": Me.Hide
+If CloseMode = 0 Then Cancel = 1: Me.Tag = "": Me.Hide
 End Sub
 

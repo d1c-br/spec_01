@@ -61,8 +61,8 @@ Private Sub AddLabel(ByVal comp As Object, ByVal nm As String, ByVal cap As Stri
                      Optional ByVal border As Long = 0)
     Dim c As Object
     Set c = comp.Designer.Controls.Add("Forms.Label.1")
-    c.name = nm: c.Caption = cap
-    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.name = nm: c.caption = cap
+    c.Left = L: c.Top = t: c.width = w: c.height = h
     c.BorderStyle = border
 End Sub
 
@@ -71,47 +71,47 @@ Private Sub AddCombo(ByVal comp As Object, ByVal nm As String, _
     Dim c As Object
     Set c = comp.Designer.Controls.Add("Forms.ComboBox.1")
     c.name = nm: c.style = 2 ' 2 = DropDownList (только выбор из списка)
-    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.Left = L: c.Top = t: c.width = w: c.height = h
 End Sub
 
 Private Sub AddCheck(ByVal comp As Object, ByVal nm As String, ByVal cap As String, _
                      ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
     Dim c As Object
     Set c = comp.Designer.Controls.Add("Forms.CheckBox.1")
-    c.name = nm: c.Caption = cap
-    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.name = nm: c.caption = cap
+    c.Left = L: c.Top = t: c.width = w: c.height = h
 End Sub
 
 Private Sub AddOption(ByVal comp As Object, ByVal nm As String, ByVal cap As String, _
                       ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
     Dim c As Object
     Set c = comp.Designer.Controls.Add("Forms.OptionButton.1")
-    c.name = nm: c.Caption = cap
-    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.name = nm: c.caption = cap
+    c.Left = L: c.Top = t: c.width = w: c.height = h
 End Sub
 
 Private Sub AddButton(ByVal comp As Object, ByVal nm As String, ByVal cap As String, _
                       ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
     Dim c As Object
     Set c = comp.Designer.Controls.Add("Forms.CommandButton.1")
-    c.name = nm: c.Caption = cap
-    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.name = nm: c.caption = cap
+    c.Left = L: c.Top = t: c.width = w: c.height = h
 End Sub
 
 Private Sub AddButtonIn(ByVal host As Object, ByVal nm As String, ByVal cap As String, _
                         ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
     Dim c As Object
     Set c = host.Controls.Add("Forms.CommandButton.1")
-    c.name = nm: c.Caption = cap
-    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.name = nm: c.caption = cap
+    c.Left = L: c.Top = t: c.width = w: c.height = h
 End Sub
 
 Private Function AddFrame(ByVal host As Object, ByVal nm As String, ByVal cap As String, _
                           ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single) As Object
     Dim f As Object
     Set f = host.Controls.Add("Forms.Frame.1")
-    f.name = nm: f.Caption = cap
-    f.Left = L: f.Top = t: f.Width = w: f.Height = h
+    f.name = nm: f.caption = cap
+    f.Left = L: f.Top = t: f.width = w: f.height = h
     Set AddFrame = f
 End Function
 
@@ -120,8 +120,8 @@ Private Sub AddLabelIn(ByVal host As Object, ByVal nm As String, ByVal cap As St
                        Optional ByVal border As Long = 0)
     Dim c As Object
     Set c = host.Controls.Add("Forms.Label.1")
-    c.name = nm: c.Caption = cap
-    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.name = nm: c.caption = cap
+    c.Left = L: c.Top = t: c.width = w: c.height = h
     c.BorderStyle = border
 End Sub
 
@@ -130,7 +130,7 @@ Private Sub AddComboIn(ByVal host As Object, ByVal nm As String, _
     Dim c As Object
     Set c = host.Controls.Add("Forms.ComboBox.1")
     c.name = nm: c.style = 2
-    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.Left = L: c.Top = t: c.width = w: c.height = h
 End Sub
 
 Private Sub AddTextIn(ByVal host As Object, ByVal nm As String, _
@@ -138,7 +138,7 @@ Private Sub AddTextIn(ByVal host As Object, ByVal nm As String, _
     Dim c As Object
     Set c = host.Controls.Add("Forms.TextBox.1")
     c.name = nm
-    c.Left = L: c.Top = t: c.Width = w: c.Height = h
+    c.Left = L: c.Top = t: c.width = w: c.height = h
 End Sub
 
 ' =========================================================================
@@ -193,7 +193,7 @@ AddTextIn comp.Designer, "txtMark", 8, 24, 70, 20
 
 ' --- колонка 2: поток / начало / конец / изоляция ---
 AddLabel comp, "lblProduct", "Наименование потока", 84, 8, 210, 14
-AddTextIn comp.Designer, "txtProduct", 84, 24, 210, 20
+AddComboIn comp.Designer, "cboProjectProduct", 84, 24, 210, 20
 AddLabel comp, "lblStart", "Начало", 84, 52, 210, 14
 AddTextIn comp.Designer, "txtStart", 84, 68, 210, 20
 AddLabel comp, "lblEnd", "Конец", 84, 96, 210, 14
@@ -255,11 +255,11 @@ comp.Designer.Controls("lblCatTR").TextAlign = 2
 AddButton comp, "btnOK", "ОК", 676, 190, 85, 24
 AddButton comp, "btnCancel", "Отмена", 767, 190, 85, 24
 With comp.Designer.Controls.Add("Forms.CheckBox.1", "chkDemolition", True)
-    .Caption = "Участок для демонтажа"
+    .caption = "Участок для демонтажа"
     .Left = 84
     .Top = 190
-    .Width = 210
-    .Height = 24
+    .width = 210
+    .height = 24
 End With
 End Sub
 
@@ -573,7 +573,7 @@ ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
 Dim c As Object
 Set c = comp.Designer.Controls.Add("Forms.ListBox.1")
 c.name = nm
-c.Left = L: c.Top = t: c.Width = w: c.Height = h
+c.Left = L: c.Top = t: c.width = w: c.height = h
 End Sub
 
 Public Sub Собрать_frmTypePick()
@@ -699,8 +699,8 @@ Private Sub BuildValveMassFrame(ByVal comp As Object, ByVal frameControl As Obje
         frameControl.Controls.Remove CStr(nameList(massIndex))
         On Error GoTo 0
     Next massIndex
-    frameControl.Height = 182
-    widthInside = frameControl.Width - 16
+    frameControl.height = 182
+    widthInside = frameControl.width - 16
     For massIndex = 0 To 2
         labelID = Choose(massIndex + 1, "lblMassCap", "lblDriveMass", "lblTotalMass")
         textID = Choose(massIndex + 1, "txtBaseMass", "txtDriveMass", "txtTotalMass")
@@ -726,7 +726,7 @@ Private Sub ArrangeValveDriveDesigner(ByVal comp As Object)
     AddLabel comp, "lblDriveMode", "Тип управления", 10, 38, 104, 16
     AddCombo comp, "cboDrive", 116, 36, 108, 20
     With comp.Designer.Controls("cboDrive")
-        .Width = 110
+        .width = 110
         .ColumnCount = 2
         .ColumnWidths = "110 pt;0 pt"
         .ListWidth = 145
@@ -761,22 +761,22 @@ Public Sub Собрать_frmSettings()
     comp.Properties("Height").value = 365
     Set settingsTabs = comp.Designer.Controls.Add("Forms.MultiPage.1", "mpSettings", True)
     settingsTabs.Left = 12: settingsTabs.Top = 12
-    settingsTabs.Width = 450: settingsTabs.Height = 276
+    settingsTabs.width = 450: settingsTabs.height = 276
     Set pathsPage = settingsTabs.Pages(0)
     Set displayPage = settingsTabs.Pages(1)
-    pathsPage.Caption = "Расположение файлов"
-    displayPage.Caption = "Оформление документов"
+    pathsPage.caption = "Расположение файлов"
+    displayPage.caption = "Оформление документов"
     Set releasePage = settingsTabs.Pages.Add
-    releasePage.Caption = "Режим выпуска"
+    releasePage.caption = "Режим выпуска"
     AddLabelIn releasePage, "lblReleaseSignatures", "Графические подписи", 14, 18, 220, 16
     AddSettingsSegment releasePage, "btnReleaseSignatures", "С подписями", 14, 41, 140
     AddLabelIn releasePage, "lblReleaseHelp", "Режим применяется при выпуске СО и ВТ.", 14, 75, 414, 16
     AddLabelIn releasePage, "lblReleaseProtection", "Редактирование Word", 14, 166, 220, 16
-    releasePage.Controls("lblReleaseProtection").Visible = False
+    releasePage.Controls("lblReleaseProtection").visible = False
     With releasePage.Controls.Add("Forms.CheckBox.1", "chkReleaseProtection", True)
-        .Caption = "Защита документа от редактирования"
-        .Visible = False
-        .Left = 14: .Top = 188: .Width = 350: .Height = 20
+        .caption = "Защита документа от редактирования"
+        .visible = False
+        .Left = 14: .Top = 188: .width = 350: .height = 20
     End With
 
     labelText = Array("Папка справочных баз", "Папка шаблонов документов", "Папка изображений подписей")
@@ -788,8 +788,13 @@ Public Sub Собрать_frmSettings()
         AddButtonIn pathsPage, "btnBrowse" & suffix(i), "Обзор…", 364, topEdge + 16, 62, 23
     Next i
 
+    AddLabelIn pathsPage, "lblProductFile", "Файл справочника продуктов", 14, 181, 342, 15
+    AddTextIn pathsPage, "txtProductFile", 14, 196, 342, 20
+    AddButtonIn pathsPage, "btnBrowseProduct", "Обзор…", 364, 195, 62, 22
+    AddButtonIn pathsPage, "btnRefreshReferences", "Обновить базы и ссылочные документы", 14, 226, 237, 20
+
     AddLabelIn displayPage, "lblNameFormat", "Формат наименований арматуры", 14, 11, 412, 16
-    displayPage.Controls("lblNameFormat").Font.Bold = True
+    displayPage.Controls("lblNameFormat").Font.bold = True
     AddLabelIn displayPage, "lblFormatSo", "Сводная спецификация", 14, 34, 196, 16
     AddLabelIn displayPage, "lblFormatVt", "Ведомость трубопроводов", 14, 59, 196, 16
     AddSettingsSegment displayPage, "btnSoExpanded", "Развёрнутый", 228, 29, 99
@@ -798,7 +803,7 @@ Public Sub Собрать_frmSettings()
     AddSettingsSegment displayPage, "btnVtCompact", "Компактный", 327, 54, 99
 
     AddLabelIn displayPage, "lblPreviewHead", "Предварительный просмотр", 14, 87, 292, 16
-    displayPage.Controls("lblPreviewHead").Font.Bold = True
+    displayPage.Controls("lblPreviewHead").Font.bold = True
     AddSettingsSegment displayPage, "btnPreviewSo", "СО", 348, 81, 39
     AddSettingsSegment displayPage, "btnPreviewVt", "ВТ", 387, 81, 39
     AddLabelIn displayPage, "lblPreviewMode", "", 14, 106, 412, 16
@@ -830,9 +835,9 @@ Private Sub AddSettingsSegment(ByVal host As Object, ByVal segmentName As String
                                ByVal leftEdge As Single, ByVal topEdge As Single, ByVal segmentWidth As Single)
     Dim segment As Object
     Set segment = host.Controls.Add("Forms.ToggleButton.1", segmentName, True)
-    segment.Caption = segmentCaption
+    segment.caption = segmentCaption
     segment.Left = leftEdge: segment.Top = topEdge
-    segment.Width = segmentWidth: segment.Height = 21
+    segment.width = segmentWidth: segment.height = 21
 End Sub
 
 Public Sub Собрать_frmExportResult()
@@ -850,7 +855,7 @@ Public Sub Собрать_frmExportResult()
     AddButton comp, "btnCopy", "Копировать", 390, 365, 100, 25
     AddButton comp, "btnClose", "Закрыть", 500, 365, 100, 25
     AddButton comp, "btnProceed", "Да", 440, 365, 75, 25
-    comp.Designer.Controls("btnProceed").Visible = False
+    comp.Designer.Controls("btnProceed").visible = False
     comp.Designer.Controls("btnClose").Cancel = True
 End Sub
 
@@ -910,18 +915,18 @@ comp.Properties("Caption").value = "Экспорт компонентов VBA"
 comp.Properties("Width").value = 380
 comp.Properties("Height").value = 320
 Set lb = comp.Designer.Controls.Add("Forms.ListBox.1", "lbPick", True)
-lb.Left = 8: lb.Top = 8: lb.Width = 356: lb.Height = 230
+lb.Left = 8: lb.Top = 8: lb.width = 356: lb.height = 230
 lb.MultiSelect = 1
 lb.ColumnCount = 3
 lb.ColumnWidths = "170;70;60"
 Set b = comp.Designer.Controls.Add("Forms.CommandButton.1", "btnAll", True)
-b.Left = 8: b.Top = 246: b.Width = 70: b.Height = 22: b.Caption = "Все"
+b.Left = 8: b.Top = 246: b.width = 70: b.height = 22: b.caption = "Все"
 Set b = comp.Designer.Controls.Add("Forms.CommandButton.1", "btnNone", True)
-b.Left = 84: b.Top = 246: b.Width = 70: b.Height = 22: b.Caption = "Снять"
+b.Left = 84: b.Top = 246: b.width = 70: b.height = 22: b.caption = "Снять"
 Set b = comp.Designer.Controls.Add("Forms.CommandButton.1", "btnOK", True)
-b.Left = 200: b.Top = 246: b.Width = 80: b.Height = 22: b.Caption = "Экспорт"
+b.Left = 200: b.Top = 246: b.width = 80: b.height = 22: b.caption = "Экспорт"
 Set b = comp.Designer.Controls.Add("Forms.CommandButton.1", "btnCancel", True)
-b.Left = 286: b.Top = 246: b.Width = 80: b.Height = 22: b.Caption = "Отмена"
+b.Left = 286: b.Top = 246: b.width = 80: b.height = 22: b.caption = "Отмена"
 End Sub
 
 
@@ -949,6 +954,23 @@ Public Sub Собрать_frmBoss()
     AddButton bossForm, "btnSave", "Сохранить", 330, 112, 94, 25
     AddButton bossForm, "btnCancel", "Отмена", 436, 112, 94, 25
     bossForm.Designer.Controls("btnCancel").Cancel = True
+End Sub
+
+Public Sub Собрать_frmRevisionConfirm()
+    Dim comp As Object
+    Set comp = GetForm("frmRevisionConfirm")
+    ClearControls comp
+    comp.Properties("Caption").value = "Регистрация изменений"
+    comp.Properties("Width").value = 326
+    comp.Properties("Height").value = 160
+    AddLabel comp, "lblRelease", "", 12, 12, 294, 18
+    AddLabel comp, "lblEffect", "", 12, 33, 294, 29
+    AddLabel comp, "lblAuthor", "Фамилия выпускающего", 12, 66, 294, 15
+    AddTextIn comp.Designer, "txtAuthor", 12, 83, 294, 20
+    AddButton comp, "btnOK", "ОК", 146, 111, 75, 23
+    AddButton comp, "btnCancel", "Отмена", 231, 111, 75, 23
+    comp.Designer.Controls("btnOK").Default = True
+    comp.Designer.Controls("btnCancel").Cancel = True
 End Sub
 
 

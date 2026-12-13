@@ -13,20 +13,20 @@ Set ws = targetCell.Worksheet
 r = targetCell.row
 mCode = code
 mLoading = True
-Me.Caption = TypeField(mCode, 2)
-Me.lblND.Caption = TypeField(mCode, 4)
-FillFromTable Me.cboSteel, "tSteels", 1
-FillList Me.cboD, BaseValues(mCode, 2, 0, Empty, 0, Empty)
-SelIf Me.cboD, NumTxt0(ws.Cells(r, col("D")).value)
+Me.caption = TypeValue(mCode, "Наименование")
+Me.lblND.caption = TypeValue(mCode, "НД_сорт")
+FillFromDirect Me.cboSteel, "tSteels", "Сталь"
+FillList Me.cboD, CatalogValues(mCode, "D")
+RestoreComboSelection Me.cboD, NumTxtOrEmpty(ws.cells(r, col("D")).value)
 RefillS
-SelIf Me.cboS, NumTxt0(ws.Cells(r, col("S")).value)
+RestoreComboSelection Me.cboS, NumTxtOrEmpty(ws.cells(r, col("S")).value)
 RefillAngle
-SelIf Me.cboAngle, NumTxt0(ws.Cells(r, col("Угол")).value)
-SelIf Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).value)
-If Len(Trim$(CStr(ws.Cells(r, col("Тип")).value))) = 0 Then
+RestoreComboSelection Me.cboAngle, NumTxtOrEmpty(ws.cells(r, col("Угол")).value)
+RestoreComboSelection Me.cboSteel, CStr(ws.cells(r, col("Сталь")).value)
+If Len(Trim$(CStr(ws.cells(r, col("Тип")).value))) = 0 Then
 Me.chkPodk.value = True
 Else
-Me.chkPodk.value = (CStr(ws.Cells(r, col("Подк")).value) = "П")
+Me.chkPodk.value = (CStr(ws.cells(r, col("Подк")).value) = "П")
 End If
 mLoading = False
 Preview
@@ -36,29 +36,17 @@ fail:
 MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
 End Sub
 
-Private Function NumTxt0(ByVal v As Variant) As String
-If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
-End Function
-
-Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
-Dim i As Long
-For i = 0 To cbo.ListCount - 1
-If cbo.List(i) = v Then cbo.ListIndex = i: Exit Sub
-Next i
-cbo.ListIndex = -1
-End Sub
-
 Private Sub RefillS()
 Dim cur As String, wasLoading As Boolean
 cur = Me.cboS.value
 wasLoading = mLoading
 mLoading = True
 If Me.cboD.ListIndex >= 0 Then
-FillList Me.cboS, BaseValues(mCode, 3, 2, CDbl(Me.cboD.value), 0, Empty)
+FillList Me.cboS, CatalogValues(mCode, "S", "D", CDbl(Me.cboD.value))
 Else
-FillList Me.cboS, BaseValues(mCode, 3, 0, Empty, 0, Empty)
+FillList Me.cboS, CatalogValues(mCode, "S")
 End If
-SelIf Me.cboS, cur
+RestoreComboSelection Me.cboS, cur
 mLoading = wasLoading
 End Sub
 
@@ -102,18 +90,16 @@ Preview
 End Sub
 
 Private Sub Preview()
-If Me.cboD.ListIndex < 0 Or Me.cboS.ListIndex < 0 _
-Or Me.cboAngle.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
-Me.lblPreview.Caption = "— выберите все параметры —"
+If Not HasComboSelections(Me.cboD, Me.cboS, Me.cboAngle, Me.cboSteel) Then
+Me.lblPreview.caption = "— выберите все параметры —"
 Else
-Me.lblPreview.Caption = ElbowDesEx(mCode, CDbl(Me.cboD.value), CDbl(Me.cboS.value), _
+Me.lblPreview.caption = ElbowDesEx(mCode, CDbl(Me.cboD.value), CDbl(Me.cboS.value), _
 CDbl(Me.cboAngle.value), Me.cboSteel.value, Me.chkPodk.value)
 End If
 End Sub
 
 Private Sub btnOK_Click()
-If Me.cboD.ListIndex < 0 Or Me.cboS.ListIndex < 0 _
-Or Me.cboAngle.ListIndex < 0 Or Me.cboSteel.ListIndex < 0 Then
+If Not HasComboSelections(Me.cboD, Me.cboS, Me.cboAngle, Me.cboSteel) Then
 MsgBox "Выберите D, S, угол и марку стали.", vbExclamation
 Exit Sub
 End If

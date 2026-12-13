@@ -26,16 +26,16 @@ Public Sub PrepareElementSort()
     Set mTypeSequence = CreateObject("Scripting.Dictionary")
     n = SprRows("tTypes")
     For i = 1 To n
-        code = UCase$(Trim$(CStr(SprVal("tTypes", i, 1))))
+        code = UCase$(Trim$(CStr(DirectValue("tTypes", i, "Код"))))
         If Len(code) > 0 Then
-            priority = SprVal("tTypes", i, 10)
+            priority = DirectValue("tTypes", i, "ПорядокТипа")
             If Not IsNumeric(priority) Then Err.Raise vbObjectError + 145, , "В tTypes не задан ПорядокТипа для " & code
             mType(code) = CDbl(priority)
             mTypeSequence(code) = i
         End If
     Next i
-    Set mSteels = CatalogOrder("tSteels")
-    Set mGroups = CatalogOrder("tGroups")
+    Set mSteels = CatalogOrder("tSteels", "Сталь")
+    Set mGroups = CatalogOrder("tGroups", "Группа")
     PrepareNonstandardAnchors
 End Sub
 
@@ -76,12 +76,12 @@ Private Sub PrepareNonstandardAnchors()
     Next nsGroup
 End Sub
 
-Private Function CatalogOrder(ByVal tableName As String) As Object
+Private Function CatalogOrder(ByVal tableName As String, ByVal fieldName As String) As Object
     Dim result As Object, i As Long, n As Long, labelText As String
     Set result = CreateObject("Scripting.Dictionary")
     n = SprRows(tableName)
     For i = 1 To n
-        labelText = UCase$(Trim$(CStr(SprVal(tableName, i, 1))))
+        labelText = UCase$(Trim$(CStr(DirectValue(tableName, i, fieldName))))
         If Len(labelText) > 0 And Not result.Exists(labelText) Then result.Add labelText, i
     Next i
     Set CatalogOrder = result
@@ -96,7 +96,7 @@ Public Sub FillElementSortKey(ByVal ws As Worksheet, ByVal r As Long, ByRef resu
     Dim d As Double, d2 As Double, wall As Double, wall2 As Double, nsKind As String
     Dim dn As Double, pn As Double, checkedRank As Long
 
-    data = ws.Range(ws.Cells(r, 1), ws.Cells(r, SVC_FIRST + UBound(SvcNames()))).Value2
+    data = ws.Range(ws.cells(r, 1), ws.cells(r, SVC_FIRST + UBound(SvcNames()))).Value2
     If Len(Trim$(SortFieldText(data, "Наименование"))) = 0 Then
         result.Bucket = 2
         Exit Sub

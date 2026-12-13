@@ -1,0 +1,732 @@
+==============================================================================
+COMPONENT: modRevisionStorage   TYPE: Module
+==============================================================================
+Option Explicit
+
+Private Const STORAGE_SHEET As String = "История выпусков"
+Public Const REVISION_SECTION_ID_COL As Long = 59  ' BG, только первая строка паспорта
+Public Const REVISION_RELEASES As String = "Изм_Выпуски"
+Public Const REVISION_SPEC As String = "Изм_СО"
+Public Const REVISION_VT As String = "Изм_ВТ"
+Public Const REVISION_PASSPORTS As String = "Изм_Паспорта"
+Public Const REVISION_NUMBERS As String = "Изм_Нумерация"
+Public Const REVISION_CHANGES As String = "Изм_Реестр"
+
+Private Function RevisionTableNames() As Variant
+    RevisionTableNames = Array(REVISION_RELEASES, REVISION_SPEC, REVISION_VT, _
+                               REVISION_PASSPORTS, REVISION_NUMBERS, REVISION_CHANGES)
+End Function
+
+Public Function RevisionHeaders(ByVal tableName As String) As Variant
+    Dim schema As String, itemFields As String
+    itemFields = "Позиция|Порядок|Наименование|Представление|Опросный лист|Единица|Количество|Количество в отчёте|Масса|Примечание|Тип|D|DN|Параметры сопоставления"
+    Select Case tableName
+        Case REVISION_RELEASES
+            schema = "Документ|Изм|Фамилия|Номер разрешения|Дата|Примечания|Строк в снимке|Паспортов в снимке"
+        Case REVISION_SPEC
+            schema = "Изм|Категория|" & itemFields
+        Case REVISION_VT
+            schema = "Изм|Идентификатор участка|Номер продукта|Номер участка|Срок службы|" & itemFields
+        Case REVISION_PASSPORTS
+            schema = "Изм|Идентификатор участка|Номер продукта|Номер участка|Продукт|Среда|Начало|Конец|Изоляция|" & _
+                     "Группа ГОСТ|Категория ГОСТ|Группа ТР ТС|Категория ТР ТС|Рабочее давление|Расчётное давление|" & _
+                     "Рабочая температура|Расчётная температура|Испытание на прочность|Испытание на герметичность|" & _
+                     "Давление прочности|Давление плотности|Давление герметичности"
+        Case REVISION_NUMBERS
+            schema = "Документ|Изм|Идентификатор участка|Наибольший номер"
+        Case REVISION_CHANGES
+            schema = "Документ|Изм|Идентификатор участка|Номер продукта|Номер участка|Позиция|Операция|" & _
+                     "Поле|Было|Стало|Наименование"
+        Case Else
+            Err.Raise vbObjectError + 790, , "Неизвестная таблица истории «" & tableName & "»."
+    End Select
+    RevisionHeaders = Split(schema, "|")
+End Function
+
+Private Function HistorySheet(ByVal book As Workbook) As Worksheet
+    On Error Resume Next
+    Set HistorySheet = book.Worksheets(STORAGE_SHEET)
+    On Error GoTo 0
+End Function
+
+' Вызывается только при подготовке записи истории, никогда при чтении.
+Private Sub CreateLegacyRevisionStorage(ByVal book As Workbook)
+    Dim ws As Worksheet, tableName As Variant, headers As Variant
+    Dim table As ListObject, headerRange As Range
+    Dim columnNumber As Long, headingRow() As Variant, i As Long
+    Set ws = HistorySheet(book)
+    If Not ws Is Nothing Then
+        For Each tableName In RevisionTableNames()
+            Set table = CheckedRevisionTable(ws, CStr(tableName))
+        Next tableName
+        Exit Sub
+    End If
+
+    Set ws = book.Worksheets.Add(after:=book.Worksheets(book.Worksheets.count))
+    ws.name = STORAGE_SHEET
+    columnNumber = 1
+    ' Таблицы растут вниз независимо друг от друга.
+    For Each tableName In RevisionTableNames()
+        headers = RevisionHeaders(CStr(tableName))
+        ReDim headingRow(1 To 1, 1 To UBound(headers) + 1)
+        For i = 0 To UBound(headers)
+            headingRow(1, i + 1) = headers(i)
+        Next i
+        Set headerRange = ws.cells(1, columnNumber).Resize(1, UBound(headers) + 1)
+        headerRange.Value2 = headingRow
+        Set table = ws.ListObjects.Add(xlSrcRange, headerRange, , xlYes)
+        table.name = CStr(tableName)
+        If table.ListRows.count > 0 Then table.ListRows(1).Delete
+        columnNumber = columnNumber + UBound(headers) + 2
+    Next tableName
+    ws.visible = xlSheetVeryHidden
+End Sub
+
+Private Function CheckedRevisionTable(ByVal ws As Worksheet, ByVal tableName As String) As ListObject
+    Dim table As ListObject, headers As Variant, values As Variant, i As Long
+    headers = RevisionHeaders(tableName)
+    On Error Resume Next
+    Set table = ws.ListObjects(tableName)
+    On Error GoTo 0
+    If table Is Nothing Then Err.Raise vbObjectError + 791, , "В истории отсутствует таблица «" & tableName & "»."
+    If table.ListColumns.count <> UBound(headers) + 1 Then _
+        Err.Raise vbObjectError + 792, , "Неверное число колонок в таблице «" & tableName & "»."
+    values = table.HeaderRowRange.Value2
+    For i = 0 To UBound(headers)
+        If StrComp(CStr(values(1, i + 1)), CStr(headers(i)), vbBinaryCompare) <> 0 Then _
+            Err.Raise vbObjectError + 792, , "В таблице «" & tableName & "» ожидается заголовок «" & headers(i) & "»."
+    Next i
+    Set CheckedRevisionTable = table
+End Function
+
+Public Function ReadRevisionTable(ByVal book As Workbook, ByVal tableName As String) As Variant
+    Dim ws As Worksheet
+    If RevisionSheetsReady(book) Then
+        Set ws = HistorySheet(book)
+        If Not ws Is Nothing Then Err.Raise vbObjectError + 810, , "Одновременно найдены две структуры истории."
+        ReadRevisionTable = ReadNewRevisionTable(book, tableName)
+    Else
+        Set ws = HistorySheet(book)
+        If Not ws Is Nothing Then ReadRevisionTable = ReadLegacyRevisionTable(ws, tableName)
+    End If
+End Function
+
+Private Function ReadLegacyRevisionTable(ByVal ws As Worksheet, ByVal tableName As String) As Variant
+    Dim table As ListObject
+    Set table = CheckedRevisionTable(ws, tableName)
+    If Not table.DataBodyRange Is Nothing Then ReadLegacyRevisionTable = table.DataBodyRange.Value2
+End Function
+
+Private Function ReadNewRevisionTable(ByVal book As Workbook, ByVal tableName As String) As Variant
+    Select Case tableName
+        Case REVISION_SPEC, REVISION_VT, REVISION_PASSPORTS
+            ReadNewRevisionTable = ReadRevisionSnapshotSheets(book, tableName)
+        Case Else
+            ReadNewRevisionTable = ReadRevisionJournal(book, tableName)
+    End Select
+End Function
+
+Public Function LatestRegisteredIssue(ByVal book As Workbook, ByVal documentCode As String) As Long
+    Dim records As Variant, rowNumber As Long, issueNumber As Long, i As Long
+    Dim revisions As Object, code As String
+    LatestRegisteredIssue = NO_REGISTERED_REVISION
+    If documentCode <> "СО" And documentCode <> "ВТ" Then _
+        Err.Raise vbObjectError + 793, , "Неизвестный документ «" & documentCode & "»."
+    records = ReadRevisionTable(book, REVISION_RELEASES)
+    If IsEmpty(records) Then Exit Function
+    Set revisions = CreateObject("Scripting.Dictionary")
+    For rowNumber = 1 To UBound(records, 1)
+        code = CStr(records(rowNumber, 1))
+        If code <> "СО" And code <> "ВТ" Then _
+            Err.Raise vbObjectError + 793, , "Изм_Выпуски: неизвестный документ в строке " & rowNumber + 1 & "."
+        If code = documentCode Then
+            issueNumber = StoredRevisionNumber(records(rowNumber, 2), rowNumber + 1)
+            If revisions.Exists(issueNumber) Then _
+                Err.Raise vbObjectError + 794, , documentCode & ": повтор Изм. " & issueNumber & " в истории."
+            revisions.Add issueNumber, True
+            If issueNumber > LatestRegisteredIssue Then LatestRegisteredIssue = issueNumber
+        End If
+    Next rowNumber
+    If LatestRegisteredIssue <> revisions.count - 1 Then
+        For i = 0 To revisions.count
+            If Not revisions.Exists(i) Then _
+                Err.Raise vbObjectError + 795, , documentCode & ": в истории отсутствует Изм. " & i & "."
+        Next i
+    End If
+End Function
+
+Private Function StoredRevisionNumber(ByVal value As Variant, ByVal rowNumber As Long) As Long
+    If VarType(value) = vbDouble Or VarType(value) = vbLong Or VarType(value) = vbInteger Then
+        If value >= 0 And value <= 2147483647 And value = Fix(value) Then
+            StoredRevisionNumber = CLng(value)
+            Exit Function
+        End If
+    End If
+    Err.Raise vbObjectError + 796, , "Изм_Выпуски: неверный номер изменения в строке " & rowNumber & "."
+End Function
+
+' Подготовка полной версии одной таблицы в памяти. Запись всех таблиц выполняется отдельно.
+' Новые строки передаются в порядке полей таблицы, в двухмерном массиве от 1.
+Public Function PrepareRevisionTable(ByVal book As Workbook, ByVal tableName As String, _
+                                     ByVal documentCode As String, ByVal issueNumber As Long, _
+                                     ByVal newRows As Variant) As Variant
+    Dim source As Variant, headers As Variant, result() As Variant
+    Dim issueColumn As Long, width As Long, isShared As Boolean
+    Dim rowNumber As Long, fieldNumber As Long, keepCount As Long, newCount As Long
+    Dim keep() As Boolean, targetRow As Long, storedIssue As Long, latestIssue As Long
+
+    If issueNumber < 0 Then Err.Raise vbObjectError + 797, , "Неверный номер выпуска для записи истории."
+    If documentCode <> "СО" And documentCode <> "ВТ" Then _
+        Err.Raise vbObjectError + 793, , "Неизвестный документ «" & documentCode & "»."
+    latestIssue = LatestRegisteredIssue(book, documentCode)
+    If issueNumber < latestIssue Or CDbl(issueNumber) > CDbl(latestIssue) + 1 Then _
+        Err.Raise vbObjectError + 797, , "Номер выпуска не соответствует текущей истории документа."
+    headers = RevisionHeaders(tableName)
+    width = UBound(headers) + 1
+    Select Case tableName
+        Case REVISION_RELEASES, REVISION_NUMBERS, REVISION_CHANGES
+            isShared = True
+            issueColumn = 2
+        Case Else
+            issueColumn = 1
+            If (tableName = REVISION_SPEC) <> (documentCode = "СО") Then _
+                Err.Raise vbObjectError + 797, , "Таблица «" & tableName & "» относится к другому документу."
+    End Select
+
+    If Not IsEmpty(newRows) Then
+        If LBound(newRows, 1) <> 1 Or LBound(newRows, 2) <> 1 Or UBound(newRows, 2) <> width Then _
+            Err.Raise vbObjectError + 797, , "Неверный размер массива для таблицы «" & tableName & "»."
+        newCount = UBound(newRows, 1)
+        For rowNumber = 1 To newCount
+            If isShared Then
+                If CStr(newRows(rowNumber, 1)) <> documentCode Then _
+                    Err.Raise vbObjectError + 797, , "Неверный код документа в новых строках «" & tableName & "»."
+            End If
+            If StoredRevisionNumber(newRows(rowNumber, issueColumn), rowNumber + 1) <> issueNumber Then _
+                Err.Raise vbObjectError + 797, , "Неверный номер выпуска в новых строках «" & tableName & "»."
+        Next rowNumber
+    End If
+    If tableName = REVISION_RELEASES And newCount <> 1 Then _
+        Err.Raise vbObjectError + 797, , "Для выпуска требуется ровно одна строка реквизитов."
+
+    source = ReadRevisionTable(book, tableName)
+    If Not IsEmpty(source) Then
+        ReDim keep(1 To UBound(source, 1))
+        For rowNumber = 1 To UBound(source, 1)
+            storedIssue = StoredRevisionNumber(source(rowNumber, issueColumn), rowNumber + 1)
+            If isShared Then
+                keep(rowNumber) = CStr(source(rowNumber, 1)) <> documentCode Or storedIssue <> issueNumber
+            Else
+                keep(rowNumber) = storedIssue = issueNumber - 1
+            End If
+            If keep(rowNumber) Then keepCount = keepCount + 1
+        Next rowNumber
+    End If
+    If keepCount + newCount = 0 Then Exit Function
+    ReDim result(1 To keepCount + newCount, 1 To width)
+    If Not IsEmpty(source) Then
+        For rowNumber = 1 To UBound(source, 1)
+            If keep(rowNumber) Then
+                targetRow = targetRow + 1
+                For fieldNumber = 1 To width
+                    result(targetRow, fieldNumber) = source(rowNumber, fieldNumber)
+                Next fieldNumber
+            End If
+        Next rowNumber
+    End If
+    For rowNumber = 1 To newCount
+        For fieldNumber = 1 To width
+            result(keepCount + rowNumber, fieldNumber) = newRows(rowNumber, fieldNumber)
+        Next fieldNumber
+    Next rowNumber
+    PrepareRevisionTable = result
+End Function
+
+' Вызывать после успешного сохранения Word.
+' Массивы содержат строки только регистрируемого выпуска.
+Public Sub SaveRevisionHistory(ByVal book As Workbook, ByVal documentCode As String, _
+                               ByVal issueNumber As Long, ByVal releaseRows As Variant, _
+                               ByVal itemRows As Variant, ByVal passportRows As Variant, _
+                               ByVal numberRows As Variant, ByVal changeRows As Variant, _
+                               Optional ByVal sectionIds As Object, Optional ByVal stampRequisites As Variant, _
+                               Optional ByVal stampSheet As Worksheet, Optional ByVal stampRows As Variant)
+    Dim names(1 To 5) As String, pending(1 To 5) As Variant
+    Dim legacy As Worksheet, modern As Boolean, legacyRemoved As Boolean, tableCount As Long, i As Long
+    Dim created As New Collection, before(1 To 6) As Variant, after(1 To 6) As Variant, schema As Variant
+    Dim latestSpec As Long, latestVt As Long, touched As Boolean
+    Dim eventsWereEnabled As Boolean, alertsWereEnabled As Boolean, wasSaved As Boolean
+    Dim failureNumber As Long, failureText As String, recoveryFailed As Boolean, saveStarted As Boolean
+    Dim sectionSheet As Worksheet, addedIds As New Collection, idsWereHidden As Boolean, rowKey As Variant
+    Dim originalStamp As New Collection
+
+    If book.ReadOnly Then Err.Raise vbObjectError + 798, , "Книга открыта только для чтения. Выпуск не зарегистрирован."
+    names(1) = REVISION_RELEASES
+    If documentCode = "СО" Then
+        names(2) = REVISION_SPEC
+        If Not IsEmpty(passportRows) Then _
+            Err.Raise vbObjectError + 798, , "Паспорта участков сохраняются только для ВТ."
+    Else
+        names(2) = REVISION_VT
+        names(5) = REVISION_PASSPORTS
+    End If
+    names(3) = REVISION_NUMBERS
+    names(4) = REVISION_CHANGES
+    tableCount = 4
+    If documentCode = "ВТ" Then tableCount = 5
+
+    pending(1) = PrepareRevisionTable(book, names(1), documentCode, issueNumber, releaseRows)
+    If Not IsMissing(stampRequisites) Then
+        If Not IsEmpty(stampRequisites) Then _
+            ApplyArchivedStampRequisites pending(1), stampRequisites, documentCode, issueNumber
+    End If
+    pending(2) = PrepareRevisionTable(book, names(2), documentCode, issueNumber, itemRows)
+    pending(3) = PrepareRevisionTable(book, names(3), documentCode, issueNumber, numberRows)
+    pending(4) = PrepareRevisionTable(book, names(4), documentCode, issueNumber, changeRows)
+    If tableCount = 5 Then _
+        pending(5) = PrepareRevisionTable(book, names(5), documentCode, issueNumber, passportRows)
+    schema = RevisionTableNames()
+    modern = RevisionSheetsReady(book)
+    Set legacy = HistorySheet(book)
+    latestSpec = LatestRegisteredIssue(book, "СО")
+    latestVt = LatestRegisteredIssue(book, "ВТ")
+    If Not modern And Not legacy Is Nothing Then
+        ValidateRetainedSnapshots book, "СО", latestSpec
+        ValidateRetainedSnapshots book, "ВТ", latestVt
+    End If
+    For i = 0 To UBound(schema)
+        before(i + 1) = ReadRevisionTable(book, CStr(schema(i)))
+        after(i + 1) = before(i + 1)
+    Next i
+    For i = 1 To tableCount
+        after(RevisionStorageIndex(schema, names(i))) = pending(i)
+    Next i
+
+    eventsWereEnabled = Application.EnableEvents
+    alertsWereEnabled = Application.DisplayAlerts
+    wasSaved = book.saved
+    If Not sectionIds Is Nothing Then
+        If documentCode <> "ВТ" Then _
+            Err.Raise vbObjectError + 798, , "Идентификаторы участков записываются только для ВТ."
+        Set sectionSheet = book.Worksheets(modLayout.sh)
+        idsWereHidden = sectionSheet.Columns(REVISION_SECTION_ID_COL).Hidden
+    End If
+    If Not stampSheet Is Nothing Then
+        If Not (stampSheet.Parent Is book) Or IsMissing(stampRows) Then _
+            Err.Raise vbObjectError + 798, , "Не подготовлены строки штампа этой книги."
+    End If
+    On Error GoTo failed
+    Application.EnableEvents = False
+    If Not modern Then
+        MakeRevisionSheets book, created
+        If Not legacy Is Nothing Then
+            WriteRevisionSheetsState book, before, latestSpec, latestVt, vbNullString
+            VerifyMigratedRevisionState book, before, schema
+        End If
+    End If
+    touched = True
+    If documentCode = "СО" Then
+        WriteRevisionSheetsState book, after, issueNumber, latestVt, IIf(modern, documentCode, vbNullString)
+    Else
+        WriteRevisionSheetsState book, after, latestSpec, issueNumber, IIf(modern, documentCode, vbNullString)
+    End If
+    If Not modern And Not legacy Is Nothing Then VerifyMigratedRevisionState book, after, schema
+    If Not sectionSheet Is Nothing Then WriteVtSectionIds sectionSheet, sectionIds, addedIds
+    If Not stampSheet Is Nothing Then WriteExcelRevisionStamp stampSheet, stampRows, originalStamp
+    If Not legacy Is Nothing Then
+        Application.DisplayAlerts = False
+        If Not RemoveNewHistorySheet(legacy) Then Err.Raise vbObjectError + 810, , "Не удалось удалить прежнее хранилище."
+        legacyRemoved = True
+        Application.DisplayAlerts = alertsWereEnabled
+    End If
+    saveStarted = True
+    book.Save
+    Application.EnableEvents = eventsWereEnabled
+    Exit Sub
+
+failed:
+    failureNumber = Err.number
+    failureText = Err.Description
+    On Error Resume Next
+    If Not modern Then
+        Application.DisplayAlerts = False
+        If created.count > 0 Then recoveryFailed = Not RollbackNewRevisionSheets(created)
+        If legacyRemoved Then
+            If Not RestoreLegacyRevisionStore(book, before, schema) Then recoveryFailed = True
+        End If
+    ElseIf touched Then
+        recoveryFailed = Not RestoreRevisionSheetsState(book, before, latestSpec, latestVt, documentCode)
+    End If
+    If Not sectionSheet Is Nothing Then
+        For Each rowKey In addedIds
+            sectionSheet.cells(CLng(rowKey), REVISION_SECTION_ID_COL).ClearContents
+            If Err.number <> 0 Then recoveryFailed = True
+            Err.Clear
+        Next rowKey
+        sectionSheet.Columns(REVISION_SECTION_ID_COL).Hidden = idsWereHidden
+        If Err.number <> 0 Then recoveryFailed = True
+        Err.Clear
+    End If
+    If Not stampSheet Is Nothing Then
+        If Not RestoreExcelRevisionStamp(stampSheet, originalStamp) Then recoveryFailed = True
+    End If
+    Application.DisplayAlerts = alertsWereEnabled
+    Application.EnableEvents = eventsWereEnabled
+    If Not recoveryFailed And Not saveStarted Then book.saved = wasSaved
+    On Error GoTo 0
+    If recoveryFailed Then failureText = failureText & " Не удалось восстановить историю в открытой книге."
+    Err.Raise failureNumber, "SaveRevisionHistory", _
+              "Выпуск не зарегистрирован. " & failureText
+End Sub
+
+Private Sub WriteRevisionRows(ByVal table As ListObject, ByVal values As Variant)
+    Dim rowNumber As Long, fieldNumber As Long, rowCount As Long, width As Long
+    Dim cells() As Variant
+    If IsEmpty(values) Then
+        ' Excel не допускает Resize заполненной таблицы до одних заголовков.
+        If Not table.DataBodyRange Is Nothing Then table.DataBodyRange.Delete
+        Exit Sub
+    End If
+    width = table.ListColumns.count
+    rowCount = UBound(values, 1)
+    ReDim cells(1 To rowCount, 1 To width)
+    For rowNumber = 1 To rowCount
+        For fieldNumber = 1 To width
+            cells(rowNumber, fieldNumber) = values(rowNumber, fieldNumber)
+            ' Явный текст сохраняет ведущие нули и не превращается в формулу.
+            If VarType(cells(rowNumber, fieldNumber)) = vbString Then
+                If Len(cells(rowNumber, fieldNumber)) > 0 Then _
+                    cells(rowNumber, fieldNumber) = "'" & cells(rowNumber, fieldNumber)
+            End If
+        Next fieldNumber
+    Next rowNumber
+    If Not table.DataBodyRange Is Nothing Then table.DataBodyRange.ClearContents
+    table.Resize table.HeaderRowRange.Resize(rowCount + 1, width)
+    ' После Resize пустой таблицы DataBodyRange может остаться Nothing до записи первой строки.
+    table.HeaderRowRange.Offset(1).Resize(rowCount, width).Value2 = cells
+End Sub
+
+Private Function RevisionStorageIndex(ByRef schema As Variant, ByVal tableName As String) As Long
+    Dim i As Long
+    For i = 0 To UBound(schema)
+        If CStr(schema(i)) = tableName Then RevisionStorageIndex = i + 1: Exit Function
+    Next i
+    Err.Raise vbObjectError + 810, , "Неизвестный набор истории: " & tableName
+End Function
+
+Private Sub ValidateRetainedSnapshots(ByVal book As Workbook, ByVal code As String, ByVal latest As Long)
+    Dim items As Variant, passports As Variant, maxima As Variant
+    If latest < 0 Then Exit Sub
+    ReadRevisionSnapshot book, code, latest, items, passports, maxima
+    If latest > 0 Then ReadRevisionSnapshot book, code, latest - 1, items, passports, maxima
+End Sub
+
+Private Sub WriteRevisionSheetsState(ByVal book As Workbook, ByRef state() As Variant, _
+                                     ByVal latestSpec As Long, ByVal latestVt As Long, ByVal selected As String)
+    WriteRevisionJournal book, REVISION_RELEASES, state(1)
+    WriteRevisionJournal book, REVISION_NUMBERS, state(5)
+    WriteRevisionJournal book, REVISION_CHANGES, state(6)
+    If selected <> "ВТ" Then WriteRevisionSnapshotSheets book, "СО", latestSpec, state(2), Empty, state(6)
+    If selected <> "СО" Then WriteRevisionSnapshotSheets book, "ВТ", latestVt, state(3), state(4), state(6)
+End Sub
+
+Private Function RestoreRevisionSheetsState(ByVal book As Workbook, ByRef state() As Variant, _
+                                             ByVal latestSpec As Long, ByVal latestVt As Long, ByVal selected As String) As Boolean
+    RestoreRevisionSheetsState = True
+    On Error Resume Next
+    WriteRevisionJournal book, REVISION_RELEASES, state(1)
+    If Err.number <> 0 Then RestoreRevisionSheetsState = False: Err.Clear
+    WriteRevisionJournal book, REVISION_NUMBERS, state(5)
+    If Err.number <> 0 Then RestoreRevisionSheetsState = False: Err.Clear
+    WriteRevisionJournal book, REVISION_CHANGES, state(6)
+    If Err.number <> 0 Then RestoreRevisionSheetsState = False: Err.Clear
+    If selected = "СО" Then
+        WriteRevisionSnapshotSheets book, "СО", latestSpec, state(2), Empty, state(6)
+    Else
+        WriteRevisionSnapshotSheets book, "ВТ", latestVt, state(3), state(4), state(6)
+    End If
+    If Err.number <> 0 Then RestoreRevisionSheetsState = False
+End Function
+
+Private Function RestoreLegacyRevisionStore(ByVal book As Workbook, ByRef state() As Variant, ByRef schema As Variant) As Boolean
+    Dim ws As Worksheet, i As Long
+    On Error GoTo failed
+    CreateLegacyRevisionStorage book
+    Set ws = HistorySheet(book)
+    For i = 0 To UBound(schema)
+        WriteRevisionRows ws.ListObjects(CStr(schema(i))), state(i + 1)
+    Next i
+    RestoreLegacyRevisionStore = True
+failed:
+End Function
+
+Private Sub VerifyMigratedRevisionState(ByVal book As Workbook, ByRef state() As Variant, ByRef schema As Variant)
+    Dim i As Long, actual As Variant
+    For i = 0 To UBound(schema)
+        actual = ReadNewRevisionTable(book, CStr(schema(i)))
+        If Not EqualHistoryRows(state(i + 1), actual) Then _
+            Err.Raise vbObjectError + 810, "VerifyMigratedRevisionState", "Не совпали данные миграции: " & schema(i)
+    Next i
+End Sub
+
+' Журнал разделяется по документам. Сверяем типы, значения и кратность всех строк.
+Private Function EqualHistoryRows(ByRef leftRows As Variant, ByRef rightRows As Variant) As Boolean
+    Dim counts As Object, i As Long, key As String, item As Variant
+    If HistRows(leftRows) <> HistRows(rightRows) Then Exit Function
+    If IsEmpty(leftRows) Then EqualHistoryRows = True: Exit Function
+    If UBound(leftRows, 2) <> UBound(rightRows, 2) Then Exit Function
+    Set counts = CreateObject("Scripting.Dictionary")
+    For i = 1 To UBound(leftRows, 1)
+        key = HistoryRowKey(leftRows, i)
+        If Not counts.Exists(key) Then counts.Add key, 0&
+        counts(key) = CLng(counts(key)) + 1
+    Next i
+    For i = 1 To UBound(rightRows, 1)
+        key = HistoryRowKey(rightRows, i)
+        If Not counts.Exists(key) Then Exit Function
+        counts(key) = CLng(counts(key)) - 1
+        If counts(key) = 0 Then counts.Remove key
+    Next i
+    EqualHistoryRows = (counts.count = 0)
+End Function
+
+Private Function HistoryRowKey(ByRef rows As Variant, ByVal rowNumber As Long) As String
+    Dim j As Long, value As Variant, token As String
+    For j = 1 To UBound(rows, 2)
+        value = rows(rowNumber, j)
+        If IsEmpty(value) Or (VarType(value) = vbString And Len(CStr(value)) = 0) Then
+            token = ""
+        Else
+            token = CStr(VarType(value)) & ":" & CStr(value)
+            If VarType(value) = vbInteger Or VarType(value) = vbLong Then token = "5:" & CStr(value)
+        End If
+        HistoryRowKey = HistoryRowKey & RevisionKeyPart(token)
+    Next j
+End Function
+
+Private Function RemoveNewHistorySheet(ByVal ws As Worksheet) As Boolean
+    On Error GoTo failed
+    ws.visible = xlSheetVisible
+    ws.Delete
+    RemoveNewHistorySheet = True
+    Exit Function
+failed:
+    On Error Resume Next
+    ws.visible = xlSheetVeryHidden
+End Function
+
+' Снимок для сравнения читается блоками. Старые выпуски доступны только в реестре.
+Public Sub ReadRevisionSnapshot(ByVal book As Workbook, ByVal documentCode As String, _
+                                 ByVal issueNumber As Long, ByRef itemRows As Variant, _
+                                 ByRef passportRows As Variant, ByRef numberRows As Variant)
+    Dim latest As Long, releases As Variant, r As Long, declaredItems As Long, declaredPassports As Long
+    Dim items As Variant, passports As Variant, numbers As Variant, sections As Object
+    Dim sectionId As Variant
+    Dim maxima As Object, used As Object, scope As String, key As String, position As Long, positionColumn As Long
+
+    latest = LatestRegisteredIssue(book, documentCode)
+    If issueNumber < 0 Or issueNumber > latest Or issueNumber < latest - 1 Then _
+        RevisionSnapshotError documentCode, issueNumber, "Полный снимок этого выпуска недоступен."
+    releases = ReadRevisionTable(book, REVISION_RELEASES)
+    For r = 1 To UBound(releases, 1)
+        If CStr(releases(r, 1)) = documentCode And releases(r, 2) = issueNumber Then
+            declaredItems = SnapshotInteger(releases(r, 7), documentCode, issueNumber, "число позиций")
+            declaredPassports = SnapshotInteger(releases(r, 8), documentCode, issueNumber, "число паспортов")
+            Exit For
+        End If
+    Next r
+
+    Set sections = CreateObject("Scripting.Dictionary")
+    Set maxima = CreateObject("Scripting.Dictionary")
+    Set used = CreateObject("Scripting.Dictionary")
+    positionColumn = 3
+    If documentCode = "СО" Then
+        items = RevisionIssueRows(book, REVISION_SPEC, documentCode, issueNumber, False)
+    Else
+        items = RevisionIssueRows(book, REVISION_VT, documentCode, issueNumber, False)
+        passports = RevisionIssueRows(book, REVISION_PASSPORTS, documentCode, issueNumber, False)
+        positionColumn = 6
+        For r = 1 To RevisionRowCount(passports)
+            scope = CStr(passports(r, 2))
+            If Len(scope) = 0 Or sections.Exists(scope) Then _
+                RevisionSnapshotError documentCode, issueNumber, "Пустой или повторный идентификатор паспорта: «" & scope & "»."
+            sections.Add scope, r
+        Next r
+    End If
+    If RevisionRowCount(items) <> declaredItems Or RevisionRowCount(passports) <> declaredPassports Then _
+        RevisionSnapshotError documentCode, issueNumber, "Количество позиций или паспортов не совпадает с журналом выпусков."
+
+    numbers = RevisionIssueRows(book, REVISION_NUMBERS, documentCode, issueNumber, True)
+    For r = 1 To RevisionRowCount(numbers)
+        scope = CStr(numbers(r, 3))
+        If maxima.Exists(scope) Or (Len(scope) = 0) <> (documentCode = "СО") Then _
+            RevisionSnapshotError documentCode, issueNumber, "Неверная или повторная область нумерации: «" & scope & "»."
+        maxima.Add scope, SnapshotInteger(numbers(r, 4), documentCode, issueNumber, "максимум нумерации")
+    Next r
+    If documentCode = "СО" And Not maxima.Exists(vbNullString) Then _
+        RevisionSnapshotError documentCode, issueNumber, "Отсутствует общий максимум нумерации."
+    For Each sectionId In sections.keys
+        If Not maxima.Exists(sectionId) Then _
+            RevisionSnapshotError documentCode, issueNumber, "Отсутствует максимум нумерации участка «" & sectionId & "»."
+    Next sectionId
+
+    scope = vbNullString
+    For r = 1 To RevisionRowCount(items)
+        position = SnapshotInteger(items(r, positionColumn), documentCode, issueNumber, "номер позиции")
+        If documentCode = "ВТ" Then
+            scope = CStr(items(r, 2))
+            If Not sections.Exists(scope) Then _
+                RevisionSnapshotError documentCode, issueNumber, "Нет паспорта для позиции " & position & " участка «" & scope & "»."
+            If StrComp(CStr(items(r, 3)), CStr(passports(sections(scope), 3)), vbBinaryCompare) <> 0 Or _
+               StrComp(CStr(items(r, 4)), CStr(passports(sections(scope), 4)), vbBinaryCompare) <> 0 Then _
+                RevisionSnapshotError documentCode, issueNumber, "Адрес позиции " & position & " не совпадает с паспортом участка «" & scope & "»."
+        End If
+        If position = 0 Or position > maxima(scope) Then _
+            RevisionSnapshotError documentCode, issueNumber, "Номер позиции вне диапазона нумерации: " & position & "."
+        key = scope & "|" & position
+        If used.Exists(key) Then _
+            RevisionSnapshotError documentCode, issueNumber, "Повтор позиции " & position & " в области «" & scope & "»."
+        used.Add key, True
+    Next r
+    itemRows = items
+    passportRows = passports
+    numberRows = numbers
+End Sub
+
+Private Function RevisionIssueRows(ByVal book As Workbook, ByVal tableName As String, _
+                                   ByVal documentCode As String, ByVal issueNumber As Long, _
+                                   ByVal hasDocument As Boolean) As Variant
+    Dim source As Variant, result() As Variant, matching() As Long
+    Dim r As Long, c As Long, rowCount As Long, width As Long, issueColumn As Long
+    source = ReadRevisionTable(book, tableName)
+    If IsEmpty(source) Then Exit Function
+    issueColumn = 1
+    If hasDocument Then issueColumn = 2
+    ReDim matching(1 To UBound(source, 1))
+    For r = 1 To UBound(source, 1)
+        If Not hasDocument Or CStr(source(r, 1)) = documentCode Then
+            If SnapshotInteger(source(r, issueColumn), documentCode, issueNumber, "номер выпуска в " & tableName) = issueNumber Then
+                rowCount = rowCount + 1
+                matching(rowCount) = r
+            End If
+        End If
+    Next r
+    If rowCount = 0 Then Exit Function
+    width = UBound(source, 2)
+    ReDim result(1 To rowCount, 1 To width)
+    For r = 1 To rowCount
+        For c = 1 To width
+            result(r, c) = source(matching(r), c)
+        Next c
+    Next r
+    RevisionIssueRows = result
+End Function
+
+Private Function RevisionRowCount(ByVal rows As Variant) As Long
+    If Not IsEmpty(rows) Then RevisionRowCount = UBound(rows, 1)
+End Function
+
+Private Function SnapshotInteger(ByVal value As Variant, ByVal documentCode As String, _
+                                 ByVal issueNumber As Long, ByVal fieldName As String) As Long
+    If VarType(value) = vbDouble Then
+        If value >= 0 And value <= 2147483647 And value = Fix(value) Then
+            SnapshotInteger = CLng(value)
+            Exit Function
+        End If
+    End If
+    RevisionSnapshotError documentCode, issueNumber, "Некорректное поле «" & fieldName & "»."
+End Function
+
+Private Sub RevisionSnapshotError(ByVal documentCode As String, ByVal issueNumber As Long, ByVal reason As String)
+    Err.Raise vbObjectError + 799, "ReadRevisionSnapshot", documentCode & ", Изм. " & issueNumber & ". " & reason
+End Sub
+
+Private Sub WriteVtSectionIds(ByVal ws As Worksheet, ByVal sectionIds As Object, ByVal addedIds As Collection)
+    Dim rowKey As Variant, slot As Range, expected As String, stored As String
+    For Each rowKey In sectionIds.keys
+        If CStr(ws.cells(CLng(rowKey), MARKCOL).Value2) <> "SEC" Then _
+            Err.Raise vbObjectError + 798, , "Паспорт в строке " & rowKey & " сместился после подготовки ВТ."
+        Set slot = ws.cells(CLng(rowKey), REVISION_SECTION_ID_COL)
+        stored = CStr(slot.Value2)
+        expected = CStr(sectionIds(rowKey))
+        If Len(stored) = 0 And Not slot.HasFormula Then
+            addedIds.Add rowKey
+            slot.Value2 = expected
+        ElseIf StrComp(stored, expected, vbBinaryCompare) <> 0 Or slot.HasFormula Then
+            Err.Raise vbObjectError + 798, , "Изменился внутренний идентификатор паспорта в строке " & rowKey & "."
+        End If
+    Next rowKey
+    ws.Columns(REVISION_SECTION_ID_COL).Hidden = True
+End Sub
+
+' Номер документа и дату прежних выпусков переносим в ту же запись, что и новый снимок.
+Private Sub ApplyArchivedStampRequisites(ByRef releases As Variant, ByRef stampRequisites As Variant, _
+                                         ByVal documentCode As String, ByVal issueNumber As Long)
+    Dim byIssue As Object, i As Long, previous As Long, issue As Long
+    Set byIssue = CreateObject("Scripting.Dictionary")
+    For i = 1 To UBound(stampRequisites, 1)
+        If CStr(stampRequisites(i, 1)) = documentCode Then
+            issue = CLng(stampRequisites(i, 2))
+            If issue > 0 And issue < issueNumber Then byIssue.Add issue, i
+        End If
+    Next i
+    For i = 1 To UBound(releases, 1)
+        If CStr(releases(i, 1)) = documentCode Then
+            issue = CLng(releases(i, 2))
+            If byIssue.Exists(issue) Then
+                previous = CLng(byIssue(issue))
+                releases(i, 4) = stampRequisites(previous, 4)
+                releases(i, 5) = stampRequisites(previous, 5)
+            End If
+        End If
+    Next i
+End Sub
+
+' Графа подписи E сохраняется. Остальные графы записываются без изменения форматов.
+Private Sub WriteExcelRevisionStamp(ByVal stampSheet As Worksheet, ByRef stampRows As Variant, _
+                                    ByVal original As Collection)
+    Dim r As Long, c As Variant, slot As Range
+    If LBound(stampRows, 1) <> 1 Or UBound(stampRows, 1) <> 4 Or _
+       LBound(stampRows, 2) <> 1 Or UBound(stampRows, 2) <> 6 Then _
+        Err.Raise vbObjectError + 798, , "Неверный размер таблицы изменений штампа."
+    For r = 1 To 4
+        For Each c In Array(1, 2, 3, 4, 6)
+            Set slot = stampSheet.cells(r, CLng(c))
+            If slot.HasFormula Then
+                original.Add Array(r, c, True, slot.formula)
+            Else
+                original.Add Array(r, c, False, slot.Value2)
+            End If
+            PutRevisionStampValue slot, stampRows(r, CLng(c))
+        Next c
+    Next r
+End Sub
+
+Private Sub PutRevisionStampValue(ByVal slot As Range, ByVal value As Variant)
+    If VarType(value) = vbString Then
+        If Len(value) > 0 Then
+            slot.Value2 = "'" & value
+        Else
+            slot.ClearContents
+        End If
+    Else
+        slot.Value2 = value
+    End If
+End Sub
+
+Private Function RestoreExcelRevisionStamp(ByVal stampSheet As Worksheet, ByVal original As Collection) As Boolean
+    Dim entry As Variant, slot As Range
+    RestoreExcelRevisionStamp = True
+    On Error Resume Next
+    For Each entry In original
+        Set slot = stampSheet.cells(CLng(entry(0)), CLng(entry(1)))
+        If CBool(entry(2)) Then
+            slot.formula = entry(3)
+        Else
+            PutRevisionStampValue slot, entry(3)
+        End If
+        If Err.number <> 0 Then RestoreExcelRevisionStamp = False
+        Err.Clear
+    Next entry
+End Function
+
+

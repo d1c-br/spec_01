@@ -6,16 +6,6 @@ Option Explicit
 Private mChanging As Boolean
 
 ' ==================== ПОМОЩНИКИ ====================
-Private Function ColNoSafe(ByVal nm As String) As Long
-    On Error Resume Next
-    ColNoSafe = col(nm)
-    If Err.Number <> 0 Then
-        Err.Clear
-        ColNoSafe = 0
-    End If
-    On Error GoTo 0
-End Function
-
 ' Поиск заголовка по массиву маркеров — в памяти, без обращений к листу
 Private Function HdrFast(ByRef aMark As Variant, ByVal r As Long) As Long
     Dim i As Long, m As String
@@ -37,11 +27,11 @@ Private Function TouchesDemolitionPassport(ByVal changed As Range, ByRef markers
     If changed.Columns.count = Me.Columns.count Then Exit Function
     For s = 1 To UBound(markers, 1) - 1
         If markers(s, 1) = "SEC" Then
-            Set blocked = Me.Range(Me.Cells(s, 1), Me.Cells(s + 3, SEC_LAST))
+            Set blocked = Me.Range(Me.cells(s, 1), Me.cells(s + 3, SEC_LAST))
             Set hiT = Intersect(changed, blocked)
             If Not hiT Is Nothing Then
                 If IsDemolitionSection(s) Then
-                    Set allowed = Union(Me.Cells(s + 3, 2), Me.Cells(s + 3, 8).MergeArea)
+                    Set allowed = Union(Me.cells(s + 3, 2), Me.cells(s + 3, 8).MergeArea)
                     Set editable = Intersect(hiT, allowed)
                     If editable Is Nothing Then
                         TouchesDemolitionPassport = True
@@ -60,12 +50,12 @@ Private Sub Worksheet_BeforeDoubleClick(ByVal target As Range, Cancel As Boolean
     Dim h As Long, k As String, s As Long
     On Error GoTo fin
     If FirstHdr() = 0 Then Exit Sub
-    If CStr(Cells(target.row, MARKCOL).value) = "GAP" Then Exit Sub
+    If CStr(cells(target.row, MARKCOL).value) = "GAP" Then Exit Sub
 
     s = SecOfRow(target.row)
         If s > 0 And target.Column <= 10 Then
         Cancel = True
-        frmSection.ShowFor target.Cells(1, 1)
+        frmSection.ShowFor target.cells(1, 1)
         Exit Sub
     End If
 
@@ -73,16 +63,16 @@ Private Sub Worksheet_BeforeDoubleClick(ByVal target As Range, Cancel As Boolean
     h = HdrOf(target.row)
     If h = 0 Then Exit Sub
     Cancel = True
-    k = CStr(Cells(target.row, col("Тип")).value)
+    k = CStr(cells(target.row, col("Тип")).value)
     If Len(LocalNonstandardType(Me, target.row)) > 0 Then
         frmNonstandard.ShowFor target.row, False
     ElseIf Len(k) = 0 Then
-        PickAndOpen target.Cells(1, 1)
+        PickAndOpen target.cells(1, 1)
     Else
-        OpenByType k, target.Cells(1, 1)
+        OpenByType k, target.cells(1, 1)
     End If
 fin:
-    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
 End Sub
 
 Private Sub Worksheet_Change(ByVal target As Range)
@@ -103,11 +93,11 @@ Private Sub Worksheet_Change(ByVal target As Range)
     If lastR < 1 Then Exit Sub
 
     ' ограничиваем target реальными данными
-    Set rng = Intersect(target, Me.Range(Me.Rows(1), Me.Rows(lastR + 1)))
+    Set rng = Intersect(target, Me.Range(Me.rows(1), Me.rows(lastR + 1)))
     If rng Is Nothing Then Exit Sub
 
     ' маркеры читаем ОДИН раз массивом
-    aMark = Me.Range(Me.Cells(1, MARKCOL), Me.Cells(lastR + 1, MARKCOL)).value
+    aMark = Me.Range(Me.cells(1, MARKCOL), Me.cells(lastR + 1, MARKCOL)).value
     If TouchesDemolitionPassport(rng, aMark) Then
         mChanging = True
         Application.Undo
@@ -115,8 +105,10 @@ Private Sub Worksheet_Change(ByVal target As Range)
         GoTo fin
     End If
 
+    ClearCopiedVtSectionIds Me, rng, aMark
+
     lastServiceColumn = SVC_FIRST + UBound(SvcNames())
-    Set rng = Intersect(rng, Me.Range(Me.Cells(1, 1), Me.Cells(lastR + 1, lastServiceColumn)))
+    Set rng = Intersect(rng, Me.Range(Me.cells(1, 1), Me.cells(lastR + 1, lastServiceColumn)))
     If rng Is Nothing Then Exit Sub
     ReDim formatFlags(1 To lastR + 1)
     Set formatCells = Intersect(rng, Union(Me.Columns("A:J"), Me.Columns("L:O"), _
@@ -125,9 +117,9 @@ Private Sub Worksheet_Change(ByVal target As Range)
         firstChanged = lastR + 1
         For Each changedArea In formatCells.Areas
             If changedArea.row < firstChanged Then firstChanged = changedArea.row
-            If changedArea.row + changedArea.Rows.count - 1 > lastChanged Then _
-                lastChanged = changedArea.row + changedArea.Rows.count - 1
-            For r = changedArea.row To changedArea.row + changedArea.Rows.count - 1
+            If changedArea.row + changedArea.rows.count - 1 > lastChanged Then _
+                lastChanged = changedArea.row + changedArea.rows.count - 1
+            For r = changedArea.row To changedArea.row + changedArea.rows.count - 1
                 formatFlags(r) = True
             Next r
         Next changedArea
@@ -135,18 +127,18 @@ Private Sub Worksheet_Change(ByVal target As Range)
     DeferPositionFormat = True
 
     cB = col("Наименование")
-    cQ = ColNoSafe("Опросной лист")
-    If cQ = 0 Then cQ = ColNoSafe("Опросный лист")
-    cU = ColNoSafe("Ед.изм.")
-    cm = ColNoSafe("Масса 1 ед")
-    cN = ColNoSafe("Примечание")
+    cQ = OptionalColumn("Опросной лист")
+    If cQ = 0 Then cQ = OptionalColumn("Опросный лист")
+    cU = OptionalColumn("Ед.изм.")
+    cm = OptionalColumn("Масса 1 ед")
+    cN = OptionalColumn("Примечание")
 
     Set blk = CreateObject("Scripting.Dictionary")
     Set dupBlk = CreateObject("Scripting.Dictionary")
     Set tempChangedRows = CreateObject("Scripting.Dictionary")
     mChanging = True
 
-    For Each cell In rng.Cells
+    For Each cell In rng.cells
 
         ' среды испытаний: "(не проводить)" очищает и среду, и значения испытаний
         If cell.Column = 5 Or cell.Column = 7 Then
@@ -155,10 +147,10 @@ Private Sub Worksheet_Change(ByVal target As Range)
                 If Trim$(CStr(cell.value)) = "(не проводить)" Then
                     cell.MergeArea.ClearContents
                     If cell.Column = 5 Then
-                        Cells(s + 3, 5).ClearContents
-                        Cells(s + 3, 6).ClearContents
+                        cells(s + 3, 5).ClearContents
+                        cells(s + 3, 6).ClearContents
                     Else
-                        Cells(s + 3, 7).ClearContents
+                        cells(s + 3, 7).ClearContents
                     End If
                 Else
                     SetTestFormulas s
@@ -177,7 +169,7 @@ Private Sub Worksheet_Change(ByVal target As Range)
             If s > 0 Then
                 Select Case cell.row
                     Case s
-                        If SectionIsVacuum(s) <> (CStr(Cells(s + 2, 3).Value2) = "Рабочее разрежение, МПа:") Then _
+                        If SectionIsVacuum(s) <> (CStr(cells(s + 2, 3).Value2) = "Рабочее разрежение, МПа:") Then _
                             SetTestFormulas s, True
                         modCategory.RecalcCategories s
                     Case s + 1: modCategory.SetClassGOST s, CStr(cell.value)
@@ -220,11 +212,11 @@ Private Sub Worksheet_Change(ByVal target As Range)
                 If Len(Trim$(CStr(cell.value))) = 0 Then
                     ClearPosRow r
                 Else
-                    Cells(r, col("№ввода")).ClearContents
+                    cells(r, col("№ввода")).ClearContents
                     If IsCopiedCheckValve(rng, r) Or HasCopiedCanonicalValve(target, r) Then
-                        Cells(r, col("№ввода")).Value2 = NextInputNo()
+                        cells(r, col("№ввода")).Value2 = NextInputNo()
                         RefreshValveDisplayRow Me, r
-                    ElseIf Not RecognizeAndWrite(Cells(r, cB), CanonicalPositionCaption(Me, r, CStr(cell.value))) Then
+                    ElseIf Not RecognizeAndWrite(cells(r, cB), CanonicalPositionCaption(Me, r, CStr(cell.value))) Then
                         If Not KeepRegisteredIdentity(Me, r) Then ClearTechParams r
                         tempChangedRows(CStr(r)) = r
                     End If
@@ -278,8 +270,8 @@ Private Sub Worksheet_Change(ByVal target As Range)
 fin:
     DeferPositionFormat = previousDeferral
     mChanging = False
-    If Err.Number <> 0 Then
-        If Err.Number <> vbObjectError + 20 And Err.Number <> vbObjectError + 21 Then
+    If Err.number <> 0 Then
+        If Err.number <> vbObjectError + 20 And Err.number <> vbObjectError + 21 Then
             MsgBox "Ошибка обработки изменения: " & Err.Description, vbExclamation
         End If
     End If
@@ -290,7 +282,7 @@ Private Sub Worksheet_BeforeRightClick(ByVal target As Range, Cancel As Boolean)
     Dim z As String, r As Long, m As String, s As Long, h As Long, ts As String
     On Error GoTo fin
     r = target.row
-    m = CStr(Cells(r, MARKCOL).value)
+    m = CStr(cells(r, MARKCOL).value)
     s = SecOfRow(r)
     h = HdrOf(r)
 
@@ -319,22 +311,22 @@ End Sub
 
 
 Private Function IsCopiedCheckValve(ByVal changed As Range, ByVal r As Long) As Boolean
-    If CStr(Me.Cells(r, col("Тип")).Value2) <> "CHECK_VALVE_F" Then Exit Function
-    IsCopiedCheckValve = Not Intersect(changed, Me.Cells(r, col("ПарамАрм"))) Is Nothing _
-                         And Not Intersect(changed, Me.Cells(r, col("Тип"))) Is Nothing _
-                         And Not Intersect(changed, Me.Cells(r, col("Масса 1 ед"))) Is Nothing
+    If CStr(Me.cells(r, col("Тип")).Value2) <> "CHECK_VALVE_F" Then Exit Function
+    IsCopiedCheckValve = Not Intersect(changed, Me.cells(r, col("ПарамАрм"))) Is Nothing _
+                         And Not Intersect(changed, Me.cells(r, col("Тип"))) Is Nothing _
+                         And Not Intersect(changed, Me.cells(r, col("Масса 1 ед"))) Is Nothing
 End Function
 
 
 
 
 Private Function HasCopiedCanonicalValve(ByVal changed As Range, ByVal r As Long) As Boolean
-    If Not IsValveType(CStr(Me.Cells(r, col("Тип")).Value2)) Then Exit Function
-    If Intersect(changed, Me.Cells(r, VALVE_CANONICAL_COL)) Is Nothing Then Exit Function
-    If Intersect(changed, Me.Cells(r, col("Тип"))) Is Nothing Then Exit Function
-    If Intersect(changed, Me.Cells(r, col("ПарамАрм"))) Is Nothing Then Exit Function
-    If Intersect(changed, Me.Cells(r, col("Масса 1 ед"))) Is Nothing Then Exit Function
-    HasCopiedCanonicalValve = Len(CStr(Me.Cells(r, VALVE_CANONICAL_COL).Value2)) > 0
+    If Not IsValveType(CStr(Me.cells(r, col("Тип")).Value2)) Then Exit Function
+    If Intersect(changed, Me.cells(r, VALVE_CANONICAL_COL)) Is Nothing Then Exit Function
+    If Intersect(changed, Me.cells(r, col("Тип"))) Is Nothing Then Exit Function
+    If Intersect(changed, Me.cells(r, col("ПарамАрм"))) Is Nothing Then Exit Function
+    If Intersect(changed, Me.cells(r, col("Масса 1 ед"))) Is Nothing Then Exit Function
+    HasCopiedCanonicalValve = Len(CStr(Me.cells(r, VALVE_CANONICAL_COL).Value2)) > 0
 End Function
 
 

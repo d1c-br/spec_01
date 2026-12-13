@@ -24,7 +24,7 @@ Public Const HEIGHT_DEFAULT As String = "До 5 м"
 Public Const GOST_CLASS_LIST As String = "А(а),А(б),Б(а),Б(б),Б(в),В"
 Public Const TRTS_CLASS_LIST As String = "1,2"
 Public Const STATE_LIST As String = "Г,Ж,Гж,вакуум"
-Public Const INS_LIST As String = "без изоляции,в изоляции,в изоляции с электрообогревом,в изоляции с парообогревом"
+Public Const INS_LIST As String = "без изоляции,ТИ,ТИ с ЭО,ТИ с ТО"
 Public Const TEST_MED_LIST As String = "гидр.,пневм.,(не проводить)"
 Public Const TIGHT_MED_LIST As String = "пневм.,(не проводить)"
 Private mCols As Object
@@ -46,7 +46,7 @@ End Function
 
 Public Function LastUsedRow() As Long
     Dim f As Range
-    Set f = ShSv().Cells.Find(What:="*", LookIn:=xlFormulas, _
+    Set f = ShSv().cells.Find(What:="*", LookIn:=xlFormulas, _
                               SearchOrder:=xlByRows, SearchDirection:=xlPrevious)
     If Not f Is Nothing Then LastUsedRow = f.row
 End Function
@@ -54,7 +54,7 @@ End Function
 Public Function FirstHdr() As Long
     Dim r As Long
     For r = 1 To LastUsedRow()
-        If CStr(ShSv().Cells(r, MARKCOL).value) = "HDR" Then FirstHdr = r: Exit Function
+        If CStr(ShSv().cells(r, MARKCOL).value) = "HDR" Then FirstHdr = r: Exit Function
     Next r
 End Function
 
@@ -70,7 +70,7 @@ Public Function col(ByVal nm As String) As Long
         If h = 0 Then Err.Raise vbObjectError + 20, , "На листе нет ни одного блока."
         For i = 1 To 60
             If i <> MARKCOL Then
-                s = Trim$(CStr(ShSv().Cells(h, i).value))
+                s = Trim$(CStr(ShSv().cells(h, i).value))
                 If Len(s) > 0 Then mCols(s) = i
             End If
         Next i
@@ -88,7 +88,7 @@ End Function
 Public Function HdrOf(ByVal r As Long) As Long
     Dim i As Long, sec As Long, hdr As Long, m As String
     For i = 1 To r
-        m = CStr(ShSv().Cells(i, MARKCOL).value)
+        m = CStr(ShSv().cells(i, MARKCOL).value)
         If m = "SEC" Then sec = i
         If m = "HDR" Then hdr = i
     Next i
@@ -98,7 +98,7 @@ End Function
 Public Function SecOfHdr(ByVal h As Long) As Long
     Dim i As Long, s As Long
     For i = 1 To h
-        If CStr(ShSv().Cells(i, MARKCOL).value) = "SEC" Then s = i
+        If CStr(ShSv().cells(i, MARKCOL).value) = "SEC" Then s = i
     Next i
     SecOfHdr = s
 End Function
@@ -106,7 +106,7 @@ End Function
 Public Function SecOfRow(ByVal r As Long) As Long
     Dim i As Long, s As Long, h As Long, m As String
     For i = 1 To r
-        m = CStr(ShSv().Cells(i, MARKCOL).value)
+        m = CStr(ShSv().cells(i, MARKCOL).value)
         If m = "SEC" Then s = i
         If m = "HDR" Then h = i
     Next i
@@ -118,7 +118,7 @@ Public Function BlockEnd(ByVal h As Long) As Long
     last = LastUsedRow()
     If last < h + 1 Then last = h + 1
     For r = h + 1 To last + 1
-        m = CStr(ShSv().Cells(r, MARKCOL).value)
+        m = CStr(ShSv().cells(r, MARKCOL).value)
         If m = "SEC" Or m = "GAP" Then BlockEnd = r - 1: Exit Function
     Next r
     BlockEnd = last
@@ -131,10 +131,10 @@ Public Sub ОбновитьСлужебныеЗаголовки()
     nm = SvcNames()
     lastSvc = SVC_FIRST + UBound(nm)
     For r = 1 To LastUsedRow()
-        If CStr(ws.Cells(r, MARKCOL).value) = "HDR" Then
-            ws.Range(ws.Cells(r, SVC_FIRST), ws.Cells(r, lastSvc)).ClearContents
+        If CStr(ws.cells(r, MARKCOL).value) = "HDR" Then
+            ws.Range(ws.cells(r, SVC_FIRST), ws.cells(r, lastSvc)).ClearContents
             For i = 0 To UBound(nm)
-                ws.Cells(r, SVC_FIRST + i).value = nm(i)
+                ws.cells(r, SVC_FIRST + i).value = nm(i)
             Next i
             n = n + 1
         End If
@@ -151,7 +151,7 @@ Public Sub ДиагностикаКолонок()
     If h = 0 Then MsgBox "Нет блоков.", vbExclamation: Exit Sub
     Set d = CreateObject("Scripting.Dictionary")
     For i = 1 To 60
-        s = Trim$(CStr(ShSv().Cells(h, i).value))
+        s = Trim$(CStr(ShSv().cells(h, i).value))
         If Len(s) > 0 Then
             If d.Exists(s) Then
                 dup = dup & "«" & s & "» -> колонки " & d(s) & " и " & i & vbCrLf
@@ -177,5 +177,35 @@ Public Sub ДиагностикаКолонок()
     Next v
     MsgBox msg, vbInformation, "Колонки блока"
 End Sub
+
+
+
+Public Function RequirePositionHeader(ByVal rowNumber As Long) As Long
+    RequirePositionHeader = HdrOf(rowNumber)
+    If RequirePositionHeader = 0 Then _
+        Err.Raise vbObjectError + 30, , "Строка " & rowNumber & " не входит в блок позиций."
+End Function
+
+Public Sub EnsurePositionInputNumber(ByVal ws As Worksheet, ByVal rowNumber As Long)
+    Dim numberCell As Range
+    Set numberCell = ws.cells(rowNumber, col("№ввода"))
+    If IsEmpty(numberCell.Value2) Then numberCell.Value2 = NextInputNo()
+End Sub
+
+Public Function OptionalColumn(ByVal name As String) As Long
+    On Error Resume Next
+    OptionalColumn = col(name)
+    If Err.number <> 0 Then Err.Clear
+    On Error GoTo 0
+End Function
+
+Public Function SectionInsulationLabel(ByVal value As String) As String
+    Select Case LCase$(Trim$(value))
+        Case "в изоляции": SectionInsulationLabel = "ТИ"
+        Case "в изоляции с электрообогревом": SectionInsulationLabel = "ТИ с ЭО"
+        Case "в изоляции с парообогревом": SectionInsulationLabel = "ТИ с ТО"
+        Case Else: SectionInsulationLabel = value
+    End Select
+End Function
 
 

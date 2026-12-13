@@ -1,0 +1,94 @@
+==============================================================================
+COMPONENT: modRevisionUI   TYPE: Module
+==============================================================================
+Option Explicit
+
+Private mRibbon As Office.IRibbonUI
+
+Public Sub RibbonRevisionLoad(ByVal ribbon As Office.IRibbonUI)
+    Set mRibbon = ribbon
+End Sub
+
+Public Sub RibbonOpenRevisionCenter(ByVal control As Office.IRibbonControl)
+    Dim dialog As Object, documentCode As String, author As String, action As RevisionAction
+    Dim specLatest As Long, vtLatest As Long, latest As Long, expected As Long, plan As RevisionPlan
+    Dim message As String
+    On Error GoTo failed
+    If ThisWorkbook.ReadOnly Then Err.Raise vbObjectError + 808, , "Для регистрации требуется доступ на запись в книгу Excel."
+    specLatest = LatestRegisteredIssue(ThisWorkbook, "СО")
+    vtLatest = LatestRegisteredIssue(ThisWorkbook, "ВТ")
+    Set dialog = VBA.UserForms.Add("frmRevisionCenter")
+    dialog.Prepare specLatest, vtLatest
+    dialog.show vbModal
+    If dialog.Accepted Then
+        documentCode = dialog.documentCode
+        action = dialog.action
+        author = dialog.author
+        expected = dialog.issueNumber
+    End If
+    Unload dialog
+    Set dialog = Nothing
+    If Len(author) = 0 Then Exit Sub
+
+    latest = LatestRegisteredIssue(ThisWorkbook, documentCode)
+    plan = ResolveRevisionPlan(action, latest)
+    If Not plan.RegisterIssue Or plan.issueNumber <> expected Then _
+        Err.Raise vbObjectError + 808, , "Состояние выпуска изменилось. Откройте окно регистрации заново."
+    If documentCode = "СО" Then
+        ExportRegisteredSpec action, author, False
+    Else
+        ExportRegisteredVt action, author, False
+    End If
+    If Not mRibbon Is Nothing Then
+        If LatestRegisteredIssue(ThisWorkbook, documentCode) <> latest Then
+            If documentCode = "СО" Then
+                mRibbon.InvalidateControl "svodnayaRevisionListSpec"
+            Else
+                mRibbon.InvalidateControl "svodnayaRevisionListVt"
+            End If
+        End If
+    End If
+    Exit Sub
+failed:
+    message = Err.Description
+    On Error Resume Next
+    If Not dialog Is Nothing Then Unload dialog
+    MsgBox message, vbExclamation, "Регистрация изменений"
+End Sub
+
+Public Sub RibbonRevisionListEnabled(ByVal control As Office.IRibbonControl, ByRef returnedValue)
+    returnedValue = False
+    On Error Resume Next
+    returnedValue = (LatestRegisteredIssue(ThisWorkbook, control.Tag) >= 1)
+End Sub
+
+Public Function ConfirmEmptyNextRevision(ByVal documentCode As String, ByVal issue As Long) As Boolean
+    ConfirmEmptyNextRevision = (MsgBox(documentCode & ", Изм. " & issue & ". Содержательных изменений нет." & _
+                                vbCrLf & "Выпустить и зарегистрировать это изменение?", _
+                                vbQuestion + vbYesNo + vbDefaultButton2, "Регистрация изменений") = vbYes)
+End Function
+
+Public Sub RibbonSaveRevisionList(ByVal control As Office.IRibbonControl)
+    Dim filePath As Variant, documentCode As String, cipher As String, issue As Long
+    On Error GoTo failed
+    documentCode = control.Tag
+    issue = LatestRegisteredIssue(ThisWorkbook, documentCode)
+    If issue < 1 Then Exit Sub
+    If documentCode = "СО" Then
+        TryReadRangeText "Штамп_Шифр", cipher
+    Else
+        TryReadRangeText "Штамп_ВТ_Шифр", cipher
+    End If
+    filePath = Application.GetSaveAsFilename(InitialFileName:=OutFolder() & SafeFileName(cipher) & _
+                                            "_Изм." & issue & "_перечень изменений.xlsx", _
+                                            FileFilter:="Книга Excel (*.xlsx), *.xlsx", _
+                                            title:="Сохранить перечень изменений")
+    If VarType(filePath) = vbBoolean Then Exit Sub
+    SaveRevisionList ThisWorkbook, documentCode, CStr(filePath)
+    MsgBox "Перечень сохранён." & vbCrLf & CStr(filePath), vbInformation, "Регистрация изменений"
+    Exit Sub
+failed:
+    MsgBox "Перечень изменений не сохранён." & vbCrLf & Err.Description, vbExclamation, "Регистрация изменений"
+End Sub
+
+

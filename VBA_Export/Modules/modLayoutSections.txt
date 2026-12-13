@@ -8,24 +8,24 @@ Private Const DEMOLITION_MARK As String = "DEMOLITION"
 
 Public Function IsDemolitionSection(ByVal s As Long) As Boolean
     If s < 1 Then Exit Function
-    IsDemolitionSection = (ShSv().Cells(s, SVC_FIRST).Value2 = DEMOLITION_MARK)
+    IsDemolitionSection = (ShSv().cells(s, SVC_FIRST).Value2 = DEMOLITION_MARK)
 End Function
 
 Public Sub SetSectionDemolition(ByVal s As Long, ByVal demolition As Boolean)
     Dim ws As Worksheet, marker As Range, badge As Range, heightHeading As Range
     Dim area As Range, shaded As Range, rule As FormatCondition, i As Long, markAddress As String
     Set ws = ShSv()
-    If ws.Cells(s, MARKCOL).Value2 <> "SEC" Then Err.Raise vbObjectError + 61, , "Не найден паспорт участка."
+    If ws.cells(s, MARKCOL).Value2 <> "SEC" Then Err.Raise vbObjectError + 61, , "Не найден паспорт участка."
     If demolition = IsDemolitionSection(s) Then Exit Sub
 
-    Set marker = ws.Cells(s, SVC_FIRST)
-    Set badge = ws.Cells(s + 3, 10)
-    Set heightHeading = ws.Cells(s + 4, COL_HEIGHT)
-    Set area = ws.Range(ws.Cells(s, 1), ws.Cells(s + 4, SEC_LAST))
-    markAddress = marker.Address
+    Set marker = ws.cells(s, SVC_FIRST)
+    Set badge = ws.cells(s + 3, 10)
+    Set heightHeading = ws.cells(s + 4, COL_HEIGHT)
+    Set area = ws.Range(ws.cells(s, 1), ws.cells(s + 4, SEC_LAST))
+    markAddress = marker.address
     If demolition Then
-        Set shaded = Union(ws.Range(ws.Cells(s, 1), ws.Cells(s + 2, 10)), _
-            ws.Cells(s + 3, 1), ws.Range(ws.Cells(s + 3, 3), ws.Cells(s + 3, 7)), badge)
+        Set shaded = Union(ws.Range(ws.cells(s, 1), ws.cells(s + 2, 10)), _
+            ws.cells(s + 3, 1), ws.Range(ws.cells(s + 3, 3), ws.cells(s + 3, 7)), badge)
         Set rule = shaded.Areas(1).FormatConditions.Add(Type:=xlExpression, _
             Formula1:="=" & markAddress & "=""" & DEMOLITION_MARK & """")
         rule.ModifyAppliesToRange shaded
@@ -33,7 +33,7 @@ Public Sub SetSectionDemolition(ByVal s As Long, ByVal demolition As Boolean)
         rule.Interior.Color = RGB(235, 204, 204)
         rule.Font.Color = RGB(110, 45, 45)
         badge.Value2 = "ДЕМОНТАЖ"
-        badge.Font.Bold = True
+        badge.Font.bold = True
         badge.HorizontalAlignment = xlCenter
         heightHeading.Value2 = "Высота демонтажа"
         heightHeading.WrapText = True
@@ -59,7 +59,7 @@ End Sub
 Private Function RowIsBlank(ByVal r As Long) As Boolean
     Dim c As Long
     For c = 1 To 35
-        If Len(Trim$(CStr(ShSv().Cells(r, c).Formula))) > 0 Then Exit Function
+        If Len(Trim$(CStr(ShSv().cells(r, c).formula))) > 0 Then Exit Function
     Next c
     RowIsBlank = True
 End Function
@@ -71,10 +71,10 @@ Public Sub ПрименитьМаскуВысоты(ByVal s As Long, ByVal v As 
     If Len(Trim$(v)) = 0 Then Exit Sub
     Set ws = ShSv()
     h = s + 4
-    If CStr(ws.Cells(h, MARKCOL).value) <> "HDR" Then Exit Sub
+    If CStr(ws.cells(h, MARKCOL).value) <> "HDR" Then Exit Sub
     e = BlockEnd(h)
     For r = h + 1 To e
-        ws.Cells(r, COL_HEIGHT).value = v
+        ws.cells(r, COL_HEIGHT).value = v
     Next r
 End Sub
 
@@ -84,8 +84,8 @@ Public Sub НаследоватьВысоту(ByVal h As Long, ByVal r As Long)
     Dim s As Long, v As String
     s = SecOfHdr(h)
     If s = 0 Then Exit Sub
-    v = Trim$(CStr(ShSv().Cells(s + 3, 8).value))
-    If Len(v) > 0 Then ShSv().Cells(r, COL_HEIGHT).value = v
+    v = Trim$(CStr(ShSv().cells(s + 3, 8).value))
+    If Len(v) > 0 Then ShSv().cells(r, COL_HEIGHT).value = v
 End Sub
 
 Private Sub RefreshHeightList(ByVal heightCell As Range)
@@ -102,13 +102,15 @@ Public Sub ОбновитьПоляПаспортов()
     ws.Columns(NOTE_SIZING_COL).Hidden = True
     ws.Columns(VALVE_CANONICAL_COL).Hidden = True
     For s = 1 To LastUsedRow()
-        If CStr(ws.Cells(s, MARKCOL).Value2) = "SEC" Then
+        If CStr(ws.cells(s, MARKCOL).Value2) = "SEC" Then
             FormatSectionText ws, s
-            RefreshHeightList ws.Cells(s + 3, 8)
+            ApplyProductValidation ws.cells(s, 2)
+            RefreshSectionInsulation ws.cells(s + 3, 2)
+            RefreshHeightList ws.cells(s + 3, 8)
             h = s + 4
-            If CStr(ws.Cells(h, MARKCOL).Value2) = "HDR" Then
+            If CStr(ws.cells(h, MARKCOL).Value2) = "HDR" Then
                 For r = h + 1 To BlockEnd(h)
-                    RefreshHeightList ws.Cells(r, COL_HEIGHT)
+                    RefreshHeightList ws.cells(r, COL_HEIGHT)
                 Next r
             End If
         End If
@@ -126,7 +128,7 @@ Public Sub ДобавитьУчасток()
     СброситьКэш
     cur = ActiveCell.row
     For hh = 1 To LastUsedRow() + 1
-        If CStr(ShSv().Cells(hh, MARKCOL).value) = "HDR" Then
+        If CStr(ShSv().cells(hh, MARKCOL).value) = "HDR" Then
             bSec = SecOfHdr(hh): bEnd = BlockEnd(hh)
             If firstSec = 0 Then firstSec = bSec
             lastEnd = bEnd
@@ -147,7 +149,7 @@ Public Sub ДобавитьУчасток()
     ВставитьБлок ins
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
 End Sub
 
 Public Sub ВставитьБлок(ByVal ins As Long)
@@ -160,8 +162,8 @@ Public Sub ВставитьБлок(ByVal ins As Long)
     СброситьКэш
     If ins < 1 Then ins = 1
     nRows = 6 + POS_ROWS
-    ShSv().Rows(ins & ":" & ins + nRows - 1).Insert Shift:=xlDown
-    With ShSv().Range(ShSv().Cells(ins, 1), ShSv().Cells(ins + nRows - 1, 60))
+    ShSv().rows(ins & ":" & ins + nRows - 1).Insert Shift:=xlDown
+    With ShSv().Range(ShSv().cells(ins, 1), ShSv().cells(ins + nRows - 1, 60))
         .UnMerge
         .ClearFormats
         .ClearContents
@@ -173,76 +175,77 @@ Public Sub ВставитьБлок(ByVal ins As Long)
     rFirst = s + 5
     rLast = s + 4 + POS_ROWS
 
-    ShSv().Cells(g, MARKCOL).value = "GAP"
-    ShSv().Cells(s, MARKCOL).value = "SEC"
+    ShSv().cells(g, MARKCOL).value = "GAP"
+    ShSv().cells(s, MARKCOL).value = "SEC"
 
     ' --- identification слева ---
-    ShSv().Cells(s + 1, 1).value = "Начало"
-    ShSv().Cells(s + 2, 1).value = "Конец"
-    ShSv().Cells(s + 3, 1).value = "Изоляция"
+    ShSv().cells(s + 1, 1).value = "Начало"
+    ShSv().cells(s + 2, 1).value = "Конец"
+    ShSv().cells(s + 3, 1).value = "Изоляция"
 
     ' --- температуры и давления ---
-    ShSv().Cells(s, 3).value = "Рабочая температура, °C:"
-    ShSv().Cells(s + 1, 3).value = "Расчетная температура, °C:"
-    ShSv().Cells(s + 2, 3).value = "Рабочее давление, МПа:"
-    ShSv().Cells(s + 3, 3).value = "Расчетное давление, МПа:"
+    ShSv().cells(s, 3).value = "Рабочая температура, °C:"
+    ShSv().cells(s + 1, 3).value = "Расчетная температура, °C:"
+    ShSv().cells(s + 2, 3).value = "Рабочее давление, МПа:"
+    ShSv().cells(s + 3, 3).value = "Расчетное давление, МПа:"
 
     ' --- испытания ---
-    ShSv().Range(ShSv().Cells(s, 5), ShSv().Cells(s, 7)).Merge
-    ShSv().Cells(s, 5).value = "Давление испытаний, МПа:"
-    ShSv().Cells(s + 1, 5).value = "прочность"
-    ShSv().Cells(s + 1, 6).value = "плотность"
-    ShSv().Cells(s + 1, 7).value = "герметичность"
-    ShSv().Range(ShSv().Cells(s + 2, 5), ShSv().Cells(s + 2, 6)).Merge
+    ShSv().Range(ShSv().cells(s, 5), ShSv().cells(s, 7)).Merge
+    ShSv().cells(s, 5).value = "Давление испытаний, МПа:"
+    ShSv().cells(s + 1, 5).value = "прочность"
+    ShSv().cells(s + 1, 6).value = "плотность"
+    ShSv().cells(s + 1, 7).value = "герметичность"
+    ShSv().Range(ShSv().cells(s + 2, 5), ShSv().cells(s + 2, 6)).Merge
 
     ' --- среда, категории, маска высоты ---
-    ShSv().Cells(s, 8).value = "Состояние среды:"
-    ShSv().Cells(s + 1, 8).value = "Категория по ГОСТ:"
-    ShSv().Cells(s + 2, 8).value = "Категория по ТР ТС:"
-    ShSv().Range(ShSv().Cells(s + 3, 8), ShSv().Cells(s + 3, 9)).Merge
+    ShSv().cells(s, 8).value = "Состояние среды:"
+    ShSv().cells(s + 1, 8).value = "Категория по ГОСТ:"
+    ShSv().cells(s + 2, 8).value = "Категория по ТР ТС:"
+    ShSv().Range(ShSv().cells(s + 3, 8), ShSv().cells(s + 3, 9)).Merge
 
     ' --- сварные стыки: матрица по диаметрам ---
-    ShSv().Cells(s, 10).value = "Сварные стыки"
-    ShSv().Cells(s + 1, 10).value = "Всего / Угл"
-    ShSv().Cells(s + 2, 10).value = "Гарант / Г.угл"
+    ShSv().cells(s, 10).value = "Сварные стыки"
+    ShSv().cells(s + 1, 10).value = "Всего / Угл"
+    ShSv().cells(s + 2, 10).value = "Гарант / Г.угл"
 
     ' --- заголовки позиций ---
-    ShSv().Cells(h, MARKCOL).value = "HDR"
-    ShSv().Cells(h, 1).value = "№"
-    ShSv().Cells(h, 2).value = "Наименование"
-    ShSv().Cells(h, 3).value = "Опросной лист"
-    ShSv().Cells(h, 4).value = "Ед.изм."
-    ShSv().Cells(h, 5).value = "Кол-во"
-    ShSv().Cells(h, 6).value = "Масса 1 ед"
-    ShSv().Range(ShSv().Cells(h, 7), ShSv().Cells(h, 8)).Merge
-    ShSv().Cells(h, 7).value = "Примечание"
-    ShSv().Cells(h, 9).value = "Высота монтажа"
+    ShSv().cells(h, MARKCOL).value = "HDR"
+    ShSv().cells(h, 1).value = "№"
+    ShSv().cells(h, 2).value = "Наименование"
+    ShSv().cells(h, 3).value = "Опросной лист"
+    ShSv().cells(h, 4).value = "Ед.изм."
+    ShSv().cells(h, 5).value = "Кол-во"
+    ShSv().cells(h, 6).value = "Масса 1 ед"
+    ShSv().Range(ShSv().cells(h, 7), ShSv().cells(h, 8)).Merge
+    ShSv().cells(h, 7).value = "Примечание"
+    ShSv().cells(h, 9).value = "Высота монтажа"
 
     nm = SvcNames()
     For i = 0 To UBound(nm)
-        ShSv().Cells(h, SVC_FIRST + i).value = nm(i)
+        ShSv().cells(h, SVC_FIRST + i).value = nm(i)
     Next i
     lastSvc = SVC_FIRST + UBound(nm)
 
-    With ShSv().Range(ShSv().Cells(h, 1), ShSv().Cells(h, VIS_LAST))
-        .Font.Bold = True
+    With ShSv().Range(ShSv().cells(h, 1), ShSv().cells(h, VIS_LAST))
+        .Font.bold = True
         .Interior.Color = RGB(217, 217, 217)
         .HorizontalAlignment = xlCenter
     End With
-        ShSv().Range(ShSv().Cells(rFirst, 1), ShSv().Cells(rLast, VIS_LAST)).VerticalAlignment = xlCenter
+        ShSv().Range(ShSv().cells(rFirst, 1), ShSv().cells(rLast, VIS_LAST)).VerticalAlignment = xlCenter
     For r = rFirst To rLast
-        ShSv().Range(ShSv().Cells(r, 7), ShSv().Cells(r, 8)).Merge
-        SetListDV ShSv().Cells(r, COL_HEIGHT), HEIGHT_LIST
-        ShSv().Cells(r, COL_HEIGHT).value = HEIGHT_DEFAULT
+        ShSv().Range(ShSv().cells(r, 7), ShSv().cells(r, 8)).Merge
+        SetListDV ShSv().cells(r, COL_HEIGHT), HEIGHT_LIST
+        ShSv().cells(r, COL_HEIGHT).value = HEIGHT_DEFAULT
     Next r
 
     ' значения по умолчанию в описании участка
-    ShSv().Cells(s, 1).value = "Участок"
-    ShSv().Cells(s, 2).value = "Наименование потока"
-    ShSv().Cells(s + 1, 2).value = "Введите начало участка"
-    ShSv().Cells(s + 2, 2).value = "Введите конец участка"
-    ShSv().Cells(s + 3, 2).value = "без изоляции"
-    ShSv().Cells(s + 3, 8).value = HEIGHT_DEFAULT
+    ShSv().cells(s, 1).value = "Участок"
+    ShSv().cells(s, 2).value = "Наименование потока"
+    ApplyProductValidation ShSv().cells(s, 2)
+    ShSv().cells(s + 1, 2).value = "Введите начало участка"
+    ShSv().cells(s + 2, 2).value = "Введите конец участка"
+    ShSv().cells(s + 3, 2).value = "без изоляции"
+    ShSv().cells(s + 3, 8).value = HEIGHT_DEFAULT
 
     ' --- ширины колонок ---
     ShSv().Columns("A").ColumnWidth = 10
@@ -266,20 +269,20 @@ Public Sub ВставитьБлок(ByVal ins As Long)
     FormatWorkCommentCells ShSv(), h, h
     FormatPositionRows rFirst, rLast
     ShSv().Activate
-    ShSv().Cells(s, 1).Select
+    ShSv().cells(s, 1).Select
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
 End Sub
 
 Private Sub CleanGapRow(ByVal r As Long)
-    With ShSv().Range(ShSv().Cells(r, 1), ShSv().Cells(r, 40))
+    With ShSv().Range(ShSv().cells(r, 1), ShSv().cells(r, 40))
         .UnMerge
         .ClearFormats
         .ClearContents
         .RowHeight = 15
     End With
-    ShSv().Cells(r, MARKCOL).value = "GAP"
+    ShSv().cells(r, MARKCOL).value = "GAP"
 End Sub
 
 Public Sub ДобавитьРазделители()
@@ -291,7 +294,7 @@ Public Sub ДобавитьРазделители()
     СброситьКэш
     Set secs = New Collection
     For s = 1 To LastUsedRow()
-        If CStr(ShSv().Cells(s, MARKCOL).value) = "SEC" Then secs.Add s
+        If CStr(ShSv().cells(s, MARKCOL).value) = "SEC" Then secs.Add s
     Next s
     If secs.count = 0 Then
         MsgBox "Блоков не найдено.", vbInformation
@@ -300,27 +303,27 @@ Public Sub ДобавитьРазделители()
     For i = secs.count To 1 Step -1
         s = secs(i)
         If s = 1 Then
-            ShSv().Rows(1).Insert Shift:=xlDown
+            ShSv().rows(1).Insert Shift:=xlDown
             CleanGapRow 1
             n = n + 1
-        ElseIf CStr(ShSv().Cells(s - 1, MARKCOL).value) <> "GAP" Then
+        ElseIf CStr(ShSv().cells(s - 1, MARKCOL).value) <> "GAP" Then
             If RowIsBlank(s - 1) Then
                 CleanGapRow s - 1
             Else
-                ShSv().Rows(s).Insert Shift:=xlDown
+                ShSv().rows(s).Insert Shift:=xlDown
                 CleanGapRow s
             End If
             n = n + 1
         End If
     Next i
     For s = 1 To LastUsedRow()
-        If CStr(ShSv().Cells(s, MARKCOL).value) = "SEC" Then SetBlockBorders s
+        If CStr(ShSv().cells(s, MARKCOL).value) = "SEC" Then SetBlockBorders s
     Next s
     СброситьКэш
     MsgBox "Разделителей добавлено или помечено: " & n, vbInformation
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
 End Sub
 
 Public Sub ПоказатьБлоки()
@@ -328,12 +331,12 @@ Public Sub ПоказатьБлоки()
     msg = "Активная ячейка: строка " & ActiveCell.row & vbCrLf & _
           "LastUsedRow = " & LastUsedRow() & vbCrLf & vbCrLf
     For hh = 1 To LastUsedRow() + 1
-        If CStr(ShSv().Cells(hh, MARKCOL).value) = "HDR" Then
+        If CStr(ShSv().cells(hh, MARKCOL).value) = "HDR" Then
             n = n + 1
             e = BlockEnd(hh)
             msg = msg & "Блок " & n & ": SEC=" & SecOfHdr(hh) & ", HDR=" & hh & _
                   ", конец=" & e & ", разделитель=" & _
-                  IIf(CStr(ShSv().Cells(e + 1, MARKCOL).value) = "GAP", "есть", "НЕТ") & vbCrLf
+                  IIf(CStr(ShSv().cells(e + 1, MARKCOL).value) = "GAP", "есть", "НЕТ") & vbCrLf
         End If
     Next hh
     If n = 0 Then msg = msg & "Блоков не найдено."
@@ -346,16 +349,16 @@ Public Sub ОбновитьСпискиУчастков()
     On Error GoTo fin
     Application.EnableEvents = False
     For r = 1 To LastUsedRow()
-        If CStr(ShSv().Cells(r, MARKCOL).value) = "SEC" Then
+        If CStr(ShSv().cells(r, MARKCOL).value) = "SEC" Then
             If Not IsDemolitionSection(r) Then
-                SetListDV ShSv().Cells(r + 2, 7), "пневм.,(не проводить)"
+                SetListDV ShSv().cells(r + 2, 7), "пневм.,(не проводить)"
                 n = n + 1
             End If
         End If
     Next r
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then
+    If Err.number <> 0 Then
         MsgBox "Ошибка: " & Err.Description, vbExclamation
     Else
         MsgBox "Списки испытаний обновлены в блоках: " & n, vbInformation
@@ -370,14 +373,32 @@ Public Sub УдалитьУчасток(ByVal s As Long)
     СброситьКэш
     g = s - 1
     e = BlockEnd(s + 4)
-    If MsgBox("Удалить участок «" & CStr(ShSv().Cells(s, 1).value) & " / " & _
-              CStr(ShSv().Cells(s, 2).value) & "» со всеми позициями (строки " & g & "–" & e & ")?", _
+    If MsgBox("Удалить участок «" & CStr(ShSv().cells(s, 1).value) & " / " & _
+              CStr(ShSv().cells(s, 2).value) & "» со всеми позициями (строки " & g & "–" & e & ")?", _
               vbQuestion + vbYesNo + vbDefaultButton2, "Удаление участка") <> vbYes Then GoTo fin
-    ShSv().Rows(g & ":" & e).Delete Shift:=xlUp
+    ShSv().rows(g & ":" & e).Delete Shift:=xlUp
     СброситьКэш
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+    If Err.number <> 0 Then MsgBox "Ошибка: " & Err.Description, vbExclamation
+End Sub
+
+Private Sub RefreshSectionInsulation(ByVal slot As Range)
+    Dim previous As String, label As String, eventsWereEnabled As Boolean
+    Dim errorNumber As Long, errorText As String
+    previous = CStr(slot.Value2)
+    label = SectionInsulationLabel(previous)
+    eventsWereEnabled = Application.EnableEvents
+    On Error GoTo failed
+    Application.EnableEvents = False
+    If StrComp(previous, label, vbBinaryCompare) <> 0 Then slot.Value2 = label
+    SetListDV slot, INS_LIST
+    Application.EnableEvents = eventsWereEnabled
+    Exit Sub
+failed:
+    errorNumber = Err.number: errorText = Err.Description
+    Application.EnableEvents = eventsWereEnabled
+    Err.Raise errorNumber, "RefreshSectionInsulation", errorText
 End Sub
 
 

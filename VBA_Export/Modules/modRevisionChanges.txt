@@ -1,0 +1,229 @@
+==============================================================================
+COMPONENT: modRevisionChanges   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Формирует записи внутреннего реестра. Вызывающий код передаёт только содержательные
+' поля с единицами и точностью готового отчёта, исключая оформление и служебные ключи.
+' Nothing означает отсутствие объекта в соответствующем выпуске.
+Public Sub AppendRevisionEntityChanges(ByVal changes As Collection, ByVal documentCode As String, _
+                                       ByVal issueNumber As Long, ByVal sectionId As String, _
+                                       ByVal productNumber As String, ByVal sectionNumber As String, _
+                                       ByVal position As Variant, ByVal itemName As String, _
+                                       ByVal beforeFields As Object, ByVal afterFields As Object)
+    Dim fieldName As Variant, beforeText As String, afterText As String, operation As String
+    Dim fields As Object, startCount As Long
+    If beforeFields Is Nothing And afterFields Is Nothing Then Exit Sub
+    If beforeFields Is Nothing Then
+        operation = "Добавление"
+    ElseIf afterFields Is Nothing Then
+        operation = "Аннулирование"
+    Else
+        operation = "Изменение"
+    End If
+
+    Set fields = CreateObject("Scripting.Dictionary")
+    If Not beforeFields Is Nothing Then
+        For Each fieldName In beforeFields.keys
+            fields.Add fieldName, True
+        Next fieldName
+    End If
+    If Not afterFields Is Nothing Then
+        For Each fieldName In afterFields.keys
+            If Not fields.Exists(fieldName) Then fields.Add fieldName, True
+        Next fieldName
+    End If
+    startCount = changes.count
+    For Each fieldName In fields.keys
+        beforeText = RevisionFieldText(beforeFields, fieldName)
+        afterText = RevisionFieldText(afterFields, fieldName)
+        If StrComp(beforeText, afterText, vbBinaryCompare) <> 0 Then
+            changes.Add Array(documentCode, issueNumber, sectionId, productNumber, sectionNumber, position, _
+                              operation, CStr(fieldName), beforeText, afterText, itemName)
+        End If
+    Next fieldName
+    If changes.count = startCount And operation <> "Изменение" Then
+        changes.Add Array(documentCode, issueNumber, sectionId, productNumber, sectionNumber, position, _
+                          operation, vbNullString, vbNullString, vbNullString, itemName)
+    End If
+End Sub
+
+Private Function RevisionFieldText(ByVal fields As Object, ByVal fieldName As Variant) As String
+    If fields Is Nothing Then Exit Function
+    If fields.Exists(fieldName) Then RevisionFieldText = CStr(fields(fieldName))
+End Function
+
+' Матрица в порядке колонок таблицы Изм_Реестр. Для пустого перечня возвращается Empty.
+Public Function RevisionChangeRows(ByVal changes As Collection) As Variant
+    Dim result() As Variant, entry As Variant, r As Long, c As Long
+    If changes.count = 0 Then Exit Function
+    ReDim result(1 To changes.count, 1 To 11)
+    For Each entry In changes
+        r = r + 1
+        For c = 1 To 11
+            result(r, c) = entry(c - 1)
+        Next c
+    Next entry
+    RevisionChangeRows = result
+End Function
+
+' Состав выводимых полей задан явно. Служебные параметры снимка в реестр не передаются.
+Public Function RevisionItemFields(ByVal documentCode As String, ByRef snapshot As Variant, _
+                                   ByVal rowNumber As Long) As Object
+    Dim fields As Object, first As Long, unitText As String, qtyText As String
+    If rowNumber = 0 Then Exit Function
+    Set fields = CreateObject("Scripting.Dictionary")
+    Select Case documentCode
+        Case "СО": first = 5
+        Case "ВТ": first = 8
+        Case Else: Err.Raise vbObjectError + 802, "RevisionItemFields", "Неизвестный документ «" & documentCode & "»."
+    End Select
+    ' Полное наименование одинаково для обоих вариантов представления отчёта.
+    fields.Add "Наименование", CStr(snapshot(rowNumber, first))
+    fields.Add "Опросный лист", CStr(snapshot(rowNumber, first + 2))
+    If documentCode = "ВТ" Then fields.Add "Срок службы / отбраковочный размер", CStr(snapshot(rowNumber, 5))
+    unitText = CStr(snapshot(rowNumber, first + 3))
+    fields.Add "Единица измерения", unitText
+    qtyText = CStr(snapshot(rowNumber, first + 5))
+    If Len(qtyText) > 0 And Len(unitText) > 0 Then qtyText = qtyText & " " & unitText
+    fields.Add "Количество", qtyText
+    fields.Add "Масса 1 ед.", CStr(snapshot(rowNumber, first + 6))
+    fields.Add "Примечание", CStr(snapshot(rowNumber, first + 7))
+    Set RevisionItemFields = fields
+End Function
+
+Public Function RevisionPassportFields(ByRef snapshot As Variant, ByVal rowNumber As Long) As Object
+    Dim fields As Object, labels As Variant, i As Long
+    If rowNumber = 0 Then Exit Function
+    Set fields = CreateObject("Scripting.Dictionary")
+    labels = Array("Участок", "Продукт", "Среда", "Начало", "Конец", "Изоляция", _
+                   "Группа ГОСТ", "Категория ГОСТ", "Группа ТР ТС", "Категория ТР ТС", _
+                   "Рабочее давление", "Расчётное давление", "Рабочая температура", "Расчётная температура", _
+                   "Испытание на прочность", "Испытание на герметичность", _
+                   "Давление прочности", "Давление плотности", "Давление герметичности")
+    For i = LBound(labels) To UBound(labels)
+        If CStr(labels(i)) = "Изоляция" Then
+            fields.Add labels(i), SectionInsulationLabel(CStr(snapshot(rowNumber, 4 + i)))
+        Else
+            fields.Add labels(i), CStr(snapshot(rowNumber, 4 + i))
+        End If
+    Next i
+    Set RevisionPassportFields = fields
+End Function
+
+' Сопоставление передаётся в порядке нового снимка. Ноль означает новую позицию.
+' Для Изм. 0 реестр пуст: этот выпуск становится исходным снимком.
+Public Function BuildRevisionRegister(ByVal documentCode As String, ByVal issueNumber As Long, _
+                                      ByRef oldItems As Variant, ByRef newItems As Variant, _
+                                      ByRef matches As Variant, ByRef oldPassports As Variant, _
+                                      ByRef newPassports As Variant, ByVal oldNotes As String, _
+                                      ByVal newNotes As String) As Variant
+    Dim changes As New Collection, used() As Boolean
+    Dim beforeNotes As Object, afterNotes As Object
+    Dim i As Long, j As Long, oldCount As Long
+    If documentCode <> "СО" And documentCode <> "ВТ" Then _
+        Err.Raise vbObjectError + 802, "BuildRevisionRegister", "Неизвестный документ «" & documentCode & "»."
+    If issueNumber = 0 Then Exit Function
+    If Not IsEmpty(oldItems) Then
+        oldCount = UBound(oldItems, 1)
+        ReDim used(1 To oldCount)
+    End If
+
+    If documentCode = "ВТ" Then AppendRevisionPassportChanges changes, issueNumber, oldPassports, newPassports
+    If Not IsEmpty(newItems) Then
+        For j = 1 To UBound(newItems, 1)
+            i = CLng(matches(j))
+            If i < 0 Or i > oldCount Then _
+                Err.Raise vbObjectError + 802, "BuildRevisionRegister", "Некорректная ссылка на позицию прежнего снимка."
+            If i > 0 Then
+                If used(i) Then _
+                    Err.Raise vbObjectError + 802, "BuildRevisionRegister", "Повторная ссылка на позицию прежнего снимка."
+                used(i) = True
+                If documentCode = "ВТ" Then
+                    If StrComp(CStr(oldItems(i, 2)), CStr(newItems(j, 2)), vbBinaryCompare) <> 0 Then _
+                        Err.Raise vbObjectError + 802, "BuildRevisionRegister", "Сопоставлены позиции разных участков."
+                End If
+            End If
+            AppendRevisionItemChange changes, documentCode, issueNumber, oldItems, i, newItems, j
+        Next j
+    End If
+    For i = 1 To oldCount
+        If Not used(i) Then AppendRevisionItemChange changes, documentCode, issueNumber, oldItems, i, newItems, 0
+    Next i
+
+    If StrComp(oldNotes, newNotes, vbBinaryCompare) <> 0 Then
+        Set beforeNotes = CreateObject("Scripting.Dictionary")
+        Set afterNotes = CreateObject("Scripting.Dictionary")
+        beforeNotes.Add "Общие примечания", oldNotes
+        afterNotes.Add "Общие примечания", newNotes
+        AppendRevisionEntityChanges changes, documentCode, issueNumber, "", "", "", Empty, "", beforeNotes, afterNotes
+    End If
+    BuildRevisionRegister = RevisionChangeRows(changes)
+End Function
+
+Private Sub AppendRevisionItemChange(ByVal changes As Collection, ByVal documentCode As String, _
+                                     ByVal issueNumber As Long, ByRef oldItems As Variant, ByVal oldRow As Long, _
+                                     ByRef newItems As Variant, ByVal newRow As Long)
+    Dim beforeFields As Object, afterFields As Object
+    Set beforeFields = RevisionItemFields(documentCode, oldItems, oldRow)
+    Set afterFields = RevisionItemFields(documentCode, newItems, newRow)
+    If newRow > 0 Then
+        AppendRevisionItemAtAddress changes, documentCode, issueNumber, newItems, newRow, beforeFields, afterFields
+    Else
+        AppendRevisionItemAtAddress changes, documentCode, issueNumber, oldItems, oldRow, beforeFields, afterFields
+    End If
+End Sub
+
+Private Sub AppendRevisionItemAtAddress(ByVal changes As Collection, ByVal documentCode As String, _
+                                        ByVal issueNumber As Long, ByRef rows As Variant, ByVal rowNumber As Long, _
+                                        ByVal beforeFields As Object, ByVal afterFields As Object)
+    Dim sectionId As String, productNumber As String, sectionNumber As String, positionColumn As Long
+    positionColumn = 3
+    If documentCode = "ВТ" Then
+        positionColumn = 6
+        sectionId = CStr(rows(rowNumber, 2))
+        productNumber = CStr(rows(rowNumber, 3))
+        sectionNumber = CStr(rows(rowNumber, 4))
+    End If
+    AppendRevisionEntityChanges changes, documentCode, issueNumber, sectionId, productNumber, sectionNumber, _
+                                rows(rowNumber, positionColumn), CStr(rows(rowNumber, positionColumn + 2)), _
+                                beforeFields, afterFields
+End Sub
+
+Private Sub AppendRevisionPassportChanges(ByVal changes As Collection, ByVal issueNumber As Long, _
+                                          ByRef oldRows As Variant, ByRef newRows As Variant)
+    Dim oldIndex As Object, i As Long, j As Long, id As String
+    Dim beforeFields As Object, afterFields As Object, missing As Object
+    Set oldIndex = CreateObject("Scripting.Dictionary")
+    If Not IsEmpty(oldRows) Then
+        For i = 1 To UBound(oldRows, 1)
+            oldIndex.Add CStr(oldRows(i, 2)), i
+        Next i
+    End If
+    If Not IsEmpty(newRows) Then
+        For j = 1 To UBound(newRows, 1)
+            id = CStr(newRows(j, 2))
+            i = 0
+            If oldIndex.Exists(id) Then
+                i = CLng(oldIndex(id))
+                oldIndex.Remove id
+            End If
+            Set beforeFields = RevisionPassportFields(oldRows, i)
+            Set afterFields = RevisionPassportFields(newRows, j)
+            AppendRevisionEntityChanges changes, "ВТ", issueNumber, id, CStr(newRows(j, 3)), _
+                                        CStr(newRows(j, 4)), Empty, "Паспорт участка", beforeFields, afterFields
+        Next j
+    End If
+    If Not IsEmpty(oldRows) Then
+        For i = 1 To UBound(oldRows, 1)
+            id = CStr(oldRows(i, 2))
+            If oldIndex.Exists(id) Then
+                Set beforeFields = RevisionPassportFields(oldRows, i)
+                AppendRevisionEntityChanges changes, "ВТ", issueNumber, id, CStr(oldRows(i, 3)), _
+                                            CStr(oldRows(i, 4)), Empty, "Паспорт участка", beforeFields, missing
+            End If
+        Next i
+    End If
+End Sub
+
+

@@ -1,0 +1,40 @@
+==============================================================================
+COMPONENT: frmRevisionConfirm   TYPE: Form
+==============================================================================
+Option Explicit
+
+Private mAuthor As String
+
+Public Property Get author() As String
+    author = mAuthor
+End Property
+
+Public Sub Prepare(ByVal title As String, ByVal effect As String)
+    mAuthor = vbNullString
+    lblRelease.caption = title
+    lblEffect.caption = effect
+    txtAuthor.value = vbNullString
+    btnOK.Enabled = False
+End Sub
+
+Private Sub txtAuthor_Change()
+    btnOK.Enabled = (Len(Trim$(txtAuthor.value)) > 0)
+End Sub
+
+Private Sub btnOK_Click()
+    mAuthor = Trim$(txtAuthor.value)
+    If Len(mAuthor) > 0 Then Me.Hide
+End Sub
+
+Private Sub btnCancel_Click()
+    mAuthor = vbNullString
+    Me.Hide
+End Sub
+
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    If CloseMode = vbFormControlMenu Then
+        Cancel = True
+        btnCancel_Click
+    End If
+End Sub
+

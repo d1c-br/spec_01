@@ -11,8 +11,8 @@ Option Explicit
 ' Допускаемые напряжения справочные, не гарантированные для конкретной поставки.
 ' НЕТ ДАННЫХ / РЕЗЕРВ не участвуют в расчете.
 
-Private mProfiles As Variant
-Private mValues As Variant
+Private mProfileCount As Long
+Private mValueCount As Long
 Private mReady As Boolean
 Private mAttempted As Boolean
 Private mLoadError As String
@@ -21,8 +21,8 @@ Public Sub ClearStressCache()
     mReady = False
     mAttempted = False
     mLoadError = ""
-    mProfiles = Empty
-    mValues = Empty
+    mProfileCount = 0
+    mValueCount = 0
 End Sub
 
 Private Function TextKey(ByVal v As Variant) As String
@@ -44,66 +44,23 @@ Private Function NumberOK(ByVal v As Variant) As Boolean
     NumberOK = IsNumeric(v)
 End Function
 
-Private Function ReadStressTable(ByVal wb As Workbook, _
-                                 ByVal tableName As String, ByVal headers As String) As Variant
-    Dim lo As ListObject, names As Variant, data As Variant
-    Dim i As Long, j As Long, c As Long, out() As Variant
-    Set lo = FindBaseTable(wb, tableName)
-    If lo.DataBodyRange Is Nothing Then Err.Raise vbObjectError + 701, , "Пустая таблица " & tableName
-    names = Split(headers, "|")
-    data = lo.DataBodyRange.Value2
-    ReDim out(1 To lo.ListRows.count, 1 To UBound(names) + 1)
-    For j = 0 To UBound(names)
-        c = lo.ListColumns(CStr(names(j))).Index
-        For i = 1 To lo.ListRows.count
-            out(i, j + 1) = data(i, c)
-        Next i
-    Next j
-    ReadStressTable = out
-End Function
-
-' Снимок таблиц на один запуск команды пересчета. Не изменяет справочник.
 Public Function LoadStressData(ByRef reason As String) As Boolean
-    Dim wb As Workbook, w As Workbook, path As String, opened As Boolean
-    Dim ev As Boolean, scr As Boolean, msg As String
     ClearStressCache
     mAttempted = True
     reason = ""
-    ev = Application.EnableEvents
-    scr = Application.ScreenUpdating
     On Error GoTo fail
-    path = modDB.basePath() & "direct.xlsx"
-    For Each w In Application.Workbooks
-        If StrComp(w.FullName, path, vbTextCompare) = 0 Then
-            Set wb = w
-            Exit For
-        End If
-    Next w
-    Application.EnableEvents = False
-    Application.ScreenUpdating = False
-    If wb Is Nothing Then
-        Set wb = Application.Workbooks.Open(path, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False, Notify:=False)
-        opened = True
-    End If
-    mProfiles = ReadStressTable(wb, "tStressProfiles", _
-        "Код|Тип|Сталь|НД|Группа|Размер|S от (искл.)|S до (вкл.)|Кривая|Статус|nт|nв|Вид текучести|t max|Источник|Условия|D от (вкл.)|D до (вкл.)")
-    mValues = ReadStressTable(wb, "tStressValues", _
-        "Кривая|Температура|Характеристика|МПа|Источник")
+    RefreshDirectTable "tStressProfiles"
+    RefreshDirectTable "tStressValues"
+    mProfileCount = SprRows("tStressProfiles")
+    mValueCount = SprRows("tStressValues")
     mReady = True
-    GoTo finish
+    LoadStressData = True
+    Exit Function
 fail:
-    msg = Err.Description
+    reason = "справочник напряжений: " & Err.Description
     ClearStressCache
     mAttempted = True
-    reason = "справочник напряжений: " & msg
     mLoadError = reason
-finish:
-    On Error Resume Next
-    If opened Then wb.Close SaveChanges:=False
-    Application.EnableEvents = ev
-    Application.ScreenUpdating = scr
-    On Error GoTo 0
-    LoadStressData = mReady
 End Function
 
 ' Поиск двух ближайших узлов, не зависит от порядка строк в справочнике.
@@ -115,11 +72,11 @@ Private Function CurveAt(ByVal curve As String, ByVal kind As String, ByVal t As
     Dim seen As Object
     result = 0#
     Set seen = CreateObject("Scripting.Dictionary")
-    For i = 1 To UBound(mValues, 1)
-        If TextKey(mValues(i, 1)) = curve And TextKey(mValues(i, 3)) = kind Then
-            If Not NumberOK(mValues(i, 2)) Or Not NumberOK(mValues(i, 4)) Then Exit Function
-            If Len(TextKey(mValues(i, 5))) = 0 Then Exit Function
-            x = CDbl(mValues(i, 2)): y = CDbl(mValues(i, 4))
+    For i = 1 To mValueCount
+        If TextKey(DirectValue("tStressValues", i, "Кривая")) = curve And TextKey(DirectValue("tStressValues", i, "Характеристика")) = kind Then
+            If Not NumberOK(DirectValue("tStressValues", i, "Температура")) Or Not NumberOK(DirectValue("tStressValues", i, "МПа")) Then Exit Function
+            If Len(TextKey(DirectValue("tStressValues", i, "Источник"))) = 0 Then Exit Function
+            x = CDbl(DirectValue("tStressValues", i, "Температура")): y = CDbl(DirectValue("tStressValues", i, "МПа"))
             If y <= 0# Or seen.Exists(x) Then Exit Function
             seen.Add x, True
             If x <= t Then
@@ -146,11 +103,11 @@ End Function
 Private Function ProfileStress(ByVal i As Long, ByVal t As Double, ByRef sigma As Double) As Boolean
     Dim curve As String, kind As String, re As Double, rm As Double, nt As Double, nv As Double
     sigma = 0#
-    curve = TextKey(mProfiles(i, 9)): kind = TextKey(mProfiles(i, 13))
-    If Len(curve) = 0 Or Len(TextKey(mProfiles(i, 15))) = 0 Then Exit Function
-    If Not NumberOK(mProfiles(i, 11)) Or Not NumberOK(mProfiles(i, 12)) Then Exit Function
-    If Not NumberOK(mProfiles(i, 14)) Then Exit Function
-    nt = CDbl(mProfiles(i, 11)): nv = CDbl(mProfiles(i, 12))
+    curve = TextKey(DirectValue("tStressProfiles", i, "Кривая")): kind = TextKey(DirectValue("tStressProfiles", i, "Вид текучести"))
+    If Len(curve) = 0 Or Len(TextKey(DirectValue("tStressProfiles", i, "Источник"))) = 0 Then Exit Function
+    If Not NumberOK(DirectValue("tStressProfiles", i, "nт")) Or Not NumberOK(DirectValue("tStressProfiles", i, "nв")) Then Exit Function
+    If Not NumberOK(DirectValue("tStressProfiles", i, "t max")) Then Exit Function
+    nt = CDbl(DirectValue("tStressProfiles", i, "nт")): nv = CDbl(DirectValue("tStressProfiles", i, "nв"))
     ' Допускаемые комбинации по ГОСТ 32388-2013. Rp0,2/1,3 только для аустенитных
     ' сталей при отсутствии Rp1,0; применимость удостоверяется статусом профиля.
     Select Case kind
@@ -163,7 +120,7 @@ Private Function ProfileStress(ByVal i As Long, ByVal t As Double, ByRef sigma A
         Case Else
             Exit Function
     End Select
-    If t < 20# Or t > CDbl(mProfiles(i, 14)) Then Exit Function
+    If t < 20# Or t > CDbl(DirectValue("tStressProfiles", i, "t max")) Then Exit Function
     If Not CurveAt(curve, kind, t, re) Then Exit Function
     If Not CurveAt(curve, "RM", t, rm) Then Exit Function
     sigma = Application.Min(re / nt, rm / nv)
@@ -178,31 +135,31 @@ Private Function ProfileRatio(ByVal code As String, ByVal steel As String, ByVal
     Dim pGroup As String, note As String, dMin As Double, dMax As Double
     ratio = 0#: why = ""
     If Len(steel) = 0 Then why = "нет марки материала": Exit Function
-    For i = 1 To UBound(mProfiles, 1)
-        If TextKey(mProfiles(i, 2)) = code And SteelKey(mProfiles(i, 3)) = steel _
-            And TextKey(mProfiles(i, 4)) = nd Then
-            pGroup = TextKey(mProfiles(i, 5))
+    For i = 1 To mProfileCount
+        If TextKey(DirectValue("tStressProfiles", i, "Тип")) = code And SteelKey(DirectValue("tStressProfiles", i, "Сталь")) = steel _
+            And TextKey(DirectValue("tStressProfiles", i, "НД")) = nd Then
+            pGroup = TextKey(DirectValue("tStressProfiles", i, "Группа"))
             If pGroup = grp Or pGroup = "*" Then
-                If Not NumberOK(mProfiles(i, 17)) Or Not NumberOK(mProfiles(i, 18)) Then GoTo nextProfile
-                dMin = CDbl(mProfiles(i, 17)): dMax = CDbl(mProfiles(i, 18))
+                If Not NumberOK(DirectValue("tStressProfiles", i, "D от (вкл.)")) Or Not NumberOK(DirectValue("tStressProfiles", i, "D до (вкл.)")) Then GoTo nextProfile
+                dMin = CDbl(DirectValue("tStressProfiles", i, "D от (вкл.)")): dMax = CDbl(DirectValue("tStressProfiles", i, "D до (вкл.)"))
                 If diameter < dMin Or diameter > dMax Then GoTo nextProfile
-                mode = TextKey(mProfiles(i, 6))
+                mode = TextKey(DirectValue("tStressProfiles", i, "Размер"))
                 Select Case mode
                     Case "S"
                         If Not NumberOK(wall) Then GoTo nextProfile
-                        If Not NumberOK(mProfiles(i, 7)) Or Not NumberOK(mProfiles(i, 8)) Then GoTo nextProfile
-                        w = CDbl(wall): a = CDbl(mProfiles(i, 7)): b = CDbl(mProfiles(i, 8))
+                        If Not NumberOK(DirectValue("tStressProfiles", i, "S от (искл.)")) Or Not NumberOK(DirectValue("tStressProfiles", i, "S до (вкл.)")) Then GoTo nextProfile
+                        w = CDbl(wall): a = CDbl(DirectValue("tStressProfiles", i, "S от (искл.)")): b = CDbl(DirectValue("tStressProfiles", i, "S до (вкл.)"))
                         If w <= 0# Or w <= a Or w > b Then GoTo nextProfile
                     Case "БЕЗ S"
                         ' Допустимо лишь при подтвержденном профиле, независимом от размера.
                     Case Else
                         GoTo nextProfile
                 End Select
-                If TextKey(mProfiles(i, 10)) = "ПРЕДВАРИТЕЛЬНЫЙ" Then
+                If TextKey(DirectValue("tStressProfiles", i, "Статус")) = "ПРЕДВАРИТЕЛЬНЫЙ" Then
                     count = count + 1: match = i
                 Else
                     pending = pending + 1
-                    If Len(note) = 0 Then note = CStr(mProfiles(i, 16))
+                    If Len(note) = 0 Then note = CStr(DirectValue("tStressProfiles", i, "Условия"))
                 End If
             End If
         End If
@@ -218,7 +175,7 @@ nextProfile:
         Exit Function
     End If
     If Not ProfileStress(match, 20#, cold) Or Not ProfileStress(match, t, hot) Then
-        why = "неполные/некорректные данные или температура вне диапазона: " & CStr(mProfiles(match, 1))
+        why = "неполные/некорректные данные или температура вне диапазона: " & CStr(DirectValue("tStressProfiles", match, "Код"))
         Exit Function
     End If
     ratio = cold / hot
@@ -236,13 +193,13 @@ Private Function RowRatio(ByVal ws As Worksheet, ByVal r As Long, ByVal code As 
     Dim steel As String, nd As String, grp As String, wall As Variant, d As Variant
     Dim k As Long, diameter As Double, thickness As Double
     ratio = 0#: why = ""
-    If TextKey(ws.Cells(r, col("Статус")).Value2) <> "ОК" Then
+    If TextKey(ws.cells(r, col("Статус")).Value2) <> "ОК" Then
         why = "труба не подтверждена каталогом": Exit Function
     End If
-    steel = SteelKey(ws.Cells(r, col("Сталь")).Value2)
-    grp = TextKey(ws.Cells(r, col("Группа")).Value2)
-    wall = ws.Cells(r, col("S")).Value2
-    d = ws.Cells(r, col("D")).Value2
+    steel = SteelKey(ws.cells(r, col("Сталь")).Value2)
+    grp = TextKey(ws.cells(r, col("Группа")).Value2)
+    wall = ws.cells(r, col("S")).Value2
+    d = ws.cells(r, col("D")).Value2
     If Not NumberOK(wall) Or Not NumberOK(d) Then
         why = "не определены D и S трубы": Exit Function
     End If
@@ -254,9 +211,9 @@ Private Function RowRatio(ByVal ws As Worksheet, ByVal r As Long, ByVal code As 
     k = PipeRowEx(code, diameter, thickness)
     If k <= 0 Then why = "типоразмера нет в каталоге труб": Exit Function
     If code = "PIPE_WELD" Then
-        nd = TextKey(BVal(k, 7))
+        nd = TextKey(CatalogValue(code, k, "НД_ТТ"))
     Else
-        nd = TextKey(TypeField(code, 5))
+        nd = TextKey(TypeValue(code, "НД_ТТ"))
     End If
     If Len(nd) = 0 Or nd = "-" Then why = "не определен норматив трубы": Exit Function
     RowRatio = ProfileRatio(code, steel, nd, grp, wall, diameter, t, ratio, why)
@@ -279,17 +236,17 @@ Public Function TrySectionStressRatio(ByVal ws As Worksheet, ByVal s As Long, _
         End If
         If Not LoadStressData(missing) Then Exit Function
     End If
-    v = ws.Cells(s + 1, 4).Value2
+    v = ws.cells(s + 1, 4).Value2
     If Not NumberOK(v) Then missing = "нет расчетной температуры": Exit Function
     t = Application.Max(20#, CDbl(v))
     last = BlockEnd(s + 4)
     For r = s + 5 To last
-        If IsError(ws.Cells(r, 2).Value2) Or IsError(ws.Cells(r, col("Тип")).Value2) Then
+        If IsError(ws.cells(r, 2).Value2) Or IsError(ws.cells(r, col("Тип")).Value2) Then
             why = "ошибка значения в наименовании или типе"
             GoTo rowFailed
         End If
-        positionName = TextKey(ws.Cells(r, 2).Value2)
-        code = TextKey(ws.Cells(r, col("Тип")).Value2)
+        positionName = TextKey(ws.cells(r, 2).Value2)
+        code = TextKey(ws.cells(r, col("Тип")).Value2)
         If Len(positionName) = 0 And Len(code) = 0 Then GoTo nextRow
         ' На этом этапе учитываем только трубы. Неизвестный PIPE_* не пропускаем молча.
         If Len(code) > 0 And Left$(code, 5) <> "PIPE_" Then GoTo nextRow

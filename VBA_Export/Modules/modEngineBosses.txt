@@ -19,7 +19,7 @@ End Function
 Public Function WriteBoss(ByVal tgt As Range, ByVal bossExec As String, ByVal bossThread As String, _
                           ByVal bossLength As String, ByVal bossSteel As String, _
                           Optional ByVal preserveName As Boolean = False) As Boolean
-    Dim bossRow As Long, r As Long, h As Long, i As Long, ws As Worksheet
+    Dim bossRow As Long, r As Long, h As Long, ws As Worksheet
     Dim bossDesignation As String, bossBaseKey As String, bossMass As Double, bossUnit As String
     Dim bossGroup As String, bossPriority As Double, ev As Boolean
     ev = Application.EnableEvents
@@ -28,38 +28,32 @@ Public Function WriteBoss(ByVal tgt As Range, ByVal bossExec As String, ByVal bo
     r = tgt.row
     h = HdrOf(r)
     If h <= 0 Then Exit Function
-    UseBase "BOSS"
-    For i = 1 To BRows()
-        If StrComp(CStr(BVal(i, 6)), "BOSS|1|" & bossExec & "|" & bossThread & "|" & bossLength, vbTextCompare) = 0 Then
-            bossRow = i
-            Exit For
-        End If
-    Next i
+    bossRow = FindCatalogRow("BOSS", "BOSS|1|" & bossExec & "|" & bossThread & "|" & bossLength, vbTextCompare)
     If bossRow = 0 Then Exit Function
-    bossThread = CStr(BVal(bossRow, 3))
-    bossBaseKey = CStr(BVal(bossRow, 6))
-    bossMass = CDbl(BVal(bossRow, 5))
+    bossThread = CStr(CatalogValue("BOSS", bossRow, "Резьба"))
+    bossBaseKey = CStr(CatalogValue("BOSS", bossRow, "Ключ"))
+    bossMass = CDbl(CatalogValue("BOSS", bossRow, "Масса"))
     bossDesignation = BossName(bossExec, bossThread, bossLength, bossSteel)
-    bossUnit = CStr(TypeField("BOSS", 6))
-    bossGroup = CStr(TypeField("BOSS", 11))
-    bossPriority = CDbl(TypeField("BOSS", 10))
+    bossUnit = CStr(TypeValue("BOSS", "ЕдИзм"))
+    bossGroup = CStr(TypeValue("BOSS", "ГруппаИзделий"))
+    bossPriority = CDbl(TypeValue("BOSS", "ПорядокТипа"))
     Application.EnableEvents = False
     ClearPosParams r
-    If Not preserveName Then ws.Cells(r, col("Наименование")).Value2 = bossDesignation
-    ws.Cells(r, col("Ед.изм.")).Value2 = bossUnit
-    ws.Cells(r, col("Тип")).Value2 = "BOSS"
-    ws.Cells(r, col("Исполн")).Value2 = bossExec
-    ws.Cells(r, col("ПарамАрм")).Value2 = bossThread
-    ws.Cells(r, col("Длина")).Value2 = CLng(bossLength)
-    ws.Cells(r, col("Сталь")).Value2 = bossSteel
-    ws.Cells(r, col("Группа")).Value2 = bossGroup
-    ws.Cells(r, col("КлючБазы")).Value2 = bossBaseKey
-    ws.Cells(r, col("КлючПозиции")).Value2 = bossBaseKey & "|" & bossSteel
-    ws.Cells(r, col("ПорядокГруппы")).Value2 = bossPriority
-    ws.Cells(r, col("Масса 1 ед")).Value2 = bossMass
-    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
-    ws.Cells(r, col("Статус")).Value2 = "ОК"
-    If VarType(ws.Cells(r, col("№ввода")).Value2) = vbEmpty Then ws.Cells(r, col("№ввода")).Value2 = NextInputNo()
+    If Not preserveName Then ws.cells(r, col("Наименование")).Value2 = bossDesignation
+    ws.cells(r, col("Ед.изм.")).Value2 = bossUnit
+    ws.cells(r, col("Тип")).Value2 = "BOSS"
+    ws.cells(r, col("Исполн")).Value2 = bossExec
+    ws.cells(r, col("ПарамАрм")).Value2 = bossThread
+    ws.cells(r, col("Длина")).Value2 = CLng(bossLength)
+    ws.cells(r, col("Сталь")).Value2 = bossSteel
+    ws.cells(r, col("Группа")).Value2 = bossGroup
+    ws.cells(r, col("КлючБазы")).Value2 = bossBaseKey
+    ws.cells(r, col("КлючПозиции")).Value2 = bossBaseKey & "|" & bossSteel
+    ws.cells(r, col("ПорядокГруппы")).Value2 = bossPriority
+    ws.cells(r, col("Масса 1 ед")).Value2 = bossMass
+    ws.cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.cells(r, col("Статус")).Value2 = "ОК"
+    EnsurePositionInputNumber ws, r
     If Not preserveName Then ПеренумероватьБлок h, r
     WriteBoss = True
 done:

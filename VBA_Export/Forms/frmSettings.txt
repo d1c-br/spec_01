@@ -7,6 +7,7 @@ Private mSettingsUpdating As Boolean
 Private mCompactSo As Boolean, mCompactVt As Boolean, mPreviewVt As Boolean
 
 Private Sub UserForm_Initialize()
+    Me.txtProductFile.value = ProjectProductPath()
     Me.txtBases.value = CStr(Лист3.Range("B1").Value2)
     Me.txtTemplates.value = CStr(Лист3.Range("B2").Value2)
     Me.txtSignatures.value = CStr(Лист3.Range("B3").Value2)
@@ -15,8 +16,8 @@ Private Sub UserForm_Initialize()
     mPreviewVt = False
     Me.btnReleaseSignatures.value = ReleaseUsesSignatures()
     ' Настройка защиты Word сохранена в макете для возможного восстановления.
-    Me.lblReleaseProtection.Visible = False
-    Me.chkReleaseProtection.Visible = False
+    Me.lblReleaseProtection.visible = False
+    Me.chkReleaseProtection.visible = False
     btnReleaseSignatures_Click
     Me.mpSettings.value = 0
     RefreshSettingsPreview
@@ -68,6 +69,12 @@ Private Sub btnSave_Click()
                   "Сохранить указанные пути?", vbYesNo + vbExclamation + vbDefaultButton2) <> vbYes Then Exit Sub
     End If
     StoreProjectFolders CStr(pathList(0)), CStr(pathList(1)), CStr(pathList(2))
+    If StrComp(ProjectProductPath(), Trim$(Me.txtProductFile.value), vbTextCompare) <> 0 Then
+        StoreProjectProductPath Me.txtProductFile.value
+        Dim productResult As String
+        productResult = RefreshProjectProducts()
+        If Len(productResult) > 0 Then MsgBox productResult, vbInformation
+    End If
     StoreDocumentNameFormats mCompactSo, mCompactVt
     StoreReleaseMode Me.btnReleaseSignatures.value
     Unload Me
@@ -134,7 +141,7 @@ Private Sub RefreshSettingsPreview()
     mSettingsUpdating = False
     compactNames = IIf(mPreviewVt, mCompactVt, mCompactSo)
     documentCaption = IIf(mPreviewVt, "Ведомость трубопроводов", "Сводная спецификация")
-    Me.lblPreviewMode.Caption = documentCaption & " · " & IIf(compactNames, "Компактный формат", "Развёрнутый формат")
+    Me.lblPreviewMode.caption = documentCaption & " · " & IIf(compactNames, "Компактный формат", "Развёрнутый формат")
     sample = "Задвижка клиновая фланцевая DN 150 PN 4 МПа." & vbLf & _
              "Тип управления – ручное через редуктор." & vbLf & _
              "Класс герметичности А по ГОСТ 9544-2015." & vbLf & _
@@ -156,7 +163,25 @@ End Sub
 
 
 Private Sub btnReleaseSignatures_Click()
-    Me.btnReleaseSignatures.Caption = IIf(Me.btnReleaseSignatures.value, "С подписями", "Без подписей")
+    Me.btnReleaseSignatures.caption = IIf(Me.btnReleaseSignatures.value, "С подписями", "Без подписей")
+End Sub
+
+
+
+Private Sub btnBrowseProduct_Click()
+    With Application.FileDialog(3)
+        .title = "Выберите файл справочника продуктов"
+        .AllowMultiSelect = False
+        .filters.Clear
+        .filters.Add "Книги Excel", "*.xlsx;*.xlsm;*.xlsb;*.xls"
+        If Len(Me.txtProductFile.value) > 0 Then .InitialFileName = ResolveProjectFolder(Me.txtProductFile.value, "")
+        If .show = -1 Then Me.txtProductFile.value = .SelectedItems(1)
+    End With
+End Sub
+
+Private Sub btnRefreshReferences_Click()
+    StoreProjectProductPath Me.txtProductFile.value
+    ОбновитьБазы
 End Sub
 
 

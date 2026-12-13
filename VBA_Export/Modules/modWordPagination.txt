@@ -15,12 +15,12 @@ Public Sub AddSpecCategorySeparators(ByVal wdDoc As Object, ByVal tbl As Object,
             headingRow = r + added
             pageNo = SpecRowPage(tbl, headingRow - 1)
             If pageNo > 0 And pageNo = SpecRowPage(tbl, headingRow) Then
-                Set spacer = tbl.Rows.Add(tbl.Rows(headingRow))
+                Set spacer = tbl.rows.Add(tbl.rows(headingRow))
                 With spacer
                     .HeadingFormat = False
                     .AllowBreakAcrossPages = False
                     .HeightRule = 2 ' wdRowHeightExactly
-                    .Height = wdDoc.Application.CentimetersToPoints(0.8)
+                    .height = wdDoc.Application.CentimetersToPoints(0.8)
                     .Range.ParagraphFormat.KeepWithNext = False
                     .Range.ParagraphFormat.PageBreakBefore = False
                 End With
@@ -47,7 +47,7 @@ Public Sub AddSpecCategorySeparators(ByVal wdDoc As Object, ByVal tbl As Object,
             headingRow = spacerRows(i)
             If headingRow > 0 Then
                 If Not IsSpecSeparatorOnPage(tbl, headingRow) Then
-                    tbl.Rows(headingRow).Delete
+                    tbl.rows(headingRow).Delete
                     spacerRows(i) = 0
                     For r = i + 1 To added
                         If spacerRows(r) > 0 Then spacerRows(r) = spacerRows(r) - 1
@@ -80,8 +80,8 @@ Public Sub ValidateVtPages(ByVal wdDoc As Object)
             sectionNo = sectionNo + 1
             Set rowCursor = tbl.Range.Duplicate
             ' Вложенные ячейки не имеют номеров позиций наружной таблицы.
-            For Each rowItem In tbl.Rows
-                CheckVtRowPages rowCursor, rowItem.Range.Start, rowItem.Range.End - 2, sectionNo, rowItem.Index
+            For Each rowItem In tbl.rows
+                CheckVtRowPages rowCursor, rowItem.Range.Start, rowItem.Range.End - 2, sectionNo, rowItem.index
             Next rowItem
         End If
     Next tbl
@@ -103,12 +103,12 @@ End Sub
 Public Sub NormalizeReportEnd(ByVal wdDoc As Object, ByVal lastTable As Object)
     Dim lastPara As Object, testPara As Object, drawing As Object, i As Long
     Set lastPara = wdDoc.Paragraphs.last.Range
-    If lastPara.Start < lastTable.Range.End Or lastPara.Text <> vbCr Then Exit Sub
-    If lastPara.InlineShapes.count > 0 Or lastPara.Bookmarks.count > 0 Or lastPara.Fields.count > 0 Then Exit Sub
+    If lastPara.Start < lastTable.Range.End Or lastPara.text <> vbCr Then Exit Sub
+    If lastPara.InlineShapes.count > 0 Or lastPara.Bookmarks.count > 0 Or lastPara.fields.count > 0 Then Exit Sub
     For i = wdDoc.Paragraphs.count - 1 To 1 Step -1
         Set testPara = wdDoc.Paragraphs(i).Range
-        If testPara.Start < lastTable.Range.End Or testPara.Text <> vbCr Then Exit For
-        If testPara.InlineShapes.count > 0 Or testPara.Bookmarks.count > 0 Or testPara.Fields.count > 0 Then Exit For
+        If testPara.Start < lastTable.Range.End Or testPara.text <> vbCr Then Exit For
+        If testPara.InlineShapes.count > 0 Or testPara.Bookmarks.count > 0 Or testPara.fields.count > 0 Then Exit For
         For Each drawing In wdDoc.Shapes
             If drawing.Anchor.Start >= testPara.Start And drawing.Anchor.Start < testPara.End Then GoTo retainLast
         Next drawing

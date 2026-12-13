@@ -12,7 +12,7 @@ Set mTarget = targetCell
 Set ws = targetCell.Worksheet
 r = targetCell.row
 mLoading = True
-Me.Caption = TypeField("VALVE_M", 2)
+Me.caption = TypeValue("VALVE_M", "Наименование")
 Me.cboKorp.Clear
 Me.cboKorp.AddItem "сталь 20"
 Me.cboKorp.AddItem "сталь 20Л"
@@ -33,24 +33,24 @@ Me.cboJoin.AddItem "под приварку"
 Me.cboThreadDir.Clear
 Me.cboThreadDir.AddItem "внутренняя"
 Me.cboThreadDir.AddItem "наружная"
-FillList Me.cboDN, BaseValues("VALVE_M", 2, 0, Empty, 0, Empty)
-SelIf Me.cboDN, NumTxt0(ws.Cells(r, col("DN")).value)
+FillList Me.cboDN, CatalogValues("VALVE_M", "DN")
+RestoreComboSelection Me.cboDN, NumTxtOrEmpty(ws.cells(r, col("DN")).value), True, True
 RefillPN
-SelIf Me.cboPN, NumTxt0(ws.Cells(r, col("PN")).value)
-params = CStr(ws.Cells(r, col("ПарамАрм")).value)
+RestoreComboSelection Me.cboPN, NumTxtOrEmpty(ws.cells(r, col("PN")).value), True, True
+params = CStr(ws.cells(r, col("ПарамАрм")).value)
 If Len(params) > 0 Then
 p = Split(params, "|")
 If UBound(p) >= 5 Then
-SelIf Me.cboKL, p(0)
+RestoreComboSelection Me.cboKL, p(0), True, True
 Me.txtTFrom.value = p(1)
 Me.txtTTo.value = p(2)
-SelIf Me.cboKorp, p(3)
-SelIf Me.cboKlim, p(4)
+RestoreComboSelection Me.cboKorp, p(3), True, True
+RestoreComboSelection Me.cboKlim, p(4), True, True
 Me.txtSred.value = p(5)
 If UBound(p) >= 8 Then
-SelIf Me.cboJoin, p(6)
+RestoreComboSelection Me.cboJoin, p(6), True, True
 Me.txtThread.value = p(7)
-SelIf Me.cboThreadDir, p(8)
+RestoreComboSelection Me.cboThreadDir, p(8), True, True
 Else
 If Me.cboJoin.ListCount > 0 Then Me.cboJoin.ListIndex = 0
 Me.txtThread.value = ""
@@ -62,7 +62,7 @@ End If
 Else
 SetDefaults
 End If
-Me.Controls("txtDriveQuiz").value = CStr(ws.Cells(r, 3).Value2)
+Me.Controls("txtDriveQuiz").value = CStr(ws.cells(r, 3).Value2)
 UpdateValveDriveControls Me, "VALVE_M", ValveDriveFromParams("VALVE_M", params)
 UpdateVisibility
 modValveMass.MassInit Me, "VALVE_M", params
@@ -103,30 +103,17 @@ Private Sub UpdateVisibility()
     End If
 End Sub
 
-Private Function NumTxt0(ByVal v As Variant) As String
-    If IsNumeric(v) And Not IsEmpty(v) Then NumTxt0 = NumTxt(v)
-End Function
-
-Private Sub SelIf(ByVal cbo As Object, ByVal v As String)
-    Dim i As Long
-    If Len(v) = 0 Then cbo.ListIndex = -1: Exit Sub
-    For i = 0 To cbo.ListCount - 1
-        If cbo.List(i, cbo.BoundColumn - 1) = v Then cbo.ListIndex = i: Exit Sub
-    Next i
-    cbo.ListIndex = -1
-End Sub
-
 Private Sub RefillPN()
 Dim cur As String, wasLoading As Boolean
 If Me.cboPN.ListIndex >= 0 Then cur = CStr(Me.cboPN.value)
 wasLoading = mLoading
 mLoading = True
 If Me.cboDN.ListIndex >= 0 Then
-FillList Me.cboPN, BaseValues("VALVE_M", 3, 2, CDbl(Me.cboDN.value), 0, Empty), True
+FillList Me.cboPN, CatalogValues("VALVE_M", "PN", "DN", CDbl(Me.cboDN.value)), True
 Else
 Me.cboPN.Clear
 End If
-SelIf Me.cboPN, cur
+RestoreComboSelection Me.cboPN, cur, True, True
 mLoading = wasLoading
 End Sub
 
@@ -137,7 +124,7 @@ Private Sub UpdateDriveForSize()
     UpdateVisibility
 End Sub
 
-Private Sub DriveChanged()
+Private Sub driveChanged()
     If mLoading Then Exit Sub
     ShowValveDriveFields Me, ValveFormDrive(Me)
     UpdateVisibility
@@ -145,7 +132,7 @@ Private Sub DriveChanged()
 End Sub
 
 Private Sub cboDrive_Change()
-    DriveChanged
+    driveChanged
 End Sub
 
 Private Sub cboDN_Change()

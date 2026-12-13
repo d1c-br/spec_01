@@ -13,22 +13,17 @@ Private Const STOP_TABLE As String = "tSupportStops_36_146_88"
 ' ================== КЭШ ==================
 Private mData As Object
 Private mRows As Object
-Private mCols As Object
 Private mWhen As Object
 Private mFileT As Object
 Private mFileL As Object
 Private mWarned As Object
 Private mFull As Object
 Private mTypeRow As Object
-Private mArr As Variant
-Private mArrKey As String
-Private mArrRows As Long
 
 Private Sub EnsureCache()
 If mData Is Nothing Then
 Set mData = CreateObject("Scripting.Dictionary")
 Set mRows = CreateObject("Scripting.Dictionary")
-Set mCols = CreateObject("Scripting.Dictionary")
 Set mWhen = CreateObject("Scripting.Dictionary")
 Set mFileT = CreateObject("Scripting.Dictionary")
 Set mFileL = CreateObject("Scripting.Dictionary")
@@ -56,7 +51,7 @@ Public Function basePath() As String
 End Function
 
 ' ================== ЗАГРУЗКА ОДНОЙ ТАБЛИЦЫ ==================
-Private Function FindOpenBook(ByVal sPath As String) As Workbook
+Public Function FindOpenBook(ByVal sPath As String) As Workbook
     Dim w As Workbook
     For Each w In Application.Workbooks
         If StrComp(w.FullName, sPath, vbTextCompare) = 0 Then
@@ -70,7 +65,7 @@ Private Sub LoadTable(ByVal fName As String, ByVal tName As String, Optional ByV
 Dim k As String, sPath As String
 Dim wb As Workbook, ws As Worksheet, lo As ListObject
 Dim wasOpen As Boolean, arr As Variant, one() As Variant
-Dim nr As Long, nc As Long
+Dim nr As Long
 Dim scr As Boolean, alerts As Boolean
 Dim errN As Long, errD As String
 k = TKey(fName, tName)
@@ -94,9 +89,8 @@ Set lo = FindBaseTable(wb, tName)
 nr = lo.ListRows.count
 If nr = 0 Then Err.Raise vbObjectError + 710, , "Пустая таблица " & tName
 arr = CatalogData(lo, code)
-nc = UBound(arr, 2)
 cleanup:
-errN = Err.Number: errD = Err.Description
+errN = Err.number: errD = Err.Description
 If Not wb Is Nothing Then
 If Not wasOpen Then
 wb.saved = True
@@ -109,74 +103,188 @@ If errN <> 0 Then Err.Raise errN, , errD
 EnsureCache
 mData(k) = arr
 mRows(k) = nr
-mCols(k) = nc
 mWhen(k) = Now
 mFull(k) = sPath
 On Error Resume Next
 mFileT(k) = FileDateTime(sPath)
 mFileL(k) = FileLen(sPath)
 On Error GoTo 0
-If mArrKey = k Then mArrKey = ""
 End Sub
 
 ' ================== ДОСТУП К СПРАВОЧНИКАМ ==================
-Public Function SprRows(ByVal tName As String) As Long
-Dim k As String
-k = TKey(DIRECT_FILE, tName)
-EnsureCache
-If Not mData.Exists(k) Then LoadTable DIRECT_FILE, tName
-CheckFresh k
-SprRows = mRows(k)
-End Function
-
-Public Function SprVal(ByVal tName As String, ByVal r As Long, ByVal c As Long) As Variant
-    Dim k As String, a As Variant
-    k = TKey(DIRECT_FILE, tName)
+Private Function EnsureDirect(ByVal tableName As String) As String
+    Dim cacheKey As String
     EnsureCache
-    If Not mData.Exists(k) Then LoadTable DIRECT_FILE, tName
-    a = mData(k)
-    SprVal = a(r, c)
+    cacheKey = TKey(DIRECT_FILE, tableName)
+    If Not mData.Exists(cacheKey) Then LoadTable DIRECT_FILE, tableName
+    EnsureDirect = cacheKey
 End Function
 
-Public Function TypeRow(ByVal code As String) As Long
+Public Function SprRows(ByVal tName As String) As Long
+    Dim cacheKey As String
+    cacheKey = EnsureDirect(tName)
+    CheckFresh cacheKey
+    SprRows = mRows(cacheKey)
+End Function
+
+Public Function DirectValue(ByVal tableName As String, ByVal rowNumber As Long, ByVal fieldName As String) As Variant
+    Dim cacheKey As String, fieldIndex As Long
+    cacheKey = EnsureDirect(tableName)
+    fieldIndex = ResolveFieldIndex(CatalogFields(tableName, ""), fieldName, tableName)
+    DirectValue = CachedFieldValue(cacheKey, rowNumber, fieldIndex, tableName)
+End Function
+
+Public Sub RefreshDirectTable(ByVal tableName As String)
+    LoadTable DIRECT_FILE, tableName
+    If StrComp(tableName, "tTypes", vbTextCompare) = 0 Then Set mTypeRow = Nothing
+End Sub
+
+Public Function TypeRow(ByVal code As String, Optional ByVal required As Boolean = True) As Long
 Dim r As Long, s As String
 EnsureCache
 If mTypeRow Is Nothing Then
 Set mTypeRow = CreateObject("Scripting.Dictionary")
 For r = 1 To SprRows("tTypes")
-s = Trim$(CStr(SprVal("tTypes", r, 1)))
+s = Trim$(CStr(DirectValue("tTypes", r, "Код")))
 If Len(s) > 0 Then mTypeRow(s) = r
 Next r
 End If
-If Not mTypeRow.Exists(code) Then _
-Err.Raise vbObjectError + 3, , "В tTypes нет строки с кодом «" & code & "»."
+If Not mTypeRow.Exists(code) Then
+    If required Then Err.Raise vbObjectError + 3, , "В tTypes нет строки с кодом «" & code & "»."
+    Exit Function
+End If
 TypeRow = mTypeRow(code)
 End Function
 
 ' ================== ДОСТУП К БАЗАМ ЭЛЕМЕНТОВ ==================
-Public Sub UseBase(ByVal code As String)
-Dim r As Long, k As String, f As String, t As String
-r = TypeRow(code)
-f = Trim$(CStr(SprVal("tTypes", r, 8)))
-t = Trim$(CStr(SprVal("tTypes", r, 7)))
-If Len(f) = 0 Or f = "-" Then _
-Err.Raise vbObjectError + 4, , "У типа «" & code & "» не задан файл базы."
-k = TKey(f, t)
-EnsureCache
-If Not mData.Exists(k) Then LoadTable f, t, code
-CheckFresh k
-If k = mArrKey Then Exit Sub
-mArr = mData(k)
-mArrKey = k
-mArrRows = mRows(k)
-End Sub
-
-Public Function BVal(ByVal r As Long, ByVal c As Long) As Variant
-    BVal = mArr(r, c)
+Private Function EnsureCatalog(ByVal code As String) As String
+    Dim typeIndex As Long, fileName As String, tableName As String, cacheKey As String
+    code = UCase$(Trim$(code))
+    If code = "SUP_STOP" Then
+        fileName = TypeValue("SUP_KH", "Файл")
+        tableName = STOP_TABLE
+    Else
+        typeIndex = TypeRow(code)
+        fileName = Trim$(CStr(DirectValue("tTypes", typeIndex, "Файл")))
+        tableName = Trim$(CStr(DirectValue("tTypes", typeIndex, "Таблица")))
+    End If
+    If Len(fileName) = 0 Or fileName = "-" Then _
+        Err.Raise vbObjectError + 4, , "У типа «" & code & "» не задан файл базы."
+    cacheKey = TKey(fileName, tableName)
+    If Not mData.Exists(cacheKey) Then LoadTable fileName, tableName, code
+    CheckFresh cacheKey
+    EnsureCatalog = cacheKey
 End Function
 
-Public Function BRows() As Long
-    BRows = mArrRows
+' Имена вычисляемых полей труб доступны наравне с заголовками файла.
+Private Function CatalogFieldIndex(ByVal code As String, ByVal fieldName As String) As Long
+    code = UCase$(Trim$(code))
+    Select Case Trim$(fieldName)
+        Case "DN"
+            Select Case code
+                Case "PIPE_SMLS", "PIPE_SMLS_CD", "PIPE_WELD", "ELBOW", "ELBOW_1DN", "TEE", "TRANS", "CAP"
+                    fieldName = "@DN"
+            End Select
+        Case "Вид тройника": fieldName = "@TeeMode"
+        Case "Площадь": fieldName = "@Area"
+        Case "Объём": fieldName = "@Volume"
+    End Select
+    CatalogFieldIndex = ResolveFieldIndex(CatalogFields("", code), fieldName, code)
+End Function
+
+Private Function ResolveFieldIndex(ByVal schema As String, ByVal fieldName As String, ByVal sourceName As String) As Long
+    Dim fields As Variant, i As Long
+    fields = Split(schema, "|")
+    For i = LBound(fields) To UBound(fields)
+        If StrComp(fields(i), Trim$(fieldName), vbTextCompare) = 0 Then
+            ResolveFieldIndex = i + 1
+            Exit Function
+        End If
+    Next i
+    Err.Raise vbObjectError + 719, , "В таблице «" & sourceName & "» нет поля «" & fieldName & "»."
+End Function
+
+Public Function CatalogRows(ByVal code As String) As Long
+    CatalogRows = mRows(EnsureCatalog(code))
+End Function
+
+Public Function CatalogValue(ByVal code As String, ByVal rowNumber As Long, ByVal fieldName As String) As Variant
+    Dim cacheKey As String, fieldIndex As Long
+    cacheKey = EnsureCatalog(code)
+    fieldIndex = CatalogFieldIndex(code, fieldName)
+    CatalogValue = CachedFieldValue(cacheKey, rowNumber, fieldIndex, code)
+End Function
+
+Private Function CachedFieldValue(ByVal cacheKey As String, ByVal rowNumber As Long, _
+                                  ByVal fieldIndex As Long, ByVal sourceName As String) As Variant
+    If rowNumber < 1 Or rowNumber > mRows(cacheKey) Then _
+        Err.Raise vbObjectError + 720, , "Таблица «" & sourceName & "»: нет записи № " & rowNumber
+    CachedFieldValue = mData(cacheKey)(rowNumber, fieldIndex)
+End Function
+
+' Возвращает 0 только если ключ отсутствует в успешно загруженном каталоге.
+Public Function FindCatalogRow(ByVal code As String, ByVal catalogKey As String, _
+                               Optional ByVal comparison As VbCompareMethod = vbBinaryCompare) As Long
+    Dim cacheKey As String, fieldIndex As Long, rowNumber As Long, data As Variant
+    cacheKey = EnsureCatalog(code)
+    fieldIndex = CatalogFieldIndex(code, "Ключ")
+    data = mData(cacheKey)
+    For rowNumber = 1 To mRows(cacheKey)
+        If StrComp(CStr(data(rowNumber, fieldIndex)), catalogKey, comparison) = 0 Then
+            FindCatalogRow = rowNumber
+            Exit Function
+        End If
+    Next rowNumber
+End Function
+
+' Фильтры задаются парами «имя поля, значение». Empty пропускает условие.
+' Для числовых полей сохраняется допуск 0,001, текст сравнивается посимвольно.
+Public Function CatalogValues(ByVal code As String, ByVal fieldName As String, _
+                              ParamArray filters() As Variant) As Collection
+    Dim cacheKey As String, fieldIndex As Long, data As Variant
+    Dim filterIndices() As Long, i As Long, rowNumber As Long
+    Dim value As Variant, key As String, matches As Boolean
+    Dim seen As Object, values As New Collection
+
+    If (UBound(filters) + 1) Mod 2 <> 0 Then _
+        Err.Raise vbObjectError + 721, , "Для каждого поля фильтра требуется значение."
+    cacheKey = EnsureCatalog(code)
+    fieldIndex = CatalogFieldIndex(code, fieldName)
+    If UBound(filters) >= 0 Then ReDim filterIndices(0 To UBound(filters))
+    For i = 0 To UBound(filters) Step 2
+        filterIndices(i) = CatalogFieldIndex(code, CStr(filters(i)))
+    Next i
+
+    data = mData(cacheKey)
+    Set seen = CreateObject("Scripting.Dictionary")
+    For rowNumber = 1 To mRows(cacheKey)
+        matches = True
+        For i = 0 To UBound(filters) Step 2
+            If Not IsEmpty(filters(i + 1)) Then
+                If Not CatalogFilterMatches(data(rowNumber, filterIndices(i)), filters(i + 1)) Then
+                    matches = False
+                    Exit For
+                End If
+            End If
+        Next i
+        If matches Then
+            value = data(rowNumber, fieldIndex)
+            key = CStr(VarType(value)) & "|" & CStr(value)
+            If Not seen.Exists(key) Then
+                seen.Add key, True
+                values.Add value
+            End If
+        End If
+    Next rowNumber
+    Set CatalogValues = values
+End Function
+
+Private Function CatalogFilterMatches(ByVal value As Variant, ByVal criterion As Variant) As Boolean
+    If VarType(value) <> vbString And IsNumeric(value) And IsNumeric(criterion) Then
+        CatalogFilterMatches = Abs(CDbl(value) - CDbl(criterion)) < 0.001
+    Else
+        CatalogFilterMatches = StrComp(CStr(value), CStr(criterion), vbBinaryCompare) = 0
+    End If
 End Function
 
 ' ================== СБРОС / ЗАГРУЗКА ==================
@@ -184,16 +292,12 @@ Public Sub СброситьКэшБаз()
 СброситьКэшВремБазы
 Set mData = Nothing
 Set mRows = Nothing
-Set mCols = Nothing
 Set mWhen = Nothing
 Set mFileT = Nothing
 Set mFileL = Nothing
 Set mWarned = Nothing
 Set mFull = Nothing
 Set mTypeRow = Nothing
-mArrKey = ""
-mArrRows = 0
-mArr = Empty
 End Sub
 
 ' Имя сохранено для совместимости с ЭтаКнига
@@ -204,7 +308,7 @@ End Sub
 Public Sub ЗагрузитьБазы()
     Dim r As Long, i As Long, code As String, f As String, nr As Long
     Dim msg As String, nOk As Long, nErr As Long, total As Long, t0 As Double
-    Dim ev As Boolean, sn As Variant
+    Dim ev As Boolean, sn As Variant, productResult As String
     ev = Application.EnableEvents
     t0 = Timer
     On Error GoTo fin
@@ -217,7 +321,7 @@ Public Sub ЗагрузитьБазы()
     For i = 0 To UBound(sn)
         On Error Resume Next
         nr = SprRows(CStr(sn(i)))
-        If Err.Number <> 0 Then
+        If Err.number <> 0 Then
             msg = msg & CStr(sn(i)) & " -> ОШИБКА: " & Err.Description & vbCrLf
             Err.Clear
             nErr = nErr + 1
@@ -231,34 +335,36 @@ Public Sub ЗагрузитьБазы()
     msg = msg & vbCrLf
 
     For r = 1 To SprRows("tTypes")
-        code = Trim$(CStr(SprVal("tTypes", r, 1)))
-        f = Trim$(CStr(SprVal("tTypes", r, 8)))
+        code = Trim$(CStr(DirectValue("tTypes", r, "Код")))
+        f = Trim$(CStr(DirectValue("tTypes", r, "Файл")))
         If Len(code) > 0 Then
             If Len(f) = 0 Or f = "-" Then
                 msg = msg & code & " -> без файла (пропущен)" & vbCrLf
             Else
                 On Error Resume Next
-                UseBase code
-                If Err.Number <> 0 Then
+                nr = CatalogRows(code)
+                If Err.number <> 0 Then
                     msg = msg & code & " -> ОШИБКА: " & Err.Description & vbCrLf
                     Err.Clear
                     nErr = nErr + 1
                 Else
-                    msg = msg & code & " -> " & BRows() & " строк" & vbCrLf
+                    msg = msg & code & " -> " & nr & " строк" & vbCrLf
                     nOk = nOk + 1
-                    total = total + BRows()
+                    total = total + nr
                 End If
                 On Error GoTo fin
             End If
         End If
     Next r
 
+    productResult = RefreshProjectProducts()
+    If Len(productResult) > 0 Then msg = msg & vbCrLf & productResult & vbCrLf
     msg = msg & vbCrLf & "Таблиц загружено: " & nOk & ", ошибок: " & nErr
     msg = msg & vbCrLf & "Строк в памяти: " & total
     msg = msg & vbCrLf & "Время загрузки: " & Format(Timer - t0, "0.0") & " с"
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then msg = msg & vbCrLf & "СБОЙ: " & Err.Description
+    If Err.number <> 0 Then msg = msg & vbCrLf & "СБОЙ: " & Err.Description
     MsgBox msg, IIf(nErr > 0, vbExclamation, vbInformation), "Загрузка баз"
 End Sub
 
@@ -274,9 +380,9 @@ Public Sub ПроверитьБазы()
     EnsureCache
     msg = "Папка баз: " & basePath() & vbCrLf & vbCrLf
     For r = 1 To SprRows("tTypes")
-        code = Trim$(CStr(SprVal("tTypes", r, 1)))
-        f = Trim$(CStr(SprVal("tTypes", r, 8)))
-        t = Trim$(CStr(SprVal("tTypes", r, 7)))
+        code = Trim$(CStr(DirectValue("tTypes", r, "Код")))
+        f = Trim$(CStr(DirectValue("tTypes", r, "Файл")))
+        t = Trim$(CStr(DirectValue("tTypes", r, "Таблица")))
         If Len(code) > 0 Then
             If Len(f) = 0 Or f = "-" Then
                 msg = msg & code & ": без файла" & vbCrLf
@@ -286,7 +392,7 @@ Public Sub ПроверитьБазы()
                     msg = msg & code & ": " & mRows(k) & " строк, загружено " & Format(mWhen(k), "hh:nn:ss")
                     On Error Resume Next
                     ft = FileDateTime(mFull(k))
-                    If Err.Number <> 0 Then
+                    If Err.number <> 0 Then
                         msg = msg & " | файл недоступен"
                         Err.Clear
                     ElseIf ft > mWhen(k) Then
@@ -355,7 +461,7 @@ Private Function CatalogFields(ByVal tableName As String, ByVal code As String) 
             If code = "PIPE_WELD" Then CatalogFields = CatalogFields & "НД_ТТ|"
             CatalogFields = CatalogFields & "Ключ"
         Case "ELBOW", "ELBOW_1DN": CatalogFields = "Тип|D|S|Угол|@DN|Масса|Ключ|Источник массы|R"
-        Case "TEE": CatalogFields = "D|S|D1|S1|@DN|F|H|r|Масса|Ключ|Источник массы"
+        Case "TEE": CatalogFields = "D|S|D1|S1|@DN|F|H|r|Масса|Ключ|Источник массы|@TeeMode"
         Case "TRANS": CatalogFields = "D|S|D1|S1|@DN|L|Масса|Ключ|Источник массы"
         Case "CAP": CatalogFields = "@DN|D|S|Масса|H|Ключ|Источник массы"
         Case "FLANGE": CatalogFields = "DN|PN|Тип|Уплотнение|Ряд|Масса|Ключ|L"
@@ -367,12 +473,17 @@ Private Function CatalogFields(ByVal tableName As String, ByVal code As String) 
         Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F"
             CatalogFields = "Наименование|DN|PN|Масса|L|Ключ|Масса редуктора|Масса электропривода|Масса пневмопривода"
         Case Else
-            Select Case tableName
-                Case "tTypes": CatalogFields = "Код|Наименование|Маска|НД_сорт|НД_ТТ|ЕдИзм|Таблица|Файл|@Skip|ПорядокТипа|ГруппаИзделий"
-                Case "tD": CatalogFields = "D|DN"
-                Case "tGroups": CatalogFields = "Группа"
-                Case "tSteels": CatalogFields = "Сталь"
-                Case "tNormDocs": CatalogFields = "Префикс"
+            Select Case LCase$(tableName)
+                Case "ttypes": CatalogFields = "Код|Наименование|Маска|НД_сорт|НД_ТТ|ЕдИзм|Таблица|Файл|ПорядокТипа|ГруппаИзделий|Лист|Семейство|Форма|ПрофильКаталога|Активен"
+                Case "td": CatalogFields = "D|DN"
+                Case "tgroups": CatalogFields = "Группа"
+                Case "tsteels": CatalogFields = "Сталь"
+                Case "tnormdocs": CatalogFields = "Префикс"
+                Case "tunits": CatalogFields = "Поле|Единица"
+                Case "tstressprofiles"
+                    CatalogFields = "Код|Тип|Сталь|НД|Группа|Размер|S от (искл.)|S до (вкл.)|Кривая|" & _
+                                    "Статус|nт|nв|Вид текучести|t max|Источник|Условия|D от (вкл.)|D до (вкл.)"
+                Case "tstressvalues": CatalogFields = "Кривая|Температура|Характеристика|МПа|Источник"
                 Case Else: Err.Raise vbObjectError + 712, , "Нет схемы таблицы " & tableName
             End Select
     End Select
@@ -382,11 +493,13 @@ Private Function CatalogData(ByVal tbl As ListObject, ByVal code As String) As V
     Dim names As Variant, raw As Variant, result() As Variant, headers As Object, keys As Object
     Dim keyFields As Variant, keyPart As Variant, expectedKey As String
     Dim field As ListColumn, i As Long, j As Long, title As String, v As Variant, diameter As Double
+    Dim stressTable As Boolean
+    stressTable = (LCase$(Left$(tbl.name, 7)) = "tstress")
     Set headers = CreateObject("Scripting.Dictionary")
     Set keys = CreateObject("Scripting.Dictionary")
     headers.CompareMode = vbTextCompare
     For Each field In tbl.ListColumns
-        headers.Add Trim$(field.name), field.Index
+        headers.Add Trim$(field.name), field.index
     Next field
     names = Split(CatalogFields(tbl.name, code), "|")
     If Len(code) > 0 Then keyFields = Split(KeyColumns(code), "|")
@@ -402,14 +515,20 @@ Private Function CatalogData(ByVal tbl As ListObject, ByVal code As String) As V
             title = names(j)
             v = Empty
             Select Case title
-                Case "@Skip"
                 Case "@DN"
                     diameter = CDbl(raw(i, headers("D")))
                     v = ExactCatalogDN(diameter)
+                Case "@TeeMode"
+                    v = TeeCatalogMode(result(i, 1), result(i, 2), result(i, 3), result(i, 4))
                 Case "@Area": v = 4# * Atn(1#) * diameter / 1000#
                 Case "@Volume": v = Atn(1#) * ((diameter - 2# * CDbl(result(i, 2))) / 1000#) ^ 2
                 Case Else
                     If IsArray(raw) Then v = raw(i, headers(title)) Else v = raw
+                    If stressTable Then
+                        ' Проверки ячеек кривой и статусов остаются в расчётной методике.
+                        result(i, j + 1) = v
+                        GoTo nextField
+                    End If
                     If IsError(v) Then GoTo invalidValue
                     Select Case title
                         Case "Сталь", "Исполнение", "Резьба", "Тип": v = Trim$(CStr(v))
@@ -430,6 +549,7 @@ Private Function CatalogData(ByVal tbl As ListObject, ByVal code As String) As V
                     End Select
             End Select
             result(i, j + 1) = v
+nextField:
         Next j
         If Len(code) > 0 Then
             expectedKey = code
@@ -453,30 +573,21 @@ invalidValue:
 End Function
 
 ' Одному DN могут соответствовать разные D. Подбор ведём только от наружного диаметра.
-Private Function ExactCatalogDN(ByVal diameter As Double) As Variant
+Public Function ExactCatalogDN(ByVal diameter As Double) As Variant
     Dim i As Long
     For i = 1 To SprRows("tD")
-        If CDbl(SprVal("tD", i, 1)) = diameter Then
-            ExactCatalogDN = SprVal("tD", i, 2)
+        If CDbl(DirectValue("tD", i, "D")) = diameter Then
+            ExactCatalogDN = DirectValue("tD", i, "DN")
             Exit Function
         End If
     Next i
 End Function
 
 Public Function SupportStopMass(ByVal diameter As Double) As Double
-    Dim fileName As String, cacheKey As String, data As Variant, i As Long
-    fileName = TypeField("SUP_KH", 8)
-    cacheKey = TKey(fileName, STOP_TABLE)
-    If Not mData.Exists(cacheKey) Then LoadTable fileName, STOP_TABLE, "SUP_STOP"
-    CheckFresh cacheKey
-    data = mData(cacheKey)
-    For i = 1 To UBound(data, 1)
-        If data(i, 3) = "SUP_STOP|" & NumKey(diameter) Then
-            SupportStopMass = CDbl(data(i, 2))
-            Exit Function
-        End If
-    Next i
-    Err.Raise vbObjectError + 715, , "Нет упора для D=" & NumTxt(diameter)
+    Dim rowNumber As Long
+    rowNumber = FindCatalogRow("SUP_STOP", "SUP_STOP|" & NumKey(diameter))
+    If rowNumber = 0 Then Err.Raise vbObjectError + 715, , "Нет упора для D=" & NumTxt(diameter)
+    SupportStopMass = CDbl(CatalogValue("SUP_STOP", rowNumber, "Масса"))
 End Function
 
 ' Состав ключа каталога не включает материал, опции и ручную массу позиции.

@@ -111,7 +111,7 @@ Public Function NewDocFromTemplate(ByVal wdApp As Object, ByVal tplPath As Strin
         Else
             Set docObj = wdApp.Documents.Open(fileName:=tplPath, ReadOnly:=True, AddToRecentFiles:=False)
         End If
-        openError = Err.Number: openSource = Err.Source: openDescription = Err.Description
+        openError = Err.number: openSource = Err.source: openDescription = Err.Description
         On Error GoTo 0
         If openError = 0 And Not docObj Is Nothing Then
             Set NewDocFromTemplate = docObj
@@ -132,14 +132,14 @@ Public Function CreateWordWithRetry() As Object
         Err.Clear
         On Error Resume Next
         Set appObj = CreateObject("Word.Application")
-        If Err.Number = 0 And Not appObj Is Nothing Then
+        If Err.number = 0 And Not appObj Is Nothing Then
             On Error GoTo 0
             Set CreateWordWithRetry = appObj
             Exit Function
         End If
-        If Err.Number <> -2147418110 Then
+        If Err.number <> -2147418110 Then
             On Error GoTo 0
-            Err.Raise Err.Number, Err.Source, Err.Description
+            Err.Raise Err.number, Err.source, Err.Description
         End If
         On Error GoTo 0
         DoEvents
@@ -183,7 +183,7 @@ Public Sub SaveDocWithRetry(ByVal wdDoc As Object, ByRef outPath As String)
         On Error Resume Next
         Err.Clear
         wdDoc.SaveAs2 fileName:=candidate, FileFormat:=12, AddToRecentFiles:=False
-        saveError = Err.Number: saveMessage = Err.Description
+        saveError = Err.number: saveMessage = Err.Description
         On Error GoTo 0
         If saveError = 0 Then
             outPath = candidate

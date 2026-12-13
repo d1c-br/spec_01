@@ -16,22 +16,22 @@ Public Function ShowFor(ByVal targetCell As Range, _
     Set ws = targetCell.Worksheet
     r = targetCell.row
     mLoading = True
-    Me.Caption = TypeField("TRANS", 2)
-    Me.lblGost.Caption = TypeField("TRANS", 4)
-    FillFromTable Me.cboSteel, "tSteels", 1
-    storedType = CStr(ws.Cells(r, col("Тип")).Value2)
+    Me.caption = TypeValue("TRANS", "Наименование")
+    Me.lblGost.caption = TypeValue("TRANS", "НД_сорт")
+    FillFromDirect Me.cboSteel, "tSteels", "Сталь"
+    storedType = CStr(ws.cells(r, col("Тип")).Value2)
     saved = Array(Empty, Empty, Empty, Empty, Empty)
     If storedType = "TRANS" Then
-        saved = Array(ws.Cells(r, col("D")).Value2, ws.Cells(r, col("S")).Value2, _
-                      ws.Cells(r, col("D2")).Value2, ws.Cells(r, col("S2")).Value2, _
-                      ws.Cells(r, col("Длина")).Value2)
-        SelectFittingValue Me.cboSteel, CStr(ws.Cells(r, col("Сталь")).Value2)
+        saved = Array(ws.cells(r, col("D")).Value2, ws.cells(r, col("S")).Value2, _
+                      ws.cells(r, col("D2")).Value2, ws.cells(r, col("S2")).Value2, _
+                      ws.cells(r, col("Длина")).Value2)
+        SelectFittingValue Me.cboSteel, CStr(ws.cells(r, col("Сталь")).Value2)
     End If
-    Me.chkPodk.value = (storedType <> "TRANS" Or CStr(ws.Cells(r, col("Подк")).Value2) = "П")
+    Me.chkPodk.value = (storedType <> "TRANS" Or CStr(ws.cells(r, col("Подк")).Value2) = "П")
     Me.cboExec.Clear
     Me.cboExec.AddItem "К"
     Me.cboExec.AddItem "Э"
-    SelectFittingValue Me.cboExec, IIf(CStr(ws.Cells(r, col("Исполн")).Value2) = "Э", "Э", "К")
+    SelectFittingValue Me.cboExec, IIf(CStr(ws.cells(r, col("Исполн")).Value2) = "Э", "Э", "К")
     If Not IsMissing(enteredD) Then
         saved = Array(enteredD, enteredT, enteredD1, enteredT1, Empty)
         SelectFittingValue Me.cboSteel, enteredSteel
@@ -43,7 +43,7 @@ Public Function ShowFor(ByVal targetCell As Range, _
     mLoading = False
     Preview
     If storedType = "TRANS" And Not Me.btnOK.Enabled Then _
-        Me.lblPreview.Caption = "Сохранённое сочетание недоступно. Уточните параметры по базе."
+        Me.lblPreview.caption = "Сохранённое сочетание недоступно. Уточните параметры по базе."
     Me.show vbModal
     ShowFor = mSaved
     Unload Me
@@ -59,8 +59,10 @@ Private Function SizeControls() As Variant
 End Function
 
 Private Sub RefreshSizes(ByVal firstField As Long, ByVal saved As Variant, Optional ByVal restoring As Boolean = False)
-    Dim fittingControls As Variant, selectedSizes As Variant, i As Long, fittingMode As Long
+    Dim fittingControls As Variant, selectedSizes As Variant, i As Long
     Dim choices As Collection, preceding As Boolean, wasLoading As Boolean
+    Dim fieldNames As Variant
+    fieldNames = Array("D", "S", "D1", "S1", "L")
     fittingControls = SizeControls()
     selectedSizes = Array(Empty, Empty, Empty, Empty, Empty)
 
@@ -70,8 +72,8 @@ Private Sub RefreshSizes(ByVal firstField As Long, ByVal saved As Variant, Optio
     For i = 0 To UBound(fittingControls)
         If i >= firstField Then
             If preceding Then
-                Set choices = FittingValues("TRANS", IIf(i = 4, 6, i + 1), _
-                                           selectedSizes(0), selectedSizes(1), selectedSizes(2), selectedSizes(3), fittingMode)
+                Set choices = TransCatalogValues(CStr(fieldNames(i)), _
+                                           selectedSizes(0), selectedSizes(1), selectedSizes(2), selectedSizes(3))
                 FillList fittingControls(i), choices
                 If IsNumeric(saved(i)) Then SelectFittingValue fittingControls(i), NumTxt(saved(i))
                 If i >= 3 And fittingControls(i).ListCount = 1 And fittingControls(i).ListIndex < 0 Then
@@ -135,17 +137,17 @@ Private Sub cboExec_Change()
     If Not mLoading Then Preview
 End Sub
 Private Sub Preview()
-    Me.lblT1.Visible = False
-    Me.lblLVal.Visible = False
-    Me.cboL.Visible = True
+    Me.lblT1.visible = False
+    Me.lblLVal.visible = False
+    Me.cboL.visible = True
     Me.btnOK.Enabled = Me.cboD.ListIndex >= 0 And Me.cboT.ListIndex >= 0 And Me.cboSteel.ListIndex >= 0
 
     Me.btnOK.Enabled = Me.btnOK.Enabled And Me.cboD1.ListIndex >= 0 And Me.cboT1.ListIndex >= 0 And Me.cboL.ListIndex >= 0
     If Not Me.btnOK.Enabled Then
-        Me.lblPreview.Caption = "— выберите параметры и длину —"
+        Me.lblPreview.caption = "— выберите параметры и длину —"
         Exit Sub
     End If
-    Me.lblPreview.Caption = TransNameWithExec(TransDes(CDbl(Me.cboD.value), CDbl(Me.cboT.value), _
+    Me.lblPreview.caption = TransNameWithExec(TransDes(CDbl(Me.cboD.value), CDbl(Me.cboT.value), _
         CDbl(Me.cboD1.value), CDbl(Me.cboT1.value), Me.cboSteel.value, Me.chkPodk.value, _
         CDbl(Me.cboL.value), Me.cboL.ListCount > 1), Me.cboExec.value)
 End Sub

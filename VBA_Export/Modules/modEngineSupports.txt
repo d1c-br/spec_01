@@ -57,51 +57,44 @@ ByVal waste As Boolean, ByVal fixed As Boolean)
     On Error GoTo fin
     Set ws = ShSv()
     r = tgt.row
-    h = HdrOf(r)
-    If h = 0 Then Err.Raise vbObjectError + 30, , "Строка " & r & " не входит в блок позиций."
+    h = RequirePositionHeader(r)
     exec = SupportExec(baseExec, welded, holes, waste)
     dbKey = SupportKey(sCode, d, exec, fixed)
     desc = SupportDes(sCode, d, exec, steel, fixed)
-    UseBase sCode
-    found = False
-    For k = 1 To BRows()
-    If CStr(BVal(k, 5)) = dbKey Then
-    mass = BNum(k, 4, sCode)
-    If sCode = "SUP_KH" And fixed Then mass = mass + KH_STOPS * SupportStopMass(CDbl(d))
-    If sCode = "SUP_HB" And (baseExec = "Б" Or baseExec = "Г") Then _
-        mass = mass + HB_STOPS * SupportStopMass(CDbl(d))
-    found = True
-    Exit For
+    k = FindCatalogRow(sCode, dbKey)
+    found = (k > 0)
+    If found Then
+        mass = CDbl(CatalogValue(sCode, k, "Масса"))
+        If sCode = "SUP_KH" And fixed Then mass = mass + KH_STOPS * SupportStopMass(CDbl(d))
+        If sCode = "SUP_HB" And (baseExec = "Б" Or baseExec = "Г") Then _
+            mass = mass + HB_STOPS * SupportStopMass(CDbl(d))
     End If
-    Next k
     Application.EnableEvents = False
     ClearPosParams r
-    ws.Cells(r, col("Наименование")).value = desc
-    ws.Cells(r, col("Ед.изм.")).value = TypeField(sCode, 6)
-    ws.Cells(r, col("Тип")).value = sCode
-    ws.Cells(r, col("D")).value = d
-    ws.Cells(r, col("Исполн")).value = exec
-    ws.Cells(r, col("Сталь")).value = steel
-    ws.Cells(r, col("КлючБазы")).value = dbKey
-    ws.Cells(r, col("КлючПозиции")).value = dbKey & "|" & exec & "|" & steel & IIf(fixed, "|У", "")
-    ws.Cells(r, col("ПорядокГруппы")).value = TypeField(sCode, 10)
+    ws.cells(r, col("Наименование")).value = desc
+    ws.cells(r, col("Ед.изм.")).value = TypeValue(sCode, "ЕдИзм")
+    ws.cells(r, col("Тип")).value = sCode
+    ws.cells(r, col("D")).value = d
+    ws.cells(r, col("Исполн")).value = exec
+    ws.cells(r, col("Сталь")).value = steel
+    ws.cells(r, col("КлючБазы")).value = dbKey
+    ws.cells(r, col("КлючПозиции")).value = dbKey & "|" & exec & "|" & steel & IIf(fixed, "|У", "")
+    ws.cells(r, col("ПорядокГруппы")).value = TypeValue(sCode, "ПорядокТипа")
     If found Then
-    ws.Cells(r, col("Масса 1 ед")).value = mass
-    ws.Cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
-    ws.Cells(r, col("Статус")).value = "ОК"
+    ws.cells(r, col("Масса 1 ед")).value = mass
+    ws.cells(r, col("Масса 1 ед")).NumberFormat = "0.00"
+    ws.cells(r, col("Статус")).value = "ОК"
     Else
-    ws.Cells(r, col("Масса 1 ед")).value = "нет в базе"
-    ws.Cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
+    ws.cells(r, col("Масса 1 ед")).value = "нет в базе"
+    ws.cells(r, col("Статус")).value = "НЕТ В БАЗЕ"
     End If
-    If IsEmpty(ws.Cells(r, col("№ввода")).value) Then
-    ws.Cells(r, col("№ввода")).value = NextInputNo()
-    End If
+    EnsurePositionInputNumber ws, r
     ПеренумероватьБлок h, r
 fin:
     Application.EnableEvents = ev
-    If Err.Number <> 0 Then
+    If Err.number <> 0 Then
     On Error Resume Next
-    ShSv().Cells(r, col("Статус")).value = "ОШИБКА"
+    ShSv().cells(r, col("Статус")).value = "ОШИБКА"
     ПеренумероватьБлок h, r
     On Error GoTo 0
     MsgBox "Ошибка записи: " & Err.Description, vbExclamation

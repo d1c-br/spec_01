@@ -1,0 +1,335 @@
+==============================================================================
+COMPONENT: modRevisionMatch   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Признаки допустимого наследования номера между зарегистрированными выпусками.
+' Код каталога, ключ объединения и порядок сортировки этот модуль не меняет.
+
+Public Function RevisionPositionGroup(ByVal sectionId As String, ByVal itemType As String, _
+                                      ByVal diameter As Variant, ByVal nominalDiameter As Variant, _
+                                      ByVal unit As String, ByVal itemName As String) As String
+    Dim identity As String
+    If Len(Trim$(itemType)) = 0 Or Len(Trim$(unit)) = 0 Then _
+        Err.Raise vbObjectError + 800, "RevisionPositionGroup", "Для сопоставления требуются тип позиции и единица измерения."
+
+    Select Case itemType
+        Case "PIPE_SMLS", "PIPE_SMLS_CD", "PIPE_WELD", "ELBOW", "ELBOW_1DN", "TEE", "TRANS", "CAP", _
+             "SUP_KH", "SUP_KP", "SUP_HB", "SUP_VP", "SUP_TO"
+            identity = RevisionDiameter(diameter, itemType, "D")
+        Case "VALVE", "VALVE_M", "GATE_VALVE_FL", "CHECK_VALVE_F", "FLANGE", "BLIND_FL", "BLIND_INT"
+            identity = RevisionDiameter(nominalDiameter, itemType, "DN")
+        Case Else
+            ' Для бобышек, материалов и нестандартных изделий имя сравнивается целиком.
+            If Len(Trim$(itemName)) = 0 Then _
+                Err.Raise vbObjectError + 800, "RevisionPositionGroup", "Пустое наименование позиции типа «" & itemType & "»."
+            identity = itemName
+    End Select
+    RevisionPositionGroup = RevisionKeyPart(sectionId) & RevisionKeyPart(itemType) & _
+                            RevisionKeyPart(unit) & RevisionKeyPart(identity)
+End Function
+
+Private Function RevisionDiameter(ByVal value As Variant, ByVal itemType As String, ByVal fieldName As String) As String
+    ' Адаптер передаёт фактический размер как число. Текст обозначения здесь не разбирается.
+    Select Case VarType(value)
+        Case vbByte, vbInteger, vbLong, vbSingle, vbDouble, vbCurrency, vbDecimal
+            If CDbl(value) > 0 Then
+                RevisionDiameter = Trim$(Str$(CDbl(value)))
+                Exit Function
+            End If
+    End Select
+    Err.Raise vbObjectError + 800, "RevisionPositionGroup", "Для позиции типа «" & itemType & "» отсутствует числовой " & fieldName & "."
+End Function
+
+Public Function RevisionKeyPart(ByVal value As String) As String
+    ' Длина позволяет хранить в ключе многострочные поля и любые разделители без коллизий.
+    RevisionKeyPart = CStr(Len(value)) & ":" & value
+End Function
+
+' Строки передаются в порядке документа. Поля каждой записи:
+' 1 — строгая группа, 2 — технические признаки, 3 — полный ключ различающих признаков,
+' 4 — примечание, 5 — обозначение опросного листа.
+' Количество не входит в эти поля. Результат — индекс старой строки для каждой новой, 0 при отсутствии пары.
+Public Function RevisionMatchPositions(ByVal oldRows As Variant, ByVal newRows As Variant) As Variant
+    Dim matches() As Long, used() As Boolean, oldCount As Long, newCount As Long
+    Dim oldIndex As Object, newIndex As Object, queue As Collection
+    Dim i As Long, j As Long, key As String, technicalKey As Variant
+    If IsEmpty(newRows) Then Exit Function
+    newCount = UBound(newRows, 1)
+    ReDim matches(1 To newCount)
+    If IsEmpty(oldRows) Then
+        RevisionMatchPositions = matches
+        Exit Function
+    End If
+    oldCount = UBound(oldRows, 1)
+    ReDim used(1 To oldCount)
+
+    ' Полное совпадение. Если строки одинаковы, берём их в прежнем порядке документа.
+    Set oldIndex = CreateObject("Scripting.Dictionary")
+    For i = oldCount To 1 Step -1
+        key = RevisionTechnicalKey(oldRows, i) & RevisionKeyPart(CStr(oldRows(i, 3)))
+        If Not oldIndex.Exists(key) Then
+            Set queue = New Collection
+            oldIndex.Add key, queue
+        Else
+            Set queue = oldIndex(key)
+        End If
+        queue.Add i
+    Next i
+    For j = 1 To newCount
+        key = RevisionTechnicalKey(newRows, j) & RevisionKeyPart(CStr(newRows(j, 3)))
+        If oldIndex.Exists(key) Then
+            Set queue = oldIndex(key)
+            i = CLng(queue(queue.count))
+            matches(j) = i
+            used(i) = True
+            queue.Remove queue.count
+            If queue.count = 0 Then oldIndex.Remove key
+        End If
+    Next j
+
+    ' Приоритет однозначного технического совпадения над примечаниями и опросными листами.
+    Set oldIndex = CreateObject("Scripting.Dictionary")
+    Set newIndex = CreateObject("Scripting.Dictionary")
+    For i = 1 To oldCount
+        If Not used(i) Then IndexUniqueRevisionRow oldIndex, RevisionTechnicalKey(oldRows, i), i
+    Next i
+    For j = 1 To newCount
+        If matches(j) = 0 Then IndexUniqueRevisionRow newIndex, RevisionTechnicalKey(newRows, j), j
+    Next j
+    For Each technicalKey In newIndex.keys
+        j = CLng(newIndex(technicalKey))
+        If j > 0 And oldIndex.Exists(technicalKey) Then
+            i = CLng(oldIndex(technicalKey))
+            If i > 0 Then
+                matches(j) = i
+                used(i) = True
+            End If
+        End If
+    Next technicalKey
+
+    MatchRevisionDetails oldRows, newRows, used, matches
+    MatchRevisionOrder oldRows, newRows, used, matches
+    RevisionMatchPositions = matches
+End Function
+
+Private Function RevisionTechnicalKey(ByRef rows As Variant, ByVal rowNumber As Long) As String
+    RevisionTechnicalKey = RevisionKeyPart(CStr(rows(rowNumber, 1))) & RevisionKeyPart(CStr(rows(rowNumber, 2)))
+End Function
+
+Private Sub IndexUniqueRevisionRow(ByVal rowIndex As Object, ByVal key As String, ByVal rowNumber As Long)
+    If rowIndex.Exists(key) Then
+        rowIndex(key) = 0
+    Else
+        rowIndex.Add key, rowNumber
+    End If
+End Sub
+
+
+Private Sub MatchRevisionDetails(ByRef oldRows As Variant, ByRef newRows As Variant, _
+                                 ByRef used() As Boolean, ByRef matches() As Long)
+    Dim oldIndex As Object, newIndex As Object, i As Long, j As Long
+    Set oldIndex = CreateObject("Scripting.Dictionary")
+    Set newIndex = CreateObject("Scripting.Dictionary")
+    For i = 1 To UBound(used)
+        If Not used(i) Then IndexRevisionDetails oldIndex, oldRows, i
+    Next i
+    For j = 1 To UBound(matches)
+        If matches(j) = 0 Then IndexRevisionDetails newIndex, newRows, j
+    Next j
+    For j = 1 To UBound(matches)
+        If matches(j) = 0 Then
+            i = RevisionDetailCandidate(newRows, oldIndex, newIndex, j)
+            If i > 0 Then
+                If Not used(i) Then
+                    If RevisionDetailCandidate(oldRows, newIndex, oldIndex, i) = j Then
+                        matches(j) = i
+                        used(i) = True
+                    End If
+                End If
+            End If
+        End If
+    Next j
+End Sub
+
+Private Sub IndexRevisionDetails(ByVal rowIndex As Object, ByRef rows As Variant, ByVal rowNumber As Long)
+    Dim c As Long, key As String
+    For c = 4 To 5
+        key = RevisionDetailKey(rows, rowNumber, c)
+        If Len(key) > 0 Then IndexUniqueRevisionRow rowIndex, key, rowNumber
+    Next c
+End Sub
+
+Private Function RevisionDetailKey(ByRef rows As Variant, ByVal rowNumber As Long, ByVal columnNumber As Long) As String
+    Dim value As String
+    value = CStr(rows(rowNumber, columnNumber))
+    If Len(Trim$(value)) > 0 Then _
+        RevisionDetailKey = CStr(columnNumber) & RevisionKeyPart(CStr(rows(rowNumber, 1))) & RevisionKeyPart(value)
+End Function
+
+' Примечание и опросный лист могут указывать на разные позиции. В этом случае связи нет.
+Private Function RevisionDetailCandidate(ByRef sourceRows As Variant, _
+                                         ByVal targetIndex As Object, ByVal sourceIndex As Object, _
+                                         ByVal rowNumber As Long) As Long
+    Dim c As Long, key As String, candidate As Long
+    For c = 4 To 5
+        key = RevisionDetailKey(sourceRows, rowNumber, c)
+        If targetIndex.Exists(key) And sourceIndex.Exists(key) Then
+            If CLng(sourceIndex(key)) = rowNumber Then
+                candidate = CLng(targetIndex(key))
+                If candidate > 0 Then
+                    If RevisionDetailCandidate > 0 And RevisionDetailCandidate <> candidate Then
+                        RevisionDetailCandidate = 0
+                        Exit Function
+                    End If
+                    RevisionDetailCandidate = candidate
+                End If
+            End If
+        End If
+    Next c
+End Function
+
+Private Sub MatchRevisionOrder(ByRef oldRows As Variant, ByRef newRows As Variant, _
+                               ByRef used() As Boolean, ByRef matches() As Long)
+    Dim oldTech As Object, newTech As Object, groups As Object, queue As Collection
+    Dim i As Long, j As Long, key As String
+    Set oldTech = CreateObject("Scripting.Dictionary")
+    Set newTech = CreateObject("Scripting.Dictionary")
+    Set groups = CreateObject("Scripting.Dictionary")
+    For i = 1 To UBound(used)
+        If Not used(i) Then IndexUniqueRevisionRow oldTech, RevisionTechnicalKey(oldRows, i), i
+    Next i
+    For j = 1 To UBound(matches)
+        If matches(j) = 0 Then IndexUniqueRevisionRow newTech, RevisionTechnicalKey(newRows, j), j
+    Next j
+
+    ' При разделении или объединении только по различающим полям не угадываем наследника.
+    For i = UBound(used) To 1 Step -1
+        If Not used(i) Then
+            If Not AmbiguousRevisionSplit(oldTech, newTech, RevisionTechnicalKey(oldRows, i)) Then
+                key = CStr(oldRows(i, 1))
+                If Not groups.Exists(key) Then
+                    Set queue = New Collection
+                    groups.Add key, queue
+                Else
+                    Set queue = groups(key)
+                End If
+                queue.Add i
+            End If
+        End If
+    Next i
+    For j = 1 To UBound(matches)
+        If matches(j) = 0 Then
+            If Not AmbiguousRevisionSplit(oldTech, newTech, RevisionTechnicalKey(newRows, j)) Then
+                key = CStr(newRows(j, 1))
+                If groups.Exists(key) Then
+                    Set queue = groups(key)
+                    matches(j) = CLng(queue(queue.count))
+                    queue.Remove queue.count
+                    If queue.count = 0 Then groups.Remove key
+                End If
+            End If
+        End If
+    Next j
+End Sub
+
+Private Function AmbiguousRevisionSplit(ByVal oldTech As Object, ByVal newTech As Object, ByVal key As String) As Boolean
+    If oldTech.Exists(key) And newTech.Exists(key) Then _
+        AmbiguousRevisionSplit = CLng(oldTech(key)) = 0 Or CLng(newTech(key)) = 0
+End Function
+
+' Старые строки: область нумерации, номер. Новые строки: область нумерации, категория или участок.
+' СО использует пустую область и категории, ВТ — постоянный идентификатор участка.
+' Массив пар содержит индекс старой строки либо ноль. Порядок новых строк уже задан отчётом.
+Public Sub PrepareRevisionNumbering(ByVal oldPositions As Variant, ByVal newPositions As Variant, _
+                                    ByVal matches As Variant, ByVal fixedMaxima As Object, _
+                                    ByRef positionNumbers As Variant, ByRef documentOrder As Variant, _
+                                    ByRef resultingMaxima As Object)
+    Dim maxima As Object, rowsByBlock As Object, blocks As Collection, rows As Collection
+    Dim numbers() As Long, ordered() As Long, newByOld() As Long
+    Dim oldCount As Long, newCount As Long, i As Long, j As Long, position As Long, outputRow As Long
+    Dim scope As String, block As String, key As Variant, rowNumber As Variant
+    Set maxima = CreateObject("Scripting.Dictionary")
+    If Not fixedMaxima Is Nothing Then
+        For Each key In fixedMaxima.keys
+            maxima.Add key, CLng(fixedMaxima(key))
+        Next key
+    End If
+    If IsEmpty(newPositions) Then
+        positionNumbers = Empty
+        documentOrder = Empty
+        Set resultingMaxima = maxima
+        Exit Sub
+    End If
+
+    newCount = UBound(newPositions, 1)
+    If Not IsEmpty(oldPositions) Then oldCount = UBound(oldPositions, 1)
+    If oldCount > 0 Then ReDim newByOld(1 To oldCount)
+    ReDim numbers(1 To newCount)
+    ReDim ordered(1 To newCount)
+    Set rowsByBlock = CreateObject("Scripting.Dictionary")
+    Set blocks = New Collection
+    For j = 1 To newCount
+        scope = CStr(newPositions(j, 1))
+        block = RevisionNumberingBlock(newPositions, j)
+        If Not rowsByBlock.Exists(block) Then
+            Set rows = New Collection
+            rowsByBlock.Add block, rows
+            blocks.Add block
+        End If
+        i = CLng(matches(j))
+        If i < 0 Or i > oldCount Then _
+            Err.Raise vbObjectError + 801, "PrepareRevisionNumbering", "Некорректная ссылка на прежнюю позицию."
+        If i > 0 Then
+            If newByOld(i) <> 0 Or StrComp(scope, CStr(oldPositions(i, 1)), vbBinaryCompare) <> 0 Then _
+                Err.Raise vbObjectError + 801, "PrepareRevisionNumbering", "Повторная ссылка или другая область нумерации прежней позиции."
+            position = CLng(oldPositions(i, 2))
+            If Not maxima.Exists(scope) Then _
+                Err.Raise vbObjectError + 801, "PrepareRevisionNumbering", "Отсутствует закреплённый максимум нумерации."
+            If position < 1 Or position > CLng(maxima(scope)) Then _
+                Err.Raise vbObjectError + 801, "PrepareRevisionNumbering", "Прежний номер выходит за закреплённый диапазон."
+            newByOld(i) = j
+            numbers(j) = position
+        End If
+    Next j
+
+    ' Сначала сохраняем порядок прежних строк внутри текущей категории или участка.
+    For i = 1 To oldCount
+        j = newByOld(i)
+        If j > 0 Then
+            Set rows = rowsByBlock(RevisionNumberingBlock(newPositions, j))
+            rows.Add j
+        End If
+    Next i
+
+    ' Новые строки уже отсортированы обычным механизмом. Они идут после прежних в своём блоке.
+    For j = 1 To newCount
+        If numbers(j) = 0 Then
+            scope = CStr(newPositions(j, 1))
+            If Not maxima.Exists(scope) Then maxima.Add scope, 0&
+            If CLng(maxima(scope)) = 2147483647 Then _
+                Err.Raise vbObjectError + 801, "PrepareRevisionNumbering", "Достигнут предел нумерации позиций."
+            numbers(j) = CLng(maxima(scope)) + 1
+            maxima(scope) = numbers(j)
+            Set rows = rowsByBlock(RevisionNumberingBlock(newPositions, j))
+            rows.Add j
+        End If
+    Next j
+    For Each key In blocks
+        Set rows = rowsByBlock(key)
+        For Each rowNumber In rows
+            outputRow = outputRow + 1
+            ordered(outputRow) = CLng(rowNumber)
+        Next rowNumber
+    Next key
+
+    positionNumbers = numbers
+    documentOrder = ordered
+    Set resultingMaxima = maxima
+End Sub
+
+Private Function RevisionNumberingBlock(ByRef rows As Variant, ByVal rowNumber As Long) As String
+    RevisionNumberingBlock = RevisionKeyPart(CStr(rows(rowNumber, 1))) & RevisionKeyPart(CStr(rows(rowNumber, 2)))
+End Function
+
+

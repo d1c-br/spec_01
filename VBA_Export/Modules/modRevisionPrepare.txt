@@ -1,0 +1,427 @@
+==============================================================================
+COMPONENT: modRevisionPrepare   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Подготовленные данные идут в Word и, при успешном выпуске, в служебное хранилище.
+Public Type PreparedRevision
+    plan As RevisionPlan
+    BaseIssue As Long
+    Notes As String
+    items As Variant
+    passports As Variant
+    maxima As Variant
+    changes As Variant
+    order As Variant
+End Type
+
+' Входные строки берутся из подготовленных данных отчёта, в его штатном порядке.
+' Эта процедура не записывает историю и не открывает Word.
+Public Sub PrepareReportRevision(ByVal book As Workbook, ByVal documentCode As String, _
+                                 ByVal action As RevisionAction, ByVal itemRows As Variant, _
+                                 ByVal passportRows As Variant, ByVal Notes As String, _
+                                 ByRef prepared As PreparedRevision)
+    Dim result As PreparedRevision, previousItems As Variant, previousPassports As Variant, previousMaxima As Variant
+    Dim currentItems As Variant, oldMatch As Variant, newMatch As Variant, matches As Variant
+    Dim priorNumbers As Variant, currentBlocks As Variant, numbers As Variant, order As Variant
+    Dim fixedMaxima As Object, maxima As Object, previousNotes As String
+    Dim i As Long, positionColumn As Long, isVt As Boolean
+
+    result.BaseIssue = LatestRegisteredIssue(book, documentCode)
+    result.plan = ResolveRevisionPlan(action, result.BaseIssue)
+    result.Notes = Notes
+    isVt = documentCode = "ВТ"
+    positionColumn = 3
+    If isVt Then positionColumn = 6
+    If result.plan.CompareWith >= 0 Then
+        ReadRevisionSnapshot book, documentCode, result.plan.CompareWith, previousItems, previousPassports, previousMaxima
+        previousNotes = RegisteredRevisionNotes(book, documentCode, result.plan.CompareWith)
+    End If
+
+    Set fixedMaxima = CreateObject("Scripting.Dictionary")
+    If Not IsEmpty(previousMaxima) Then
+        For i = 1 To UBound(previousMaxima, 1)
+            fixedMaxima.Add CStr(previousMaxima(i, 3)), CLng(previousMaxima(i, 4))
+        Next i
+    End If
+    currentItems = itemRows
+    result.passports = passportRows
+    If isVt Then
+        If Not IsEmpty(result.passports) Then
+            For i = 1 To UBound(result.passports, 1)
+                result.passports(i, 1) = result.plan.issueNumber
+                EnsureRevisionMaximum fixedMaxima, CStr(result.passports(i, 2))
+            Next i
+        End If
+    Else
+        EnsureRevisionMaximum fixedMaxima, vbNullString
+    End If
+
+    ReadRevisionPositionInputs previousItems, isVt, True, oldMatch, priorNumbers
+    ReadRevisionPositionInputs currentItems, isVt, False, newMatch, currentBlocks
+    matches = RevisionMatchPositions(oldMatch, newMatch)
+    PrepareRevisionNumbering priorNumbers, currentBlocks, matches, fixedMaxima, numbers, order, maxima
+    result.order = order
+    If Not IsEmpty(currentItems) Then
+        For i = 1 To UBound(currentItems, 1)
+            currentItems(i, 1) = result.plan.issueNumber
+            currentItems(i, positionColumn) = numbers(i)
+        Next i
+    End If
+    If result.plan.RegisterIssue Then
+        result.changes = BuildRevisionRegister(documentCode, result.plan.issueNumber, previousItems, currentItems, _
+                                               matches, previousPassports, result.passports, previousNotes, Notes)
+        result.maxima = PreparedMaximumRows(documentCode, result.plan.issueNumber, maxima)
+    End If
+    result.items = OrderPreparedItems(currentItems, order, positionColumn + 1)
+    prepared = result
+End Sub
+
+Private Sub EnsureRevisionMaximum(ByVal maxima As Object, ByVal scope As String)
+    If Not maxima.Exists(scope) Then maxima.Add scope, 0&
+End Sub
+
+Private Sub ReadRevisionPositionInputs(ByRef items As Variant, ByVal isVt As Boolean, ByVal previous As Boolean, _
+                                       ByRef matchRows As Variant, ByRef numberRows As Variant)
+    Dim comparison() As Variant, numbering() As Variant, nameColumn As Long, i As Long
+    Dim scope As String, note As String, survey As String, technical As String, serviceLife As String
+    If IsEmpty(items) Then Exit Sub
+    nameColumn = 5
+    If isVt Then nameColumn = 8
+    ReDim comparison(1 To UBound(items, 1), 1 To 5)
+    ReDim numbering(1 To UBound(items, 1), 1 To 2)
+    For i = 1 To UBound(items, 1)
+        If isVt Then
+            scope = CStr(items(i, 2))
+            serviceLife = CStr(items(i, 5))
+        End If
+        technical = CStr(items(i, nameColumn))
+        survey = CStr(items(i, nameColumn + 2))
+        note = CStr(items(i, nameColumn + 7))
+        comparison(i, 1) = RevisionPositionGroup(scope, CStr(items(i, nameColumn + 8)), _
+                           items(i, nameColumn + 9), items(i, nameColumn + 10), _
+                           CStr(items(i, nameColumn + 3)), technical)
+        comparison(i, 2) = RevisionKeyPart(technical) & RevisionKeyPart(CStr(items(i, nameColumn + 11)))
+        comparison(i, 3) = RevisionKeyPart(note) & RevisionKeyPart(survey) & _
+                           RevisionKeyPart(serviceLife) & RevisionKeyPart(CStr(items(i, nameColumn + 6)))
+        comparison(i, 4) = note
+        comparison(i, 5) = survey
+        numbering(i, 1) = scope
+        If previous Then
+            numbering(i, 2) = items(i, nameColumn - 2)
+        ElseIf isVt Then
+            numbering(i, 2) = scope
+        Else
+            numbering(i, 2) = items(i, 2)
+        End If
+    Next i
+    matchRows = comparison
+    numberRows = numbering
+End Sub
+
+Private Function OrderPreparedItems(ByRef source As Variant, ByRef order As Variant, ByVal orderColumn As Long) As Variant
+    Dim result() As Variant, i As Long, j As Long, width As Long
+    If IsEmpty(source) Then Exit Function
+    width = UBound(source, 2)
+    ReDim result(1 To UBound(order), 1 To width)
+    For i = 1 To UBound(order)
+        For j = 1 To width
+            result(i, j) = source(order(i), j)
+        Next j
+        result(i, orderColumn) = i
+    Next i
+    OrderPreparedItems = result
+End Function
+
+Private Function RegisteredRevisionNotes(ByVal book As Workbook, ByVal documentCode As String, _
+                                         ByVal issueNumber As Long) As String
+    Dim records As Variant, i As Long
+    records = ReadRevisionTable(book, REVISION_RELEASES)
+    For i = 1 To UBound(records, 1)
+        If CStr(records(i, 1)) = documentCode And records(i, 2) = issueNumber Then
+            RegisteredRevisionNotes = CStr(records(i, 6))
+            Exit Function
+        End If
+    Next i
+End Function
+
+Private Function PreparedMaximumRows(ByVal documentCode As String, ByVal issueNumber As Long, _
+                                      ByVal maxima As Object) As Variant
+    Dim rows() As Variant, key As Variant, i As Long
+    If maxima.count = 0 Then Exit Function
+    ReDim rows(1 To maxima.count, 1 To 4)
+    For Each key In maxima.keys
+        i = i + 1
+        rows(i, 1) = documentCode
+        rows(i, 2) = issueNumber
+        rows(i, 3) = CStr(key)
+        rows(i, 4) = maxima(key)
+    Next key
+    PreparedMaximumRows = rows
+End Function
+
+' СО: порядок категорий и строк совпадает с циклом заполнения таблицы Word.
+Public Function SpecRevisionItems(ByVal ws As Worksheet, ByRef items() As SpecItem, _
+                                  ByVal itemCount As Long, ByVal compactNames As Boolean) As Variant
+    Dim snapshot() As Variant, category As Long, i As Long, rowNumber As Long
+    Dim qtyText As String, massText As String
+    If itemCount = 0 Then Exit Function
+    ReDim snapshot(1 To itemCount, 1 To 16)
+    For category = 1 To 7
+        For i = 1 To itemCount
+            If items(i).SpecSection = category Then
+                rowNumber = rowNumber + 1
+                snapshot(rowNumber, 2) = category
+                qtyText = vbNullString
+                massText = vbNullString
+                If items(i).HasQty Then
+                    qtyText = FormatNumberClean(items(i).QtySum)
+                    If items(i).MassIsValid Then massText = items(i).UnitMassText
+                End If
+                FillRevisionItem ws, snapshot, rowNumber, 5, items(i), compactNames, qtyText, massText
+            End If
+        Next i
+    Next category
+    If rowNumber <> itemCount Then _
+        Err.Raise vbObjectError + 803, "SpecRevisionItems", "В данных СО есть позиция без категории отчёта."
+    SpecRevisionItems = snapshot
+End Function
+
+' ВТ: формирует строки одного участка из уже собранного и отсортированного набора.
+Public Function VtRevisionItems(ByVal ws As Worksheet, ByRef items() As VtItem, _
+                                ByVal itemCount As Long, ByVal sectionId As String, _
+                                ByVal productNumber As String, ByVal sectionNumber As String, _
+                                ByVal compactNames As Boolean) As Variant
+    Dim snapshot() As Variant, i As Long
+    If itemCount = 0 Then Exit Function
+    ReDim snapshot(1 To itemCount, 1 To 19)
+    For i = 1 To itemCount
+        snapshot(i, 2) = sectionId
+        snapshot(i, 3) = productNumber
+        snapshot(i, 4) = sectionNumber
+        snapshot(i, 5) = items(i).serviceLife
+        FillRevisionItem ws, snapshot, i, 8, items(i).order, compactNames, _
+                         VtQuantity(items(i)), ReportMassText(items(i).order)
+    Next i
+    VtRevisionItems = snapshot
+End Function
+
+' Паспорт использует те же значения и точность, что и вложенная таблица ВТ.
+Public Function VtRevisionPassport(ByVal ws As Worksheet, ByVal sectionRow As Long, _
+                                   ByVal sectionId As String, ByVal productNumber As String) As Variant
+    Dim snapshot(1 To 1, 1 To 22) As Variant, values As Variant, i As Long
+    values = VtPassportValues(ws, sectionRow)
+    snapshot(1, 2) = sectionId
+    snapshot(1, 3) = productNumber
+    snapshot(1, 4) = values(1)
+    snapshot(1, 5) = values(0)
+    For i = 2 To UBound(values)
+        snapshot(1, i + 4) = values(i)
+    Next i
+    VtRevisionPassport = snapshot
+End Function
+
+Private Sub FillRevisionItem(ByVal ws As Worksheet, ByRef snapshot() As Variant, _
+                             ByVal rowNumber As Long, ByVal nameColumn As Long, ByRef item As SpecItem, _
+                             ByVal compactNames As Boolean, ByVal qtyText As String, ByVal massText As String)
+    Dim r As Long, itemType As String, localCode As String
+    snapshot(rowNumber, nameColumn) = item.NameText
+    If compactNames Then
+        snapshot(rowNumber, nameColumn + 1) = CompactSpecName(item.NameText)
+    Else
+        snapshot(rowNumber, nameColumn + 1) = item.NameText
+    End If
+    snapshot(rowNumber, nameColumn + 2) = item.QuizSheet
+    snapshot(rowNumber, nameColumn + 3) = item.unitText
+    If item.HasQty Then snapshot(rowNumber, nameColumn + 4) = item.QtySum
+    snapshot(rowNumber, nameColumn + 5) = qtyText
+    snapshot(rowNumber, nameColumn + 6) = massText
+    snapshot(rowNumber, nameColumn + 7) = item.NoteText
+    r = item.RevisionSourceRow
+    If r = 0 Then
+        itemType = "АКЗ"
+    Else
+        itemType = UCase$(Trim$(ReadColStr(ws, r, col("Тип"))))
+        localCode = LocalNonstandardType(ws, r)
+        If Len(localCode) > 0 Then
+            itemType = "НЕСТАНДАРТ:" & localCode
+        ElseIf IsOutsideBase(itemType, ReadColStr(ws, r, col("Статус"))) Then
+            itemType = "ВНЕ БАЗЫ:" & itemType
+        End If
+        snapshot(rowNumber, nameColumn + 9) = PositiveCellValue(ws.cells(r, col("D")).Value2)
+        snapshot(rowNumber, nameColumn + 10) = PositiveCellValue(ws.cells(r, col("DN")).Value2)
+        snapshot(rowNumber, nameColumn + 11) = item.fittingVariant
+    End If
+    snapshot(rowNumber, nameColumn + 8) = itemType
+End Sub
+
+' Ключ словаря — строка паспорта. Планирование не меняет лист и сохраняет сортировку ВТ.
+Public Function PlanVtSectionIds(ByVal ws As Worksheet, ByVal passportRows As Collection) As Object
+    Dim identifiers As Object, used As Object, history As Variant, marks As Variant, stored As Variant
+    Dim r As Long, lastRow As Long, highest As Long, n As Long, id As String, passportRow As Variant
+    Set identifiers = CreateObject("Scripting.Dictionary")
+    Set used = CreateObject("Scripting.Dictionary")
+    history = ReadRevisionTable(ws.Parent, REVISION_NUMBERS)
+    If Not IsEmpty(history) Then
+        For r = 1 To UBound(history, 1)
+            If CStr(history(r, 1)) = "ВТ" Then
+                n = VtSectionSequence(CStr(history(r, 3)))
+                If n > highest Then highest = n
+            End If
+        Next r
+    End If
+
+    lastRow = ws.cells(ws.rows.count, MARKCOL).End(xlUp).row
+    If lastRow < 2 Then lastRow = 2
+    marks = ws.cells(1, MARKCOL).Resize(lastRow).Value2
+    stored = ws.cells(1, REVISION_SECTION_ID_COL).Resize(lastRow).Value2
+    For r = 1 To lastRow
+        If marks(r, 1) = "SEC" Then
+            id = CStr(stored(r, 1))
+            If Len(id) > 0 Then
+                n = VtSectionSequence(id)
+                If used.Exists(id) Then _
+                    Err.Raise vbObjectError + 804, "PlanVtSectionIds", _
+                              "Повтор внутреннего идентификатора участка в строках " & used(id) & " и " & r & "."
+                used.Add id, r
+                If n > highest Then highest = n
+            End If
+        End If
+    Next r
+    For Each passportRow In passportRows
+        r = CLng(passportRow)
+        If r < 1 Or r > lastRow Then _
+            Err.Raise vbObjectError + 804, "PlanVtSectionIds", "Строка паспорта находится за пределами рабочего листа."
+        If marks(r, 1) <> "SEC" Then _
+            Err.Raise vbObjectError + 804, "PlanVtSectionIds", "В строке " & r & " отсутствует паспорт участка."
+        id = CStr(stored(r, 1))
+        If Len(id) = 0 Then
+            If highest = 2147483647 Then _
+                Err.Raise vbObjectError + 804, "PlanVtSectionIds", "Достигнут предел внутренних идентификаторов участков."
+            highest = highest + 1
+            id = "VT-" & CStr(highest)
+        End If
+        identifiers.Add r, id
+    Next passportRow
+    Set PlanVtSectionIds = identifiers
+End Function
+
+Private Function VtSectionSequence(ByVal id As String) As Long
+    Dim digits As String, n As Double
+    digits = Mid$(id, 4)
+    If Left$(id, 3) = "VT-" And Len(digits) >= 1 And Len(digits) <= 10 Then
+        If Not digits Like "*[!0-9]*" Then
+            n = val(digits)
+            If n >= 1 And n <= 2147483647 Then
+                If digits = CStr(CLng(n)) Then
+                    VtSectionSequence = CLng(n)
+                    Exit Function
+                End If
+            End If
+        End If
+    End If
+    Err.Raise vbObjectError + 804, "PlanVtSectionIds", "Некорректный внутренний идентификатор участка «" & id & "»."
+End Function
+
+' Обычная вставка целых строк копирует и скрытую ячейку. Сбрасываем её только
+' у получателя, если тот же идентификатор остался на паспорте вне области вставки.
+Public Sub ClearCopiedVtSectionIds(ByVal ws As Worksheet, ByVal changed As Range, ByRef marks As Variant)
+    Dim changedIds As Range, slot As Range, copied As Collection, idsOutside As Object
+    Dim stored As Variant, id As String, r As Long, lastRow As Long, eventsWereEnabled As Boolean
+    Dim failureNumber As Long, failureText As String
+
+    lastRow = UBound(marks, 1)
+    Set changedIds = Intersect(changed, ws.cells(1, REVISION_SECTION_ID_COL).Resize(lastRow))
+    If changedIds Is Nothing Then Exit Sub
+    Set copied = New Collection
+    For Each slot In changedIds.cells
+        If marks(slot.row, 1) = "SEC" Then
+            id = CStr(slot.Value2)
+            If Len(id) > 0 Then copied.Add slot
+        End If
+    Next slot
+    If copied.count = 0 Then Exit Sub
+
+    Set idsOutside = CreateObject("Scripting.Dictionary")
+    stored = ws.cells(1, REVISION_SECTION_ID_COL).Resize(lastRow).Value2
+    For r = 1 To lastRow
+        If marks(r, 1) = "SEC" Then
+            id = CStr(stored(r, 1))
+            If Len(id) > 0 Then
+                If Intersect(ws.cells(r, REVISION_SECTION_ID_COL), changedIds) Is Nothing Then idsOutside(id) = True
+            End If
+        End If
+    Next r
+    eventsWereEnabled = Application.EnableEvents
+    On Error GoTo failed
+    Application.EnableEvents = False
+    For Each slot In copied
+        If idsOutside.Exists(CStr(slot.Value2)) Then slot.ClearContents
+    Next slot
+    Application.EnableEvents = eventsWereEnabled
+    Exit Sub
+failed:
+    failureNumber = Err.number
+    failureText = Err.Description
+    Application.EnableEvents = eventsWereEnabled
+    Err.Raise failureNumber, "ClearCopiedVtSectionIds", failureText
+End Sub
+
+' Вызывается после успешного SaveAs документа Word. Сохраняет историю зарегистрированного выпуска.
+Public Sub CommitPreparedReport(ByVal book As Workbook, ByVal documentCode As String, _
+                                ByRef revision As PreparedRevision, ByVal wordPath As String, _
+                                ByVal author As String, ByVal permitNumber As String, ByVal permitDate As String, _
+                                Optional ByVal sectionIds As Object, _
+                                Optional ByVal stampRequisites As Variant, Optional ByVal stampSheet As Worksheet, _
+                                Optional ByVal stampRows As Variant)
+    Dim fs As Object, release(1 To 1, 1 To 8) As Variant
+    Dim errorNumber As Long, errorText As String
+    If Not revision.plan.RegisterIssue Then _
+        Err.Raise vbObjectError + 805, "CommitPreparedReport", "Рабочий вывод не регистрируется."
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If Not fs.FileExists(wordPath) Then _
+        Err.Raise vbObjectError + 805, "CommitPreparedReport", "Файл Word не найден. Выпуск не зарегистрирован."
+
+    On Error GoTo failed
+    If book.ReadOnly Or Len(book.path) = 0 Then _
+        Err.Raise vbObjectError + 805, , "Для регистрации нужна сохранённая книга Excel с доступом на запись."
+    If LatestRegisteredIssue(book, documentCode) <> revision.BaseIssue Then _
+        Err.Raise vbObjectError + 805, , "История изменилась после подготовки документа. Подготовьте выпуск заново."
+    author = Trim$(author)
+    If Len(author) = 0 Then Err.Raise vbObjectError + 805, , "Не указана фамилия ответственного за выпуск."
+
+    release(1, 1) = documentCode
+    release(1, 2) = revision.plan.issueNumber
+    release(1, 3) = author
+    release(1, 4) = permitNumber
+    release(1, 5) = permitDate
+    release(1, 6) = revision.Notes
+    release(1, 7) = 0&
+    release(1, 8) = 0&
+    If Not IsEmpty(revision.items) Then release(1, 7) = UBound(revision.items, 1)
+    If Not IsEmpty(revision.passports) Then release(1, 8) = UBound(revision.passports, 1)
+
+    SaveRevisionHistory book, documentCode, revision.plan.issueNumber, release, revision.items, _
+                        revision.passports, revision.maxima, revision.changes, sectionIds, stampRequisites, stampSheet, stampRows
+    Exit Sub
+
+failed:
+    errorNumber = Err.number
+    errorText = "Файл Word сохранён: " & wordPath & vbCrLf & "Выпуск в Excel не зарегистрирован." & vbCrLf & Err.Description
+    Err.Raise errorNumber, "CommitPreparedReport", errorText
+End Sub
+
+' Зарегистрированные и рабочие документы сохраняются под разными именами.
+Public Function RegisteredRevisionWordPath(ByVal cipher As String, ByVal issueNumber As Long) As String
+    Dim fs As Object, stem As String, candidate As String, suffix As Long
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    stem = OutFolder() & SafeFileName(cipher) & "_Изм." & issueNumber
+    candidate = stem & ".docx"
+    Do While fs.FileExists(candidate) Or fs.FolderExists(candidate)
+        suffix = suffix + 1
+        candidate = stem & " (" & suffix & ").docx"
+    Loop
+    RegisteredRevisionWordPath = candidate
+End Function
+
+

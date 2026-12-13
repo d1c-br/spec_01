@@ -12,6 +12,10 @@ Public Function NumTxt(ByVal v As Variant) As String
     NumTxt = CStr(CDbl(v))
 End Function
 
+Public Function NumTxtOrEmpty(ByVal value As Variant) As String
+    If IsNumeric(value) And Not IsEmpty(value) Then NumTxtOrEmpty = NumTxt(value)
+End Function
+
 Public Function NumKey(ByVal v As Variant) As String
     NumKey = Replace(NumTxt(v), ",", ".")
 End Function
@@ -30,13 +34,13 @@ End Function
 
 ' ==================== Обозначения ====================
 
-Public Function TypeField(ByVal code As String, ByVal colNo As Long) As String
-    TypeField = CStr(SprVal("tTypes", TypeRow(code), colNo))
+Public Function TypeValue(ByVal code As String, ByVal fieldName As String) As String
+    TypeValue = CStr(DirectValue("tTypes", TypeRow(code), fieldName))
 End Function
 
 Public Function BuildFromDict(ByVal code As String, ByVal tk As Object) As String
     Dim m As String, k As Variant
-    m = TypeField(code, 3)
+    m = TypeValue(code, "Маска")
     ' Маска справочника использует русские имена параметров.
     Dim aliases As Variant, pair As Variant, token As Variant
     aliases = Array("GRP|ГруппаПоставки", "ST|Сталь", "TTG|НД_ТТ_каталога", _
@@ -47,8 +51,8 @@ Public Function BuildFromDict(ByVal code As String, ByVal tk As Object) As Strin
         pair = Split(token, "|")
         If tk.Exists(pair(0)) Then m = Replace(m, "{" & pair(1) & "}", CStr(tk(pair(0))))
     Next token
-    m = Replace(m, "{НД_сорт}", TypeField(code, 4))
-    m = Replace(m, "{НД_ТТ}", TypeField(code, 5))
+    m = Replace(m, "{НД_сорт}", TypeValue(code, "НД_сорт"))
+    m = Replace(m, "{НД_ТТ}", TypeValue(code, "НД_ТТ"))
     ' Уточнение длины добавляет TransDes при нескольких вариантах.
     m = Replace(m, "{ДлинаПриНеоднозначности}", "")
     For Each k In tk.keys
@@ -57,27 +61,19 @@ Public Function BuildFromDict(ByVal code As String, ByVal tk As Object) As Strin
     BuildFromDict = Trim$(m)
 End Function
 
-Public Function BuildDes(ByVal code As String, ByVal d As Variant, ByVal s As Variant, _
-                         ByVal grp As String, ByVal st As String) As String
-    Dim tk As Object
-    Set tk = CreateObject("Scripting.Dictionary")
-    tk("D") = NumTxt(d): tk("S") = NumTxt(s): tk("GRP") = grp: tk("ST") = st
-    BuildDes = BuildFromDict(code, tk)
-End Function
-
 ' ==================== Очистка и открытие форм ====================
 
 Public Sub ClearPosParams(ByVal r As Long)
     Dim nm As Variant, i As Long, ws As Worksheet
     Set ws = ShSv()
-    ws.Cells(r, VALVE_CANONICAL_COL).ClearContents
+    ws.cells(r, VALVE_CANONICAL_COL).ClearContents
         nm = Array("Тип", "D", "S", "Угол", "D2", "S2", "DN", "PN", "ТипФ", "Ряд", _
                "Исполн", "ГрК", "Группа", "Сталь", "Сталь2", "ТипО", "Высота", _
                "КлючБазы", "КлючПозиции", "Площадь", "Объём", "Длина", "ПарамАрм", _
                "DNсорт", "ПорядокГруппы", "Масса 1 ед", "Статус", "Подк")
     For i = 0 To UBound(nm)
         On Error Resume Next
-        ws.Cells(r, col(CStr(nm(i)))).MergeArea.ClearContents
+        ws.cells(r, col(CStr(nm(i)))).MergeArea.ClearContents
         On Error GoTo 0
     Next i
 End Sub
@@ -143,7 +139,7 @@ End Function
 Public Sub ДиагностикаКода()
     Dim r As Long, c As String, msg As String
     For r = 1 To SprRows("tTypes")
-        c = CStr(SprVal("tTypes", r, 1))
+        c = CStr(DirectValue("tTypes", r, "Код"))
         msg = msg & r & ": [" & c & "] len=" & Len(c) & " -> " & CharCodes(c) & vbCrLf
     Next r
     MsgBox msg, vbInformation, "Коды в tTypes"
@@ -155,77 +151,43 @@ End Sub
 
 Public Function BlindFlRow(ByVal dn As Double, ByVal pn As Double, _
                            Optional ByVal surfaceCode As String = "", Optional ByVal seriesNo As Long = 1) As Long
-    Dim r As Long, key As String
-    key = "BLIND_FL|" & NumKey(dn) & "|" & NumKey(pn) & "|" & seriesNo & "|"
-    UseBase "BLIND_FL"
-    For r = 1 To BRows()
-        If Left$(CStr(BVal(r, 6)), Len(key)) = key Then
-            If Len(surfaceCode) = 0 Or CStr(BVal(r, 4)) = surfaceCode Then
-                BlindFlRow = r
-                Exit Function
-            End If
-        End If
-    Next r
-End Function
-
-' Имя модуля сохранено для квалифицированного вызова из frmValve.
-
-Public Function BlindIntExists(ByVal dn As Double, ByVal pn As Double, ByVal execStr As String) As Boolean
-    Dim r As Long
-    UseBase "BLIND_INT"
-    For r = 1 To BRows()
-    If CStr(BVal(r, 1)) = "1" And CStr(BVal(r, 2)) = execStr And _
-Abs(BNum(r, 3, "tBlinds_Int") - dn) < 0.001 And _
-Abs(BNum(r, 4, "tBlinds_Int") - pn) < 0.001 Then
-    BlindIntExists = True
-    Exit Function
+    Dim keys As Collection, key As String
+    If Len(surfaceCode) > 0 Then
+        key = "BLIND_FL|" & NumKey(dn) & "|" & NumKey(pn) & "|" & NumKey(seriesNo) & "|" & surfaceCode
+    Else
+        ' Без заданной поверхности прежний расчёт комплекта брал первую строку ряда.
+        Set keys = CatalogValues("BLIND_FL", "Ключ", "DN", dn, "PN", pn, "Ряд", seriesNo)
+        If keys.count = 0 Then Exit Function
+        key = CStr(keys(1))
     End If
-    Next r
+    BlindFlRow = FindCatalogRow("BLIND_FL", key)
 End Function
 
-' Имя модуля сохранено для квалифицированного вызова из frmValve.
+' Точки вызова frmValve сохранены.
+Public Function BlindIntExists(ByVal dn As Double, ByVal pn As Double, ByVal execStr As String) As Boolean
+    BlindIntExists = (BlindIntExecRow(1, dn, pn, execStr) > 0)
+End Function
 
 Public Function BlindFlExists(ByVal dn As Double, ByVal pn As Double) As Boolean
-    Dim r As Long
-    UseBase "BLIND_FL"
-    For r = 1 To BRows()
-    If Abs(BNum(r, 1, "tBlindsFl") - dn) < 0.001 And _
-Abs(BNum(r, 2, "tBlindsFl") - pn) < 0.001 And _
-CStr(BVal(r, 3)) = "1" Then
-    BlindFlExists = True
-    Exit Function
-    End If
-    Next r
+    BlindFlExists = (BlindFlRow(dn, pn) > 0)
 End Function
 
-' Имя модуля сохранено для квалифицированного вызова из frmValve.
-
 Public Function FlangeExists(ByVal dn As Double, ByVal pn As Double, _
-ByVal typ As String, ByVal upl As String) As Boolean
-    Dim r As Long, u As String
-    u = IIf(Left$(upl, 1) = "E", "E", "B")
-    UseBase "FLANGE"
-    For r = 1 To BRows()
-    If Abs(BNum(r, 1, "tFlanges") - dn) < 0.001 And _
-Abs(BNum(r, 2, "tFlanges") - pn) < 0.001 And _
-CStr(BVal(r, 3)) = typ And CStr(BVal(r, 4)) = u Then
-    FlangeExists = True
-    Exit Function
-    End If
-    Next r
+                             ByVal typ As String, ByVal upl As String) As Boolean
+    FlangeExists = (FlangeRow(dn, pn, typ, IIf(Left$(upl, 1) = "E", "E", "B")) > 0)
 End Function
 
 Public Sub ClearTechParams(ByVal r As Long)
     Dim nm As Variant, i As Long, ws As Worksheet
     Set ws = ShSv()
-    ws.Cells(r, VALVE_CANONICAL_COL).ClearContents
+    ws.cells(r, VALVE_CANONICAL_COL).ClearContents
     nm = Array("Тип", "D", "S", "Угол", "D2", "S2", "DN", "PN", "ТипФ", "УплПов", "Ряд", _
 "Исполн", "ГрК", "Группа", "Сталь", "Сталь2", "ТипО", "Высота", _
 "КлючБазы", "КлючПозиции", "Площадь", "Объём", "Длина", "ПарамАрм", _
 "DNсорт", "ПорядокГруппы", "Статус", "Подк")
     For i = 0 To UBound(nm)
     On Error Resume Next
-    ws.Cells(r, col(CStr(nm(i)))).MergeArea.ClearContents
+    ws.cells(r, col(CStr(nm(i)))).MergeArea.ClearContents
     On Error GoTo 0
     Next i
 End Sub

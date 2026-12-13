@@ -49,7 +49,7 @@ restore:
     If errorCode <> 0 Then Err.Raise errorCode, "modStampSync.SyncStampEdit", errorText
     Exit Sub
 failed:
-    errorCode = Err.Number
+    errorCode = Err.number
     errorText = Err.Description
     Resume restore
 End Sub
@@ -65,8 +65,8 @@ Public Sub СкопироватьДанныеШтампов()
     Application.EnableEvents = False
     For rowNo = 6 To 11
         For Each columnNo In Array(1, 3, 5, 6)
-            WriteStampValue pipeStamp.Cells(rowNo, CLng(columnNo)), _
-                sourceStamp.Cells(rowNo, CLng(columnNo)).Value2
+            WriteStampValue pipeStamp.cells(rowNo, CLng(columnNo)), _
+                sourceStamp.cells(rowNo, CLng(columnNo)).Value2
         Next columnNo
     Next rowNo
 restore:
@@ -74,23 +74,23 @@ restore:
     If errorCode <> 0 Then Err.Raise errorCode, "modStampSync.СкопироватьДанныеШтампов", errorText
     Exit Sub
 failed:
-    errorCode = Err.Number
+    errorCode = Err.number
     errorText = Err.Description
     Resume restore
 End Sub
 
-Private Sub WriteStampValue(ByVal destination As Range, ByVal fieldValue As Variant)
-    Select Case VarType(fieldValue)
+Private Sub WriteStampValue(ByVal destination As Range, ByVal FieldValue As Variant)
+    Select Case VarType(FieldValue)
         Case vbEmpty
             destination.MergeArea.ClearContents
         Case vbString
-            If Len(fieldValue) = 0 Then
+            If Len(FieldValue) = 0 Then
                 destination.MergeArea.ClearContents
             Else
-                destination.Value2 = "'" & fieldValue
+                destination.Value2 = "'" & FieldValue
             End If
         Case Else
-            destination.Value2 = fieldValue
+            destination.Value2 = FieldValue
     End Select
 End Sub
 

@@ -15,7 +15,7 @@ Public Function МенюПопап() As Object
     On Error GoTo 0
     If bar Is Nothing Then Exit Function
     For Each Ctl In bar.Controls
-        If CStr(Ctl.tag) = MENU_TAG Then
+        If CStr(Ctl.Tag) = MENU_TAG Then
             Set МенюПопап = Ctl
             Exit Function
         End If
@@ -28,7 +28,7 @@ Public Sub УдалитьКонтекстноеМеню()
     Set bar = Application.CommandBars("Cell")
     If bar Is Nothing Then Exit Sub
     For i = bar.Controls.count To 1 Step -1   ' обратный цикл: удаление во время перебора
-        If CStr(bar.Controls(i).tag) = MENU_TAG Then bar.Controls(i).Delete
+        If CStr(bar.Controls(i).Tag) = MENU_TAG Then bar.Controls(i).Delete
     Next i
     On Error GoTo 0
 End Sub
@@ -38,52 +38,52 @@ Dim bar As CommandBar, pop As Object, c As Object
 УдалитьКонтекстноеМеню
 Set bar = Application.CommandBars("Cell")
 Set pop = bar.Controls.Add(Type:=CB_POPUP, before:=1)
-pop.Caption = "Сводная спецификация"
-pop.tag = MENU_TAG
+pop.caption = "Сводная спецификация"
+pop.Tag = MENU_TAG
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Редактировать участок…": c.OnAction = "modMenu.MenuSecEdit": c.tag = "tSecEdit"
+c.caption = "Редактировать участок…": c.OnAction = "modMenu.MenuSecEdit": c.Tag = "tSecEdit"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Добавить участок выше": c.OnAction = "modMenu.MenuSecAbove": c.tag = "tSecAbove"
+c.caption = "Добавить участок выше": c.OnAction = "modMenu.MenuSecAbove": c.Tag = "tSecAbove"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Добавить участок ниже": c.OnAction = "modMenu.MenuSecBelow": c.tag = "tSecBelow"
+c.caption = "Добавить участок ниже": c.OnAction = "modMenu.MenuSecBelow": c.Tag = "tSecBelow"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Удалить участок…": c.OnAction = "modMenu.MenuSecDel": c.tag = "tSecDel"
+c.caption = "Удалить участок…": c.OnAction = "modMenu.MenuSecDel": c.Tag = "tSecDel"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Редактировать / выбрать позицию…": c.OnAction = "modMenu.MenuPosEdit": c.tag = "tPosEdit"
+c.caption = "Редактировать / выбрать позицию…": c.OnAction = "modMenu.MenuPosEdit": c.Tag = "tPosEdit"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Добавить позицию выше": c.OnAction = "modMenu.MenuPosAddAbove": c.tag = "tPosAddAbove"
+c.caption = "Добавить позицию выше": c.OnAction = "modMenu.MenuPosAddAbove": c.Tag = "tPosAddAbove"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Добавить позицию ниже": c.OnAction = "modMenu.MenuPosAdd": c.tag = "tPosAdd"
+c.caption = "Добавить позицию ниже": c.OnAction = "modMenu.MenuPosAdd": c.Tag = "tPosAdd"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Вставить пустую строку выше": c.OnAction = "modMenu.MenuRowInsertAbove": c.tag = "tRowInsAbove"
+c.caption = "Вставить пустую строку выше": c.OnAction = "modMenu.MenuRowInsertAbove": c.Tag = "tRowInsAbove"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Вставить пустую строку ниже": c.OnAction = "modMenu.MenuRowInsert": c.tag = "tRowIns"
+c.caption = "Вставить пустую строку ниже": c.OnAction = "modMenu.MenuRowInsert": c.Tag = "tRowIns"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Очистить позицию": c.OnAction = "modMenu.MenuPosClear": c.tag = "tPosClear"
+c.caption = "Очистить позицию": c.OnAction = "modMenu.MenuPosClear": c.Tag = "tPosClear"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Удалить строку позиции": c.OnAction = "modMenu.MenuRowDel": c.tag = "tRowDel"
+c.caption = "Удалить строку позиции": c.OnAction = "modMenu.MenuRowDel": c.Tag = "tRowDel"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Добавить во временную базу…": c.OnAction = "modMenu.MenuTempAdd": c.tag = "tTemp": c.BeginGroup = True
+c.caption = "Добавить во временную базу…": c.OnAction = "modMenu.MenuTempAdd": c.Tag = "tTemp": c.BeginGroup = True
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Сортировать участок": c.OnAction = "modMenu.MenuSort": c.tag = "tSort": c.BeginGroup = True
+c.caption = "Сортировать участок": c.OnAction = "modMenu.MenuSort": c.Tag = "tSort": c.BeginGroup = True
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Сортировать ВСЕ участки…": c.OnAction = "modMenu.MenuSortAll": c.tag = "tSortAll"
+c.caption = "Сортировать ВСЕ участки…": c.OnAction = "modMenu.MenuSortAll": c.Tag = "tSortAll"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Добавить участок здесь (в разделитель)": c.OnAction = "modMenu.MenuGapAdd": c.tag = "tGapAdd"
+c.caption = "Добавить участок здесь (в разделитель)": c.OnAction = "modMenu.MenuGapAdd": c.Tag = "tGapAdd"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Добавить участок": c.OnAction = "modMenu.MenuFreeAdd": c.tag = "tFreeAdd"
+c.caption = "Добавить участок": c.OnAction = "modMenu.MenuFreeAdd": c.Tag = "tFreeAdd"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Пересчитать испытания": c.OnAction = "modLayoutPressure.ПересчитатьИспытания": c.tag = "tCalc": c.BeginGroup = True
+c.caption = "Пересчитать испытания": c.OnAction = "modLayoutPressure.ПересчитатьИспытания": c.Tag = "tCalc": c.BeginGroup = True
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Перерисовать границы": c.OnAction = "modLayoutSections.ДобавитьРазделители": c.tag = "tBorders"
+c.caption = "Перерисовать границы": c.OnAction = "modLayoutSections.ДобавитьРазделители": c.Tag = "tBorders"
 Set c = pop.Controls.Add(Type:=CB_BUTTON)
-c.Caption = "Выпустить документ…": c.OnAction = "modWordStamp.ВыбратьВыходнойДокумент": c.tag = "tExport": c.BeginGroup = True
+c.caption = "Выпустить документ…": c.OnAction = "modWordStamp.ВыбратьВыходнойДокумент": c.Tag = "tExport": c.BeginGroup = True
 End Sub
 
 Public Sub МенюВидимость(ByVal show As Boolean)
     Dim pop As Object
     Set pop = МенюПопап()
-    If Not pop Is Nothing Then pop.Visible = show
+    If Not pop Is Nothing Then pop.visible = show
 End Sub
 
 Public Sub МенюПрименитьЗону(ByVal z As String, Optional ByVal tempState As String = "")
@@ -92,7 +92,7 @@ Dim arr As Variant, i As Long
 Set pop = МенюПопап()
 If pop Is Nothing Then Exit Sub
 For Each Ctl In pop.Controls
-Ctl.Visible = False
+Ctl.visible = False
 Next Ctl
 Select Case z
 Case "SEC": tags = "tSecEdit,tSecAbove,tSecBelow,tSecDel,tSort,tSortAll,tCalc,tBorders"
@@ -105,27 +105,27 @@ tags = tags & ",tExport"
 arr = Split(tags, ",")
 For Each Ctl In pop.Controls
 For i = 0 To UBound(arr)
-If CStr(Ctl.tag) = arr(i) Then
-Ctl.Visible = True
+If CStr(Ctl.Tag) = arr(i) Then
+Ctl.visible = True
 Exit For
 End If
 Next i
 Next Ctl
 For Each Ctl In pop.Controls
-If CStr(Ctl.tag) = "tTemp" Then Set cTemp = Ctl: Exit For
+If CStr(Ctl.Tag) = "tTemp" Then Set cTemp = Ctl: Exit For
 Next Ctl
 If Not cTemp Is Nothing Then
 If z = "POS" And Len(tempState) > 0 Then
-cTemp.Visible = True
+cTemp.visible = True
 If tempState = "SENT" Then
-cTemp.Caption = "Уже есть во временной базе"
+cTemp.caption = "Уже есть во временной базе"
 cTemp.Enabled = False
 Else
-cTemp.Caption = "Добавить во временную базу…"
+cTemp.caption = "Добавить во временную базу…"
 cTemp.Enabled = True
 End If
 Else
-cTemp.Visible = False
+cTemp.visible = False
 End If
 End If
 End Sub
@@ -164,7 +164,7 @@ Public Sub MenuPosEdit()
     Dim h As Long, k As String
     h = modLayout.HdrOf(ActiveCell.row)
     If h = 0 Then MsgBox "Курсор не на строке позиции.", vbExclamation: Exit Sub
-    k = CStr(ActiveCell.Worksheet.Cells(ActiveCell.row, modLayout.col("Тип")).value)
+    k = CStr(ActiveCell.Worksheet.cells(ActiveCell.row, modLayout.col("Тип")).value)
     If Len(k) > 0 Then modEngine.OpenByType k, ActiveCell Else modEngine.PickAndOpen ActiveCell
 End Sub
 
@@ -173,7 +173,7 @@ Public Sub MenuPosAddAbove()
     r = ActiveCell.row
     If modLayout.HdrOf(r) = 0 Then MsgBox "Курсор не на строке позиции.", vbExclamation: Exit Sub
     modLayoutPositions.ВставитьСтрокуПозиции r, True
-    modEngine.PickAndOpen ActiveCell.Worksheet.Cells(r, modLayout.col("Наименование"))
+    modEngine.PickAndOpen ActiveCell.Worksheet.cells(r, modLayout.col("Наименование"))
 End Sub
 
 Public Sub MenuPosAdd()
@@ -181,7 +181,7 @@ Public Sub MenuPosAdd()
     r = ActiveCell.row
     If modLayout.HdrOf(r) = 0 Then MsgBox "Курсор не на строке позиции.", vbExclamation: Exit Sub
     modLayoutPositions.ВставитьСтрокуПозиции r
-    modEngine.PickAndOpen ActiveCell.Worksheet.Cells(r + 1, modLayout.col("Наименование"))
+    modEngine.PickAndOpen ActiveCell.Worksheet.cells(r + 1, modLayout.col("Наименование"))
 End Sub
 
 Public Sub MenuRowInsert()

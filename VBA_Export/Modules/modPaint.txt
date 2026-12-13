@@ -38,37 +38,21 @@ End Function
 
 ' Радиус по каталожной записи 90° используется при любом угле.
 Public Function ElbowRadiusMm(ByVal ws As Worksheet, ByVal r As Long, ByVal code As String) As Double
-    Dim i As Long, key As String
-    key = code & "|" & NumKey(ws.Cells(r, col("D")).Value2) & "|" & NumKey(ws.Cells(r, col("S")).Value2) & "|90"
-    UseBase code
-    For i = 1 To BRows()
-        If CStr(BVal(i, 7)) = key Then ElbowRadiusMm = CDbl(BVal(i, 9)): Exit Function
-    Next i
-    Err.Raise vbObjectError + 716, , "Строка " & r & ": нет радиуса отвода " & key
+    Dim catalogRow As Long
+    catalogRow = ElbowCatalogRow(code, CDbl(ws.cells(r, col("D")).Value2), CDbl(ws.cells(r, col("S")).Value2))
+    If catalogRow = 0 Then Err.Raise vbObjectError + 716, , "Строка " & r & ": нет радиуса отвода " & code
+    ElbowRadiusMm = CDbl(CatalogValue(code, catalogRow, "R"))
 End Function
 
 Private Function OuterD(ByVal r As Long) As Double   ' мм
     Dim v As Variant
-    v = ShSv().Cells(r, col("D")).value
+    v = ShSv().cells(r, col("D")).value
     If IsNumeric(v) And Not IsEmpty(v) Then OuterD = CDbl(v)
-End Function
-
-Private Function NomDN(ByVal r As Long) As Double    ' мм
-Dim v As Variant
-v = ShSv().Cells(r, col("DN")).value
-If IsNumeric(v) And Not IsEmpty(v) Then
-If CDbl(v) > 0 Then NomDN = CDbl(v): Exit Function
-End If
-v = ShSv().Cells(r, col("DNсорт")).value
-If IsNumeric(v) And Not IsEmpty(v) Then
-If CDbl(v) > 0 Then NomDN = CDbl(v): Exit Function
-End If
-NomDN = modCategory.DnFromD(OuterD(r))
 End Function
 
 Private Function StoredLenM(ByVal r As Long) As Double   ' м (в базе хранится мм)
     Dim v As Variant
-    v = ShSv().Cells(r, col("Длина")).value
+    v = ShSv().cells(r, col("Длина")).value
     If IsNumeric(v) And Not IsEmpty(v) Then
         If CDbl(v) > 0 Then StoredLenM = CDbl(v) / 1000#
     End If
@@ -79,8 +63,8 @@ Private Function TeeMainLenM(ByVal r As Long, ByRef missing As Boolean) As Doubl
     Dim rr As Long, f As Double
     rr = TeePositionRow(ShSv(), r)
     If rr > 0 Then
-        If IsNumeric(BVal(rr, 6)) Then
-            f = CDbl(BVal(rr, 6))
+        If IsNumeric(CatalogValue("TEE", rr, "F")) Then
+            f = CDbl(CatalogValue("TEE", rr, "F"))
             If f > 0 Then TeeMainLenM = 2# * f / 1000#: Exit Function
         End If
     End If
@@ -89,7 +73,7 @@ End Function
 
 Private Function ElbowAngle(ByVal r As Long, ByRef missing As Boolean) As Double
     Dim v As Variant
-    v = ShSv().Cells(r, col("Угол")).value
+    v = ShSv().cells(r, col("Угол")).value
     If IsNumeric(v) And Not IsEmpty(v) Then
         If CDbl(v) > 0 Then ElbowAngle = CDbl(v): Exit Function
     End If
@@ -102,15 +86,15 @@ Public Function PaintAreaOfRow(ByVal r As Long, ByRef missing As Boolean) As Dou
     Dim ws As Worksheet, code As String, un As String
     Dim dM As Double, dnM As Double, L As Double, q As Double, ang As Double
     Set ws = ShSv()
-    code = UCase$(Trim$(CStr(ws.Cells(r, col("Тип")).value)))
+    code = UCase$(Trim$(CStr(ws.cells(r, col("Тип")).value)))
     If Not PaintableCode(code) Or Len(LocalNonstandardType(ws, r)) > 0 Then Exit Function
-    q = PositiveCellValue(ws.Cells(r, col("Кол-во")).Value2)
+    q = PositiveCellValue(ws.cells(r, col("Кол-во")).Value2)
     If q <= 0 Then Exit Function
     dM = OuterD(r) / 1000#
     If dM <= 0 Then Exit Function
 
     If Left$(code, 4) = "PIPE" Then
-        un = Trim$(CStr(ws.Cells(r, col("Ед.изм.")).value))
+        un = Trim$(CStr(ws.cells(r, col("Ед.изм.")).value))
         If un <> "м" Then Exit Function
         PaintAreaOfRow = PI * dM * q          ' количество уже в метрах
 ElseIf Left$(code, 5) = "ELBOW" Then
@@ -141,10 +125,10 @@ Public Function SectionPaintAreas(ByVal s As Long, ByRef missingRows As Long) As
     Dim a(1 To 3) As Double, miss As Boolean, area As Double, t As Variant
     Set ws = ShSv()
     h = s + 4
-    If CStr(ws.Cells(h, MARKCOL).value) <> "HDR" Then SectionPaintAreas = a: Exit Function
+    If CStr(ws.cells(h, MARKCOL).value) <> "HDR" Then SectionPaintAreas = a: Exit Function
     e = BlockEnd(h)
-    ins = LCase$(Trim$(CStr(ws.Cells(s + 3, 2).value)))
-    flow = CStr(ws.Cells(s, 2).value)
+    ins = LCase$(Trim$(CStr(ws.cells(s + 3, 2).value)))
+    flow = CStr(ws.cells(s, 2).value)
     insulated = (Len(ins) > 0 And InStr(ins, "без изоляции") = 0)
     gas = IsGasFlow(flow)
     For r = h + 1 To e
@@ -170,7 +154,7 @@ Public Function TotalPaintAreas(ByRef missingRows As Long) As Variant
     Set ws = ShSv()
     missingRows = 0
     For r = 1 To LastUsedRow()
-        If CStr(ws.Cells(r, MARKCOL).value) = "SEC" Then
+        If CStr(ws.cells(r, MARKCOL).value) = "SEC" Then
             If Not IsDemolitionSection(r) Then
                 t = SectionPaintAreas(r, missingRows)
                 For i = 1 To 3
