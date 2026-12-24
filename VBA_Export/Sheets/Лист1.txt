@@ -53,13 +53,13 @@ Private Sub Worksheet_BeforeDoubleClick(ByVal target As Range, Cancel As Boolean
     If CStr(cells(target.row, MARKCOL).value) = "GAP" Then Exit Sub
 
     s = SecOfRow(target.row)
-        If s > 0 And target.Column <= 10 Then
+        If s > 0 And target.column <= 10 Then
         Cancel = True
         frmSection.ShowFor target.cells(1, 1)
         Exit Sub
     End If
 
-    If target.Column <> col("Наименование") Then Exit Sub
+    If target.column <> col("Наименование") Then Exit Sub
     h = HdrOf(target.row)
     If h = 0 Then Exit Sub
     Cancel = True
@@ -141,12 +141,12 @@ Private Sub Worksheet_Change(ByVal target As Range)
     For Each cell In rng.cells
 
         ' среды испытаний: "(не проводить)" очищает и среду, и значения испытаний
-        If cell.Column = 5 Or cell.Column = 7 Then
+        If cell.column = 5 Or cell.column = 7 Then
             s = SecOfRow(cell.row)
             If s > 0 And cell.row = s + 2 Then
                 If Trim$(CStr(cell.value)) = "(не проводить)" Then
                     cell.MergeArea.ClearContents
-                    If cell.Column = 5 Then
+                    If cell.column = 5 Then
                         cells(s + 3, 5).ClearContents
                         cells(s + 3, 6).ClearContents
                     Else
@@ -158,13 +158,13 @@ Private Sub Worksheet_Change(ByVal target As Range)
             End If
         End If
 
-        If cell.Column >= 5 And cell.Column <= 7 Then
+        If cell.column >= 5 And cell.column <= 7 Then
             s = SecOfRow(cell.row)
             If s > 0 And cell.row = s + 3 And VarType(cell.Value2) = vbEmpty Then SetTestFormulas s
         End If
 
         ' колонка I: состояние среды / ввод класса ГОСТ / ввод класса ТР ТС
-        If cell.Column = 9 Then
+        If cell.column = 9 Then
             s = SecOfRow(cell.row)
             If s > 0 Then
                 Select Case cell.row
@@ -179,7 +179,7 @@ Private Sub Worksheet_Change(ByVal target As Range)
         End If
 
         ' колонка D: температуры/давления участка -> пересчёт категорий
-        If cell.Column = 4 Then
+        If cell.column = 4 Then
             s = SecOfRow(cell.row)
             If s > 0 And cell.row <= s + 3 Then
                 modCategory.RecalcCategories s
@@ -187,7 +187,7 @@ Private Sub Worksheet_Change(ByVal target As Range)
         End If
 
         ' маска высоты: проставить всем позициям участка и перекрасить дубли
-        If cell.Column = 8 Then
+        If cell.column = 8 Then
             s = SecOfRow(cell.row)
             If s > 0 And cell.row = s + 3 Then
                 modLayoutSections.ПрименитьМаскуВысоты s, Trim$(CStr(cell.value))
@@ -197,7 +197,7 @@ Private Sub Worksheet_Change(ByVal target As Range)
         End If
                         
         ' матрица стыков: проверка соотношений
-        If cell.Column >= JNT_FIRST And cell.Column <= SEC_LAST Then
+        If cell.column >= JNT_FIRST And cell.column <= SEC_LAST Then
             s = SecOfRow(cell.row)
             If s > 0 And (cell.row = s + 1 Or cell.row = s + 2) Then
                 modLayoutWelds.ПроверитьСтыкиУчастка s, True
@@ -205,7 +205,7 @@ Private Sub Worksheet_Change(ByVal target As Range)
         End If
 
         ' наименование: распознавание и перенумерация
-        If cell.Column = cB Then
+        If cell.column = cB Then
             r = cell.row
             h = HdrFast(aMark, r)
             If h > 0 Then
@@ -225,13 +225,13 @@ Private Sub Worksheet_Change(ByVal target As Range)
             End If
 
         ' остальные поля ключа + отметка монтажа: только подсветка
-        ElseIf cell.Column = cQ Or cell.Column = cU Or _
-               cell.Column = cm Or cell.Column = cN Or _
-               cell.Column = modLayout.COL_HEIGHT Then
+        ElseIf cell.column = cQ Or cell.column = cU Or _
+               cell.column = cm Or cell.column = cN Or _
+               cell.column = modLayout.COL_HEIGHT Then
             h = HdrFast(aMark, cell.row)
             If h > 0 Then
-                If cell.Column = cQ Then RefreshValvePositionKey Me, cell.row
-                If cell.Column = cU Or cell.Column = cm Then tempChangedRows(CStr(cell.row)) = cell.row
+                If cell.column = cQ Then RefreshValvePositionKey Me, cell.row
+                If cell.column = cU Or cell.column = cm Then tempChangedRows(CStr(cell.row)) = cell.row
                 If Not dupBlk.Exists(CStr(h)) Then dupBlk.Add CStr(h), h
             End If
         End If
