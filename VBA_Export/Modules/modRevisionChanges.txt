@@ -112,7 +112,7 @@ Public Function RevisionPassportFields(ByRef snapshot As Variant, ByVal rowNumbe
 End Function
 
 ' Сопоставление передаётся в порядке нового снимка. Ноль означает новую позицию.
-' Для Изм. 0 реестр пуст: этот выпуск становится исходным снимком.
+' Вызывается при наличии зарегистрированной базы сравнения.
 Public Function BuildRevisionRegister(ByVal documentCode As String, ByVal issueNumber As Long, _
                                       ByRef oldItems As Variant, ByRef newItems As Variant, _
                                       ByRef matches As Variant, ByRef oldPassports As Variant, _

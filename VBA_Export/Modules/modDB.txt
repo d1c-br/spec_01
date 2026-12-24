@@ -317,10 +317,11 @@ Public Sub ЗагрузитьБазы()
     ЗагрузитьКэшВремБазы
     msg = "Папка баз: " & basePath() & vbCrLf & vbCrLf
 
-    sn = Array("tTypes", "tD", "tGroups", "tSteels")
+    sn = Array("tTypes", "tD", "tGroups", "tSteels", "tPipeSteelGroups")
     For i = 0 To UBound(sn)
         On Error Resume Next
         nr = SprRows(CStr(sn(i)))
+        If Err.number = 0 And CStr(sn(i)) = "tPipeSteelGroups" Then ValidatePipeSteelGroups
         If Err.number <> 0 Then
             msg = msg & CStr(sn(i)) & " -> ОШИБКА: " & Err.Description & vbCrLf
             Err.Clear
@@ -478,6 +479,7 @@ Private Function CatalogFields(ByVal tableName As String, ByVal code As String) 
                 Case "td": CatalogFields = "D|DN"
                 Case "tgroups": CatalogFields = "Группа"
                 Case "tsteels": CatalogFields = "Сталь"
+                Case "tpipesteelgroups": CatalogFields = "НД_ТТ|Группа|Сталь"
                 Case "tnormdocs": CatalogFields = "Префикс"
                 Case "tunits": CatalogFields = "Поле|Единица"
                 Case "tstressprofiles"

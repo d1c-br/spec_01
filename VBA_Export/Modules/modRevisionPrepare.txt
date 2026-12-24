@@ -28,7 +28,7 @@ Public Sub PrepareReportRevision(ByVal book As Workbook, ByVal documentCode As S
     Dim i As Long, positionColumn As Long, isVt As Boolean
 
     result.BaseIssue = LatestRegisteredIssue(book, documentCode)
-    result.plan = ResolveRevisionPlan(action, result.BaseIssue)
+    result.plan = ResolveRevisionPlan(action, result.BaseIssue, InitialRevisionIssue(book, documentCode))
     result.Notes = Notes
     isVt = documentCode = "ВТ"
     positionColumn = 3
@@ -69,7 +69,7 @@ Public Sub PrepareReportRevision(ByVal book As Workbook, ByVal documentCode As S
         Next i
     End If
     If result.plan.RegisterIssue Then
-        result.changes = BuildRevisionRegister(documentCode, result.plan.issueNumber, previousItems, currentItems, _
+        If result.plan.CompareWith >= 0 Then result.changes = BuildRevisionRegister(documentCode, result.plan.issueNumber, previousItems, currentItems, _
                                                matches, previousPassports, result.passports, previousNotes, Notes)
         result.maxima = PreparedMaximumRows(documentCode, result.plan.issueNumber, maxima)
     End If

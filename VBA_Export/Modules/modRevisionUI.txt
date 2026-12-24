@@ -31,7 +31,7 @@ Public Sub RibbonOpenRevisionCenter(ByVal control As Office.IRibbonControl)
     If Len(author) = 0 Then Exit Sub
 
     latest = LatestRegisteredIssue(ThisWorkbook, documentCode)
-    plan = ResolveRevisionPlan(action, latest)
+    plan = ResolveRevisionPlan(action, latest, InitialRevisionIssue(ThisWorkbook, documentCode))
     If Not plan.RegisterIssue Or plan.issueNumber <> expected Then _
         Err.Raise vbObjectError + 808, , "Состояние выпуска изменилось. Откройте окно регистрации заново."
     If documentCode = "СО" Then
@@ -59,7 +59,7 @@ End Sub
 Public Sub RibbonRevisionListEnabled(ByVal control As Office.IRibbonControl, ByRef returnedValue)
     returnedValue = False
     On Error Resume Next
-    returnedValue = (LatestRegisteredIssue(ThisWorkbook, control.Tag) >= 1)
+    returnedValue = True
 End Sub
 
 Public Function ConfirmEmptyNextRevision(ByVal documentCode As String, ByVal issue As Long) As Boolean
@@ -73,7 +73,10 @@ Public Sub RibbonSaveRevisionList(ByVal control As Office.IRibbonControl)
     On Error GoTo failed
     documentCode = control.Tag
     issue = LatestRegisteredIssue(ThisWorkbook, documentCode)
-    If issue < 1 Then Exit Sub
+    If Not RevisionHasComparison(ThisWorkbook, documentCode) Then
+        MsgBox "Для данного выпуска отсутствует база сравнения.", vbInformation, "Регистрация изменений"
+        Exit Sub
+    End If
     If documentCode = "СО" Then
         TryReadRangeText "Штамп_Шифр", cipher
     Else
@@ -89,6 +92,14 @@ Public Sub RibbonSaveRevisionList(ByVal control As Office.IRibbonControl)
     Exit Sub
 failed:
     MsgBox "Перечень изменений не сохранён." & vbCrLf & Err.Description, vbExclamation, "Регистрация изменений"
+End Sub
+
+
+Public Sub RefreshRevisionHistoryRibbon()
+    If Not mRibbon Is Nothing Then
+        mRibbon.InvalidateControl "svodnayaRevisionListSpec"
+        mRibbon.InvalidateControl "svodnayaRevisionListVt"
+    End If
 End Sub
 
 

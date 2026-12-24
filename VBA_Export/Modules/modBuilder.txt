@@ -70,7 +70,7 @@ Private Sub AddCombo(ByVal comp As Object, ByVal nm As String, _
                      ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
     Dim c As Object
     Set c = comp.Designer.Controls.Add("Forms.ComboBox.1")
-    c.name = nm: c.style = 2 ' 2 = DropDownList (только выбор из списка)
+    c.name = nm: c.Style = 2 ' 2 = DropDownList (только выбор из списка)
     c.Left = L: c.Top = t: c.width = w: c.height = h
 End Sub
 
@@ -129,7 +129,7 @@ Private Sub AddComboIn(ByVal host As Object, ByVal nm As String, _
                        ByVal L As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single)
     Dim c As Object
     Set c = host.Controls.Add("Forms.ComboBox.1")
-    c.name = nm: c.style = 2
+    c.name = nm: c.Style = 2
     c.Left = L: c.Top = t: c.width = w: c.height = h
 End Sub
 

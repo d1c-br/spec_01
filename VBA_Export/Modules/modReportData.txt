@@ -287,25 +287,27 @@ End Sub
 Public Function OrderedVtSections(ByVal ws As Worksheet, ByRef problems As String) As Collection
     Dim ordered As New Collection, passportRows As New Collection, keys() As ElementSortKey
     Dim sortedIndex() As Long, firstRows As Object, s As Long, i As Long
-    Dim product As String, sectionNumber As String, pairKey As String
+    Dim product As String, productCode As String, sectionNumber As String, pairKey As String
     Dim validProduct As Boolean, validSection As Boolean
 
     problems = ""
     Set OrderedVtSections = ordered
     Set firstRows = CreateObject("Scripting.Dictionary")
+    firstRows.CompareMode = vbTextCompare
     For s = 1 To LastUsedRow() - 4
         If CStr(ws.cells(s, MARKCOL).Value2) = "SEC" Then
             If Not IsDemolitionSection(s) And CStr(ws.cells(s + 4, MARKCOL).Value2) = "HDR" Then
                 product = ReadColStr(ws, s, 2)
                 sectionNumber = ReadColStr(ws, s, 1)
-                validProduct = (Left$(product, 5) Like "###. " And Len(Trim$(Mid$(product, 6))) > 0)
+                productCode = ProjectProductCode(product)
+                validProduct = (Len(productCode) > 0)
                 validSection = (sectionNumber Like "###")
-                If Not validProduct Then problems = problems & "B" & s & ": требуется номер продукта в формате 001. Наименование. " & _
+                If Not validProduct Then problems = problems & "B" & s & ": требуется обозначение и наименование продукта, например 001. Вода или В1. Вода. " & _
                     "Текущее значение «" & product & "»." & vbCrLf
                 If Not validSection Then problems = problems & "A" & s & ": требуется трёхзначный номер участка. " & _
                     "Текущее значение «" & sectionNumber & "»." & vbCrLf
                 If validProduct And validSection Then
-                    pairKey = Left$(product, 3) & "/" & sectionNumber
+                    pairKey = productCode & "/" & sectionNumber
                     If firstRows.Exists(pairKey) Then
                         problems = problems & "A" & firstRows(pairKey) & ":B" & firstRows(pairKey) & " и A" & s & ":B" & s & _
                             ": повтор пары «продукт / участок» " & pairKey & "." & vbCrLf
@@ -322,8 +324,8 @@ Public Function OrderedVtSections(ByVal ws As Worksheet, ByRef problems As Strin
     ReDim keys(1 To passportRows.count)
     For i = 1 To passportRows.count
         s = CLng(passportRows(i))
-        keys(i).NumberKey(1) = CLng(Left$(ReadColStr(ws, s, 2), 3))
-        keys(i).NumberKey(2) = CLng(ReadColStr(ws, s, 1))
+        FillProductOrder keys(i), ProjectProductCode(ReadColStr(ws, s, 2))
+        keys(i).NumberKey(4) = CLng(ReadColStr(ws, s, 1))
     Next i
     modSort.SortElementOrder keys, passportRows.count, sortedIndex
     For i = 1 To passportRows.count

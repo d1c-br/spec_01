@@ -96,14 +96,10 @@ Optional ByVal author As String = "", Optional ByVal allowEmptyRegister As Boole
             mStep = "подготовка выпуска СО"
             PrepareReportRevision ThisWorkbook, "СО", action, _
                                   SpecRevisionItems(ShSv(), items, itemCnt, compactNames), Empty, notesText, revision
-            If revision.plan.RegisterIssue And revision.plan.issueNumber > 0 And IsEmpty(revision.changes) Then
-                If Not allowEmptyRegister Then
-                    If action = RevisionNextIssue Then
-                        If Not ConfirmEmptyNextRevision("СО", revision.plan.issueNumber) Then Exit Sub
-                    Else
-                        Err.Raise vbObjectError + 805, "RunExport", "Нет содержательных изменений для регистрации СО."
-                    End If
-                End If
+            If action = RevisionFirstIssue And revision.plan.issueNumber > 0 Then _
+                MsgBox "Сведения о предыдущих выпусках отсутствуют. Автоматическое определение изменений и формирование перечня изменений для данного выпуска и его повторных выпусков невозможно", vbInformation, "Регистрация изменений"
+            If action = RevisionNextIssue And IsEmpty(revision.changes) And Not allowEmptyRegister Then
+                If Not ConfirmEmptyNextRevision("СО", revision.plan.issueNumber) Then Exit Sub
             End If
             PrepareRevisionStamp Лист6, "СО", revision, author, largeStamp, smallStamp, stampRequisites
             Set revisionSignatures = PrepareRevisionSignatures(largeStamp)
@@ -181,7 +177,7 @@ Optional ByVal author As String = "", Optional ByVal allowEmptyRegister As Boole
         CommitPreparedReport ThisWorkbook, "СО", revision, outPath, author, permit, dateText, _
                              stampRequisites:=stampRequisites, stampSheet:=Лист6, stampRows:=largeStamp
         issueSaved = True
-        If revision.plan.issueNumber > 0 Then SaveAutomaticRevisionList ThisWorkbook, "СО", outPath
+        If revision.plan.CompareWith >= 0 Then SaveAutomaticRevisionList ThisWorkbook, "СО", outPath
         Tick mStep
     End If
 

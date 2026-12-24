@@ -9,11 +9,12 @@ Private WithEvents mRepeat As MSForms.CommandButton
 Private WithEvents mNext As MSForms.CommandButton
 Private WithEvents mRun As MSForms.CommandButton
 Private WithEvents mCancel As MSForms.CommandButton
+Private WithEvents mHistory As MSForms.CommandButton
 Private WithEvents mSurname As MSForms.TextBox
 Private mCurrentValue As MSForms.label, mNextValue As MSForms.label
 Private mRepeatHint As MSForms.label, mNextHint As MSForms.label, mEffect As MSForms.label
 Private mDocument As String, mAction As RevisionAction, mAccepted As Boolean, mIssue As Long
-Private mSpecLatest As Long, mVtLatest As Long, mLatest As Long
+Private mSpecLatest As Long, mVtLatest As Long, mLatest As Long, mInitial As Long
 Private mInk As Long, mMuted As Long, mBlue As Long, mSelected As Long, mPanel As Long
 
 Public Sub Prepare(ByVal specLatest As Long, ByVal vtLatest As Long)
@@ -84,6 +85,8 @@ Private Sub UserForm_Initialize()
         .Font.name = "Segoe UI": .Font.Size = 11
         .ForeColor = mInk: .BackColor = vbWhite
     End With
+    Set mHistory = PlaceButton("btnHistory", "Управление историей", 20, 466, 160, 28)
+    mHistory.Font.Size = 9
     Set mCancel = PlaceButton("btnCancel", "Отмена", 190, 466, 107, 28)
     Set mRun = PlaceButton("btnRun", "Выполнить выпуск", 307, 466, 165, 28)
     mCancel.Cancel = True
@@ -124,6 +127,7 @@ End Function
 
 Private Sub SelectDocument(ByVal code As String)
     mDocument = code
+    mInitial = InitialRevisionIssue(ThisWorkbook, code)
     If code = "СО" Then mLatest = mSpecLatest Else mLatest = mVtLatest
     PaintChoice mSpec, code = "СО"
     PaintChoice mVt, code = "ВТ"
@@ -137,10 +141,10 @@ Private Sub SelectDocument(ByVal code As String)
     mNextHint.Left = 254
     If mLatest < 0 Then
         mCurrentValue.caption = "Выпусков нет"
-        mNextValue.caption = "Изм. 0"
+        mNextValue.caption = "Изм. " & mInitial
         mNext.Left = 20
         mNextHint.Left = 22
-        mNext.caption = "Выпустить Изм. 0"
+        mNext.caption = "Выпустить Изм. " & mInitial
         mNextHint.caption = "Создать исходный выпуск."
     Else
         mCurrentValue.caption = "Изм. " & mLatest
@@ -159,7 +163,7 @@ End Sub
 
 Private Sub SelectAction(ByVal choice As RevisionAction)
     Dim plan As RevisionPlan
-    plan = ResolveRevisionPlan(choice, mLatest)
+    plan = ResolveRevisionPlan(choice, mLatest, mInitial)
     mAction = choice
     mIssue = plan.issueNumber
     RefreshAction
@@ -172,11 +176,11 @@ Private Sub RefreshAction()
     caption = "Выполнить выпуск"
     Select Case mAction
         Case RevisionFirstIssue
-            effect = "Будет зарегистрирован первоначальный выпуск Изм. 0. Перечень изменений не формируется."
+            effect = "Будет зарегистрирован первоначальный выпуск Изм. " & mIssue & ". Перечень изменений не формируется."
         Case RevisionRepeatIssue
             effect = "Будет повторно зарегистрирован Изм. " & mIssue & _
                      ". Номер выпуска и ранее введённые реквизиты штампа сохранятся. "
-            If mIssue = 0 Then
+            If mIssue = mInitial Then
                 effect = effect & "Документ будет сформирован заново."
             Else
                 effect = effect & "Документ и перечень изменений будут сформированы заново."
@@ -247,6 +251,20 @@ Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
         Cancel = True
         mCancel_Click
     End If
+End Sub
+
+
+
+Private Sub mHistory_Click()
+    Dim dialog As frmRevisionConfirm
+    Set dialog = New frmRevisionConfirm
+    dialog.PrepareHistory mDocument
+    dialog.show vbModal
+    Unload dialog
+    mSpecLatest = LatestRegisteredIssue(ThisWorkbook, "СО")
+    mVtLatest = LatestRegisteredIssue(ThisWorkbook, "ВТ")
+    SelectDocument mDocument
+    RefreshRevisionHistoryRibbon
 End Sub
 
 

@@ -87,13 +87,15 @@ End Function
 
 Public Sub WriteRevisionSnapshotSheets(ByVal book As Workbook, ByVal documentCode As String, ByVal latest As Long, _
                                        ByRef items As Variant, ByRef passports As Variant, ByRef changes As Variant)
-    Dim names As Variant, first As Long, isVt As Boolean, labels As Variant
+    Dim names As Variant, first As Long, isVt As Boolean, labels As Variant, previous As Long
     isVt = documentCode = "ВТ"
     names = RevisionSheetNames()
     If isVt Then first = 3
     labels = RevisionHeaders(REVISION_PASSPORTS)
     WriteSnapshotSheet book.Worksheets(names(first)), isVt, latest, latest, items, passports, labels, changes
-    WriteSnapshotSheet book.Worksheets(names(first + 1)), isVt, latest - 1, latest, items, passports, labels, changes
+    previous = NO_REGISTERED_REVISION
+    If latest > InitialRevisionIssue(book, documentCode) Then previous = latest - 1
+    WriteSnapshotSheet book.Worksheets(names(first + 1)), isVt, previous, latest, items, passports, labels, changes
 End Sub
 
 Private Sub WriteSnapshotSheet(ByVal ws As Worksheet, ByVal isVt As Boolean, ByVal issue As Long, ByVal latest As Long, _
@@ -433,7 +435,8 @@ Private Sub HistoryJournalLayout(ByVal tableName As String, ByRef names As Varia
     End Select
 End Sub
 
-Public Sub WriteRevisionJournal(ByVal book As Workbook, ByVal tableName As String, ByRef rows As Variant)
+Public Sub WriteRevisionJournal(ByVal book As Workbook, ByVal tableName As String, ByRef rows As Variant, _
+                                Optional ByVal selected As String = "")
     Dim names As Variant, map As Variant, captions As Variant, widths As Variant, ws As Worksheet, k As Long
     Dim useRow As Boolean, data() As Variant, matches() As Long, i As Long, j As Long, count As Long
     Dim heading() As Variant, table As ListObject, width As Long, total As Long, lastRow As Long
@@ -444,6 +447,9 @@ Public Sub WriteRevisionJournal(ByVal book As Workbook, ByVal tableName As Strin
     ReDim heading(1 To 1, 1 To width)
     For j = 1 To width: heading(1, j) = captions(j - 1): Next j
     For k = 0 To UBound(names)
+        If tableName = REVISION_RELEASES And Len(selected) > 0 Then
+            If selected <> IIf(k = 0, "СО", "ВТ") Then GoTo nextJournal
+        End If
         Set ws = book.Worksheets(names(k))
         count = 0
         For i = 1 To total
@@ -479,6 +485,7 @@ Public Sub WriteRevisionJournal(ByVal book As Workbook, ByVal tableName As Strin
         End With
         If count > 0 Then ws.cells(DATA_ROW, 1).Resize(count, UBound(widths) + 1).rows.AutoFit
         ws.cells(1, 1).Font.bold = True
+nextJournal:
     Next k
 End Sub
 

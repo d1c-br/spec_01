@@ -110,7 +110,7 @@ Public Function RevisionListPassportText(ByVal fields As Object, ByVal operation
             Case "Участок": AddSentence text, ChangedValue("Нумерация участка изменена", oldValue, newValue)
             Case "Продукт"
                 If ProductName(oldValue) = ProductName(newValue) Then
-                    AddSentence text, ChangedValue("Номер продукта изменён", Left$(oldValue, 3), Left$(newValue, 3))
+                    AddSentence text, ChangedValue("Номер продукта изменён", ProjectProductCode(oldValue), ProjectProductCode(newValue))
                 Else
                     AddSentence text, ChangedValue("Продукт изменён", Quoted(ProductName(oldValue)), Quoted(ProductName(newValue)))
                 End If
@@ -167,7 +167,7 @@ End Function
 
 Private Function ProductName(ByVal value As String) As String
     ProductName = value
-    If Left$(value, 5) Like "###. " Then ProductName = Mid$(value, 6)
+    If Len(ProjectProductCode(value)) > 0 Then ProductName = Mid$(value, InStr(value, ". ") + 2)
 End Function
 
 Private Function ListUnitText(ByVal value As String) As String

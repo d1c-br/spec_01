@@ -2,6 +2,7 @@
 COMPONENT: frmNonstandard   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 
 Private mRow As Long, mEdit As Boolean, mSend As Boolean
 
@@ -36,6 +37,7 @@ End Sub
 
 Private Sub btnSave_Click()
     Dim m As Double, ok As Boolean, selectedCode As String
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
     If Me.cboKind.ListIndex < 0 Or ((Not mEdit Or mSend) And _
        (Len(Trim$(Me.txtName.value)) = 0 Or Len(Trim$(Me.txtUnit.value)) = 0)) Then
         MsgBox "Заполните наименование, единицу измерения и тип.", vbExclamation
@@ -53,6 +55,22 @@ End Sub
 
 Private Sub btnCancel_Click()
     Unload Me
+End Sub
+
+Private Sub UserForm_Initialize()
+    Set mComboSearch = NewComboSearch(Me, "cboKind")
+End Sub
+
+Private Sub cboKind_Change()
+    If Not ComboSearchChanged(mComboSearch, Me.cboKind) Then Exit Sub
+End Sub
+
+Private Sub cboKind_Enter()
+    ComboSearchEnter mComboSearch, Me.cboKind
+End Sub
+
+Private Sub cboKind_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboKind
 End Sub
 
 

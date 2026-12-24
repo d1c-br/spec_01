@@ -2,6 +2,7 @@
 COMPONENT: frmValveM   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 Private mTarget As Range, mLoading As Boolean
 
 
@@ -132,10 +133,14 @@ Private Sub driveChanged()
 End Sub
 
 Private Sub cboDrive_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboDrive) Then Exit Sub
     driveChanged
 End Sub
 
 Private Sub cboDN_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboDN) Then Exit Sub
     If Not mLoading Then
         RefillPN
         UpdateDriveForSize
@@ -144,6 +149,8 @@ Private Sub cboDN_Change()
 End Sub
 
 Private Sub cboPN_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboPN) Then Exit Sub
     If Not mLoading Then
         UpdateDriveForSize
         modValveMass.MassSizeChanged Me, "VALVE_M"
@@ -151,6 +158,8 @@ Private Sub cboPN_Change()
 End Sub
 
 Private Sub cboJoin_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboJoin) Then Exit Sub
     If Not mLoading Then UpdateVisibility
 End Sub
 
@@ -196,6 +205,7 @@ End Sub
 Private Sub btnOK_Click()
     Dim mv As Variant, mode As Long, quiz As String
 
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
     If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 Then
         MsgBox "Выберите DN и PN.", vbExclamation
         Exit Sub
@@ -235,6 +245,94 @@ End Sub
 
 Private Sub btnCancel_Click()
     Unload Me
+End Sub
+
+Private Sub UserForm_Initialize()
+    Set mComboSearch = NewComboSearch(Me, "cboDN|cboJoin|cboKL|cboKlim|cboKorp|cboPN|cboThreadDir|cboDrive")
+End Sub
+
+Private Sub cboDN_Enter()
+    ComboSearchEnter mComboSearch, Me.cboDN
+End Sub
+
+Private Sub cboDN_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboDN
+End Sub
+
+Private Sub cboJoin_Enter()
+    ComboSearchEnter mComboSearch, Me.cboJoin
+End Sub
+
+Private Sub cboJoin_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboJoin
+End Sub
+
+Private Sub cboKL_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboKL) Then Exit Sub
+End Sub
+
+Private Sub cboKL_Enter()
+    ComboSearchEnter mComboSearch, Me.cboKL
+End Sub
+
+Private Sub cboKL_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboKL
+End Sub
+
+Private Sub cboKlim_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboKlim) Then Exit Sub
+End Sub
+
+Private Sub cboKlim_Enter()
+    ComboSearchEnter mComboSearch, Me.cboKlim
+End Sub
+
+Private Sub cboKlim_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboKlim
+End Sub
+
+Private Sub cboKorp_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboKorp) Then Exit Sub
+End Sub
+
+Private Sub cboKorp_Enter()
+    ComboSearchEnter mComboSearch, Me.cboKorp
+End Sub
+
+Private Sub cboKorp_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboKorp
+End Sub
+
+Private Sub cboPN_Enter()
+    ComboSearchEnter mComboSearch, Me.cboPN
+End Sub
+
+Private Sub cboPN_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboPN
+End Sub
+
+Private Sub cboThreadDir_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboThreadDir) Then Exit Sub
+End Sub
+
+Private Sub cboThreadDir_Enter()
+    ComboSearchEnter mComboSearch, Me.cboThreadDir
+End Sub
+
+Private Sub cboThreadDir_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboThreadDir
+End Sub
+
+Private Sub cboDrive_Enter()
+    ComboSearchEnter mComboSearch, Me.cboDrive
+End Sub
+
+Private Sub cboDrive_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboDrive
 End Sub
 
 

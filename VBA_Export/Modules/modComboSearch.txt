@@ -1,0 +1,238 @@
+==============================================================================
+COMPONENT: modComboSearch   TYPE: Module
+==============================================================================
+Option Explicit
+
+' Снимок хранит только полный список активного поля во время поиска.
+Public Function NewComboSearch(ByVal form As Object, ByVal names As String) As Object
+    Dim state As Object, rejected As Object, name As Variant
+    Set state = CreateObject("Scripting.Dictionary")
+    Set rejected = CreateObject("Scripting.Dictionary")
+    state.Add "Busy", False
+    state.Add "Name", ""
+    state.Add "Rejected", rejected
+    For Each name In Split(names, "|")
+        ConfigureSearchCombo form.Controls(CStr(name))
+    Next name
+    Set NewComboSearch = state
+End Function
+
+Public Sub ConfigureSearchCombo(ByVal combo As Object)
+    combo.Style = 0          ' fmStyleDropDownCombo
+    combo.MatchEntry = 2     ' fmMatchEntryNone
+    combo.MatchRequired = False
+End Sub
+
+Private Function DisplayColumn(ByVal combo As Object) As Long
+    If combo.TextColumn > 0 Then DisplayColumn = combo.TextColumn - 1
+End Function
+
+Private Function NumericCombo(ByVal combo As Object) As Boolean
+    Select Case combo.name
+        Case "cboD", "cboD1", "cboDN", "cboPN", "cboS", "cboT", "cboT1", "cboL", "cboLength", "cboAngle"
+            NumericCombo = True
+    End Select
+End Function
+
+Private Function SearchText(ByVal combo As Object, ByVal value As String) As String
+    If NumericCombo(combo) Then value = Replace(value, ",", ".")
+    SearchText = value
+End Function
+
+Private Function ExactText(ByVal combo As Object, ByVal value As String) As String
+    Dim dot As Long
+    value = SearchText(combo, Trim$(value))
+    dot = InStr(value, ".")
+    If dot > 0 And NumericCombo(combo) Then
+        If Not value Like "*[!0-9.]*" And InStr(dot + 1, value, ".") = 0 Then
+            Do While Right$(value, 1) = "0" And Len(value) > dot
+                value = Left$(value, Len(value) - 1)
+            Loop
+            If Right$(value, 1) = "." And Len(value) > 1 Then value = Left$(value, Len(value) - 1)
+        End If
+    End If
+    ExactText = value
+End Function
+
+Private Function RowDisplay(ByVal combo As Object, ByRef rows As Variant, ByVal rowNumber As Long) As String
+    RowDisplay = CStr(rows(rowNumber, DisplayColumn(combo)))
+End Function
+
+' Перенос всех столбцов сохраняет скрытый связанный PN и любые другие столбцы строки.
+Private Sub InstallSearchRows(ByVal combo As Object, ByRef rows As Variant, ByVal query As String, _
+                              Optional ByVal selectedRow As Long = -1)
+    Dim result() As Variant, indices() As Long, n As Long, i As Long, j As Long, column As Long, selected As Long
+    selected = -1
+    combo.Clear
+    If Not IsArray(rows) Then Exit Sub
+    column = UBound(rows, 2)
+    ReDim indices(0 To UBound(rows, 1))
+    For i = 0 To UBound(rows, 1)
+        If Len(Trim$(RowDisplay(combo, rows, i))) > 0 Then
+            If Len(query) = 0 Or InStr(1, SearchText(combo, RowDisplay(combo, rows, i)), _
+                                      SearchText(combo, query), vbTextCompare) > 0 Then
+                indices(n) = i
+                If i = selectedRow Then selected = n
+                n = n + 1
+            End If
+        End If
+    Next i
+    If n = 0 Then Exit Sub
+    ReDim result(0 To n - 1, 0 To column)
+    For i = 0 To n - 1
+        For j = 0 To column
+            result(i, j) = rows(indices(i), j)
+        Next j
+    Next i
+    combo.List = result
+    combo.ListIndex = selected
+End Sub
+
+Public Sub ComboSearchEnter(ByVal state As Object, ByVal combo As Object)
+    Dim previous As Object
+    If state Is Nothing Then Exit Sub
+    If state("Busy") Then Exit Sub
+    If state("Name") = combo.name Then Exit Sub
+    If state.Exists("Rows") Then
+        Set previous = state("Control")
+        ComboSearchExit state, previous
+    End If
+    state("Name") = combo.name
+    If state.Exists("Control") Then state.Remove "Control"
+    state.Add "Control", combo
+    If state("Rejected").Exists(combo.name) Then
+        If combo.ListIndex < 0 Then combo.text = state("Rejected")(combo.name)
+    End If
+End Sub
+
+' True означает, что исходный обработчик может использовать текущее значение.
+Public Function ComboSearchChanged(ByVal state As Object, ByVal combo As Object) As Boolean
+    Dim rows As Variant, query As String, cursor As Long, selection As Long, index As Long
+    Dim selected As Boolean
+    Dim errNumber As Long, errText As String
+    If state Is Nothing Then ComboSearchChanged = True: Exit Function
+    If state("Busy") Then Exit Function
+    ComboSearchChanged = True
+    If state("Name") <> combo.name Then Exit Function
+    query = combo.text
+    ' Во время Change Excel может ещё возвращать индекс прежней строки.
+    If combo.ListIndex >= 0 Then
+        selected = (StrComp(query, CStr(combo.List(combo.ListIndex, DisplayColumn(combo))), vbBinaryCompare) = 0)
+    End If
+    If selected And Not state.Exists("Rows") Then
+        If state("Rejected").Exists(combo.name) Then state("Rejected").Remove combo.name
+        Exit Function
+    End If
+    If state.Exists("Rows") Then
+        rows = state("Rows")
+    Else
+        If combo.ListCount > 0 Then rows = combo.List
+        state.Add "Rows", rows
+    End If
+    On Error GoTo failed
+    state("Busy") = True
+    If selected Then
+        index = FindSearchRow(combo, rows, query, True)
+        InstallSearchRows combo, rows, "", index
+        state.Remove "Rows"
+        If state("Rejected").Exists(combo.name) Then state("Rejected").Remove combo.name
+    ElseIf Len(query) = 0 Then
+        InstallSearchRows combo, rows, ""
+        state.Remove "Rows"
+        If state("Rejected").Exists(combo.name) Then state("Rejected").Remove combo.name
+    Else
+        cursor = combo.SelStart
+        selection = combo.SelLength
+        state("Query") = query
+        InstallSearchRows combo, rows, query
+        combo.text = query
+        If combo.ListCount > 0 Then combo.DropDown
+        combo.SelStart = cursor
+        combo.SelLength = selection
+        ComboSearchChanged = False
+    End If
+    state("Busy") = False
+    Exit Function
+failed:
+    errNumber = Err.number: errText = Err.Description
+    state("Busy") = False
+    Err.Raise errNumber, , errText
+End Function
+
+Private Function FindSearchRow(ByVal combo As Object, ByRef rows As Variant, ByVal text As String, _
+                               Optional ByVal selected As Boolean = False) As Long
+    Dim i As Long, bound As Long, wanted As String, current As String
+    FindSearchRow = -1
+    If Not IsArray(rows) Or Len(Trim$(text)) = 0 Then Exit Function
+    bound = combo.BoundColumn - 1
+    wanted = ExactText(combo, text)
+    For i = 0 To UBound(rows, 1)
+        If StrComp(ExactText(combo, RowDisplay(combo, rows, i)), wanted, vbTextCompare) = 0 Then
+            If selected And bound >= 0 Then
+                If StrComp(CStr(combo.value), CStr(rows(i, bound)), vbBinaryCompare) = 0 Then
+                    FindSearchRow = i
+                    Exit Function
+                End If
+            Else
+                If FindSearchRow >= 0 And bound >= 0 Then
+                    current = CStr(rows(FindSearchRow, bound))
+                    If StrComp(current, CStr(rows(i, bound)), vbBinaryCompare) <> 0 Then FindSearchRow = -1: Exit Function
+                End If
+                FindSearchRow = i
+            End If
+        End If
+    Next i
+End Function
+
+Public Sub ComboSearchExit(ByVal state As Object, ByVal combo As Object)
+    Dim rows As Variant, query As String, index As Long
+    Dim errNumber As Long, errText As String
+    If state Is Nothing Then Exit Sub
+    If state("Busy") Or state("Name") <> combo.name Then Exit Sub
+    state("Name") = ""
+    If state.Exists("Control") Then state.Remove "Control"
+    If Not state.Exists("Rows") Then Exit Sub
+    rows = state("Rows")
+    state.Remove "Rows"
+    query = state("Query")
+    index = FindSearchRow(combo, rows, query)
+    On Error GoTo failed
+    state("Busy") = True
+    InstallSearchRows combo, rows, ""
+    If index < 0 And Len(query) > 0 Then
+        ' Сбрасываем неподтверждённое значение. Кнопка записи потребует явного исправления.
+        combo.text = query
+    End If
+    state("Busy") = False
+    If index >= 0 Then
+        If state("Rejected").Exists(combo.name) Then state("Rejected").Remove combo.name
+        combo.ListIndex = index
+    ElseIf Len(query) > 0 Then
+        combo.text = ""
+        state("Rejected")(combo.name) = query
+    End If
+    Exit Sub
+failed:
+    errNumber = Err.number: errText = Err.Description
+    state("Busy") = False
+    Err.Raise errNumber, , errText
+End Sub
+
+Public Function ComboSearchCanSave(ByVal form As Object, ByVal state As Object) As Boolean
+    Dim key As Variant, query As String, combo As Object
+    If state Is Nothing Then ComboSearchCanSave = True: Exit Function
+    If state.Exists("Rows") Then ComboSearchExit state, form.Controls(CStr(state("Name")))
+    For Each key In state("Rejected").keys
+        Set combo = form.Controls(CStr(key))
+        If combo.Enabled And combo.visible And combo.ListIndex < 0 Then
+            query = state("Rejected")(key)
+            MsgBox "Значение «" & query & "» отсутствует в списке. Выберите допустимый вариант или очистите поле.", vbExclamation
+            combo.SetFocus
+            If combo.text <> query Then combo.text = query
+            Exit Function
+        End If
+    Next key
+    ComboSearchCanSave = True
+End Function
+
+

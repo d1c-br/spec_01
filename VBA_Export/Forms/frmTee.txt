@@ -2,6 +2,7 @@
 COMPONENT: frmTee   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 Private mTarget As Range, mLoading As Boolean
 
 
@@ -97,22 +98,32 @@ Private Sub UpdateSizes(ByVal firstField As Long)
     Preview
 End Sub
 Private Sub cboD_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboD) Then Exit Sub
     UpdateSizes 1
 End Sub
 
 Private Sub cboT_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboT) Then Exit Sub
     UpdateSizes 2
 End Sub
 
 Private Sub cboD1_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboD1) Then Exit Sub
     UpdateSizes 3
 End Sub
 
 Private Sub cboT1_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboT1) Then Exit Sub
     UpdateSizes 4
 End Sub
 
 Private Sub cboSteel_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboSteel) Then Exit Sub
     If Not mLoading Then Preview
 End Sub
 
@@ -180,6 +191,7 @@ End Sub
 
 Private Sub btnOK_Click()
     Dim branchD As Double, branchT As Double
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
     If Not Me.btnOK.Enabled Then Exit Sub
     BranchSizes branchD, branchT
     WriteTee mTarget, CDbl(Me.cboD.value), CDbl(Me.cboT.value), branchD, branchT, Me.cboSteel.value, Me.chkPodk.value
@@ -188,6 +200,50 @@ End Sub
 
 Private Sub btnCancel_Click()
     Unload Me
+End Sub
+
+Private Sub UserForm_Initialize()
+    Set mComboSearch = NewComboSearch(Me, "cboD|cboD1|cboSteel|cboT|cboT1")
+End Sub
+
+Private Sub cboD_Enter()
+    ComboSearchEnter mComboSearch, Me.cboD
+End Sub
+
+Private Sub cboD_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboD
+End Sub
+
+Private Sub cboD1_Enter()
+    ComboSearchEnter mComboSearch, Me.cboD1
+End Sub
+
+Private Sub cboD1_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboD1
+End Sub
+
+Private Sub cboSteel_Enter()
+    ComboSearchEnter mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboSteel_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboT_Enter()
+    ComboSearchEnter mComboSearch, Me.cboT
+End Sub
+
+Private Sub cboT_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboT
+End Sub
+
+Private Sub cboT1_Enter()
+    ComboSearchEnter mComboSearch, Me.cboT1
+End Sub
+
+Private Sub cboT1_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboT1
 End Sub
 
 

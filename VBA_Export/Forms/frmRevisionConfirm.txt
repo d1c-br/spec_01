@@ -4,12 +4,14 @@ COMPONENT: frmRevisionConfirm   TYPE: Form
 Option Explicit
 
 Private mAuthor As String
+Private mHistoryMode As Boolean, mReset As Boolean, mDocument As String
 
 Public Property Get author() As String
     author = mAuthor
 End Property
 
 Public Sub Prepare(ByVal title As String, ByVal effect As String)
+    mHistoryMode = False
     mAuthor = vbNullString
     lblRelease.caption = title
     lblEffect.caption = effect
@@ -18,12 +20,37 @@ Public Sub Prepare(ByVal title As String, ByVal effect As String)
 End Sub
 
 Private Sub txtAuthor_Change()
-    btnOK.Enabled = (Len(Trim$(txtAuthor.value)) > 0)
+    If mHistoryMode Then
+        If mReset Then
+            btnOK.Enabled = (StrComp(txtAuthor.value, "СБРОС", vbBinaryCompare) = 0)
+        Else
+            btnOK.Enabled = ValidInitialNumber(CStr(txtAuthor.value))
+        End If
+    Else
+        btnOK.Enabled = (Len(Trim$(txtAuthor.value)) > 0)
+    End If
 End Sub
 
 Private Sub btnOK_Click()
+    Dim backup As String
+    On Error GoTo failed
+    If mHistoryMode Then
+        If mReset Then
+            If StrComp(txtAuthor.value, "СБРОС", vbBinaryCompare) <> 0 Then Exit Sub
+            backup = ResetRevisionHistory(ThisWorkbook, mDocument, CStr(txtAuthor.value))
+            If Len(backup) > 0 Then MsgBox "История сброшена. Резервная копия:" & vbCrLf & backup, vbInformation
+        Else
+            If Not ValidInitialNumber(CStr(txtAuthor.value)) Then Exit Sub
+            SetInitialRevisionIssue ThisWorkbook, mDocument, CLng(txtAuthor.value)
+        End If
+        Me.Hide
+        Exit Sub
+    End If
     mAuthor = Trim$(txtAuthor.value)
     If Len(mAuthor) > 0 Then Me.Hide
+    Exit Sub
+failed:
+    MsgBox Err.Description, vbExclamation, "Управление историей"
 End Sub
 
 Private Sub btnCancel_Click()
@@ -37,4 +64,40 @@ Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
         btnCancel_Click
     End If
 End Sub
+
+
+Public Sub PrepareHistory(ByVal documentCode As String)
+    mHistoryMode = True
+    mDocument = documentCode
+    mReset = (LatestRegisteredIssue(ThisWorkbook, documentCode) >= 0)
+    Me.caption = "Управление историей"
+    Me.height = 218
+    lblRelease.caption = documentCode & IIf(documentCode = "СО", " — Сводная спецификация", " — Ведомость трубопроводов")
+    lblEffect.height = 72
+    lblAuthor.Top = 109
+    txtAuthor.Top = 127
+    btnOK.Top = 157
+    btnCancel.Top = 157
+    btnOK.Default = False
+    If mReset Then
+        lblEffect.caption = "История зарегистрированных выпусков выбранного документа будет удалена. " & _
+                            "Следующий выпуск документа будет первичным (Изм. 0). Для подтверждения введите слово СБРОС"
+        lblAuthor.caption = "Подтверждение сброса"
+        btnOK.caption = "Сбросить"
+        txtAuthor.value = ""
+    Else
+        lblEffect.caption = "Задайте начальный номер изменения. Значение сохраняется при сохранении книги."
+        lblAuthor.caption = "Начальный номер выпуска"
+        btnOK.caption = "Сохранить"
+        txtAuthor.value = CStr(InitialRevisionIssue(ThisWorkbook, documentCode))
+    End If
+    txtAuthor_Change
+End Sub
+
+Private Function ValidInitialNumber(ByVal value As String) As Boolean
+    value = Trim$(value)
+    If Len(value) = 0 Or Len(value) > 10 Or value Like "*[!0-9]*" Then Exit Function
+    ValidInitialNumber = (val(value) <= 2147483647#)
+End Function
+
 

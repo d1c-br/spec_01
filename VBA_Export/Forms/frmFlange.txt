@@ -2,6 +2,7 @@
 COMPONENT: frmFlange   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 Private mTarget As Range, mLoading As Boolean
 
 Public Sub ShowFor(ByVal targetCell As Range)
@@ -74,26 +75,36 @@ End Sub
 
 Private Sub cboDN_Change()
     If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboDN) Then Exit Sub
+    If mLoading Then Exit Sub
     RefillPN
     Preview
 End Sub
 
 Private Sub cboPN_Change()
     If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboPN) Then Exit Sub
+    If mLoading Then Exit Sub
     Preview
 End Sub
 
 Private Sub cboUpl_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboUpl) Then Exit Sub
     If mLoading Then Exit Sub
     Preview
 End Sub
 
 Private Sub cboSteel_Change()
     If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboSteel) Then Exit Sub
+    If mLoading Then Exit Sub
     Preview
 End Sub
 
 Private Sub cboGrK_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboGrK) Then Exit Sub
     If mLoading Then Exit Sub
     Preview
 End Sub
@@ -109,6 +120,7 @@ Private Sub Preview()
 End Sub
 
 Private Sub btnOK_Click()
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
     If Not HasComboSelections(Me.cboDN, Me.cboPN, Me.cboUpl, Me.cboSteel, Me.cboGrK) Then
         MsgBox "Выберите DN, PN, уплотн. пов., сталь и группу контроля.", vbExclamation
         Exit Sub
@@ -120,6 +132,50 @@ End Sub
 
 Private Sub btnCancel_Click()
     Unload Me
+End Sub
+
+Private Sub UserForm_Initialize()
+    Set mComboSearch = NewComboSearch(Me, "cboDN|cboGrK|cboPN|cboSteel|cboUpl")
+End Sub
+
+Private Sub cboDN_Enter()
+    ComboSearchEnter mComboSearch, Me.cboDN
+End Sub
+
+Private Sub cboDN_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboDN
+End Sub
+
+Private Sub cboGrK_Enter()
+    ComboSearchEnter mComboSearch, Me.cboGrK
+End Sub
+
+Private Sub cboGrK_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboGrK
+End Sub
+
+Private Sub cboPN_Enter()
+    ComboSearchEnter mComboSearch, Me.cboPN
+End Sub
+
+Private Sub cboPN_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboPN
+End Sub
+
+Private Sub cboSteel_Enter()
+    ComboSearchEnter mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboSteel_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboUpl_Enter()
+    ComboSearchEnter mComboSearch, Me.cboUpl
+End Sub
+
+Private Sub cboUpl_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboUpl
 End Sub
 
 

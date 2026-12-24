@@ -2,6 +2,7 @@
 COMPONENT: frmElbow   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 Private mTarget As Range, mLoading As Boolean
 Private mCode As String
 
@@ -64,22 +65,30 @@ Private Function ElbowAngles() As Collection
 End Function
 
 Private Sub cboD_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboD) Then Exit Sub
 If mLoading Then Exit Sub
 RefillS
 Preview
 End Sub
 
 Private Sub cboS_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboS) Then Exit Sub
 If mLoading Then Exit Sub
 Preview
 End Sub
 
 Private Sub cboAngle_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboAngle) Then Exit Sub
 If mLoading Then Exit Sub
 Preview
 End Sub
 
 Private Sub cboSteel_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboSteel) Then Exit Sub
 If mLoading Then Exit Sub
 Preview
 End Sub
@@ -99,6 +108,7 @@ End If
 End Sub
 
 Private Sub btnOK_Click()
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
 If Not HasComboSelections(Me.cboD, Me.cboS, Me.cboAngle, Me.cboSteel) Then
 MsgBox "Выберите D, S, угол и марку стали.", vbExclamation
 Exit Sub
@@ -110,6 +120,42 @@ End Sub
 
 Private Sub btnCancel_Click()
 Unload Me
+End Sub
+
+Private Sub UserForm_Initialize()
+    Set mComboSearch = NewComboSearch(Me, "cboAngle|cboD|cboS|cboSteel")
+End Sub
+
+Private Sub cboAngle_Enter()
+    ComboSearchEnter mComboSearch, Me.cboAngle
+End Sub
+
+Private Sub cboAngle_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboAngle
+End Sub
+
+Private Sub cboD_Enter()
+    ComboSearchEnter mComboSearch, Me.cboD
+End Sub
+
+Private Sub cboD_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboD
+End Sub
+
+Private Sub cboS_Enter()
+    ComboSearchEnter mComboSearch, Me.cboS
+End Sub
+
+Private Sub cboS_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboS
+End Sub
+
+Private Sub cboSteel_Enter()
+    ComboSearchEnter mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboSteel_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboSteel
 End Sub
 
 

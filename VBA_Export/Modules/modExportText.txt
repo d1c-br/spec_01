@@ -7,7 +7,7 @@ Private mNormPattern As String
 
 Public Sub PrepareExportText()
     Dim prefixes() As String, n As Long, i As Long, j As Long, prefixText As String
-    Dim letters As String, alternates As String
+    Dim LETTERS As String, alternates As String
     mNormPattern = ""
     n = SprRows("tNormDocs")
     If n = 0 Then Exit Sub
@@ -31,21 +31,21 @@ Public Sub PrepareExportText()
         End If
     Next i
     If Len(alternates) = 0 Then Exit Sub
-    letters = "A-Za-zА-Яа-яЁё"
-    mNormPattern = "(^|[^" & letters & "0-9])((?:" & alternates & ")[ " & ChrW(160) & "]+" & _
-        "[" & letters & "]{0,4}[0-9]+[" & letters & "0-9]*" & _
-        "(?:[./:-][" & letters & "0-9]*[0-9][" & letters & "0-9]*)*)" & _
-        "(?![" & letters & "0-9]|[./:-][0-9" & letters & "])"
+    LETTERS = "A-Za-zА-Яа-яЁё"
+    mNormPattern = "(^|[^" & LETTERS & "0-9])((?:" & alternates & ")[ " & ChrW(160) & "]+" & _
+        "[" & LETTERS & "]{0,4}[0-9]+[" & LETTERS & "0-9]*" & _
+        "(?:[./:-][" & LETTERS & "0-9]*[0-9][" & LETTERS & "0-9]*)*)" & _
+        "(?![" & LETTERS & "0-9]|[./:-][0-9" & LETTERS & "])"
 End Sub
 
 Public Function FormatExportText(ByVal sourceText As String) As String
     Dim rx As Object, matches As Object, hiT As Object, i As Long, startAt As Long
-    Dim piece As String, nb As String, letters As String, edge As String
+    Dim piece As String, nb As String, LETTERS As String, edge As String
     FormatExportText = sourceText
     If Len(sourceText) = 0 Then Exit Function
     nb = ChrW(160)
-    letters = "A-Za-zА-Яа-яЁё"
-    edge = "(?![" & letters & "0-9])"
+    LETTERS = "A-Za-zА-Яа-яЁё"
+    edge = "(?![" & LETTERS & "0-9])"
     Set rx = CreateObject("VBScript.RegExp")
     rx.Global = True
     rx.IgnoreCase = True
@@ -60,12 +60,12 @@ Public Function FormatExportText(ByVal sourceText As String) As String
                                Mid$(FormatExportText, startAt + Len(piece) + 1)
         Next i
     End If
-    rx.Pattern = "(^|[^" & letters & "0-9])(DN|PN)[ " & nb & "]*([0-9]+(?:[.,][0-9]+)?)" & edge
+    rx.Pattern = "(^|[^" & LETTERS & "0-9])(DN|PN)[ " & nb & "]*([0-9]+(?:[.,][0-9]+)?)" & edge
     FormatExportText = rx.Replace(FormatExportText, "$1$2" & nb & "$3")
     rx.Pattern = "([0-9])[ ]+(°[СC]|МПа|кПа|Па|мм|см|км|м[" & ChrW(178) & ChrW(179) & "23]?|кг|г|т|шт\.?|бар|л|%)" & edge
     FormatExportText = rx.Replace(FormatExportText, "$1" & nb & "$2")
-    rx.Pattern = "(^|[^" & letters & "0-9])(сталь|стали|тип|типа|исполнение)[ ]+(" & _
-                 "(?=[" & letters & "0-9-]*[0-9])[A-Za-zА-Яа-яЁё0-9]+(?:-[A-Za-zА-Яа-яЁё0-9]+)*|[EFBЕВ])" & edge
+    rx.Pattern = "(^|[^" & LETTERS & "0-9])(сталь|стали|тип|типа|исполнение)[ ]+(" & _
+                 "(?=[" & LETTERS & "0-9-]*[0-9])[A-Za-zА-Яа-яЁё0-9]+(?:-[A-Za-zА-Яа-яЁё0-9]+)*|[EFBЕВ])" & edge
     FormatExportText = rx.Replace(FormatExportText, "$1$2" & nb & "$3")
 End Function
 

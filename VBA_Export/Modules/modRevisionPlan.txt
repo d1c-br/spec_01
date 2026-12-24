@@ -21,7 +21,7 @@ Public Type RevisionPlan
 End Type
 
 ' Вызывается до подготовки Word и до любых записей в историю.
-Public Function ResolveRevisionPlan(ByVal action As RevisionAction, ByVal latestIssue As Long) As RevisionPlan
+Public Function ResolveRevisionPlan(ByVal action As RevisionAction, ByVal latestIssue As Long, Optional ByVal initialIssue As Long = 0) As RevisionPlan
     Dim plan As RevisionPlan
     If latestIssue < NO_REGISTERED_REVISION Then _
         Err.Raise vbObjectError + 780, , "Некорректный номер последнего зарегистрированного выпуска."
@@ -36,19 +36,19 @@ Public Function ResolveRevisionPlan(ByVal action As RevisionAction, ByVal latest
         Case RevisionFirstIssue
             If latestIssue <> NO_REGISTERED_REVISION Then _
                 Err.Raise vbObjectError + 781, , "Первоначальный выпуск уже зарегистрирован."
-            plan.issueNumber = 0
+            plan.issueNumber = initialIssue
             plan.RegisterIssue = True
 
         Case RevisionRepeatIssue
             If latestIssue = NO_REGISTERED_REVISION Then _
                 Err.Raise vbObjectError + 782, , "Нет зарегистрированного выпуска для повтора."
             plan.issueNumber = latestIssue
-            If latestIssue > 0 Then plan.CompareWith = latestIssue - 1
+            If latestIssue > initialIssue Then plan.CompareWith = latestIssue - 1
             plan.RegisterIssue = True
 
         Case RevisionNextIssue
             If latestIssue = NO_REGISTERED_REVISION Then _
-                Err.Raise vbObjectError + 783, , "Сначала зарегистрируйте Изм. 0."
+                Err.Raise vbObjectError + 783, , "Сначала зарегистрируйте первоначальный выпуск."
             If latestIssue = 2147483647 Then _
                 Err.Raise vbObjectError + 784, , "Достигнут предел номера изменения."
             plan.issueNumber = latestIssue + 1

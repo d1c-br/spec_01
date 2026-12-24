@@ -2,6 +2,7 @@
 COMPONENT: frmSupportKH   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 Private mTarget As Range, mLoading As Boolean
 
 Public Sub ShowFor(ByVal targetCell As Range)
@@ -58,14 +59,20 @@ Private Sub RefillExec()
 End Sub
 
 Private Sub cboD_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboD) Then Exit Sub
     If Not mLoading Then RefillExec: Preview
 End Sub
 
 Private Sub cboExec_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboExec) Then Exit Sub
     If Not mLoading Then Preview
 End Sub
 
 Private Sub cboSteel_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboSteel) Then Exit Sub
     If Not mLoading Then Preview
 End Sub
 
@@ -92,6 +99,7 @@ Private Sub Preview()
 End Sub
 
 Private Sub btnOK_Click()
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
     If Not HasComboSelections(Me.cboD, Me.cboExec, Me.cboSteel) Then
         MsgBox "Выберите D, исполнение и сталь.", vbExclamation
         Exit Sub
@@ -103,6 +111,34 @@ End Sub
 
 Private Sub btnCancel_Click()
     Unload Me
+End Sub
+
+Private Sub UserForm_Initialize()
+    Set mComboSearch = NewComboSearch(Me, "cboD|cboExec|cboSteel")
+End Sub
+
+Private Sub cboD_Enter()
+    ComboSearchEnter mComboSearch, Me.cboD
+End Sub
+
+Private Sub cboD_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboD
+End Sub
+
+Private Sub cboExec_Enter()
+    ComboSearchEnter mComboSearch, Me.cboExec
+End Sub
+
+Private Sub cboExec_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboExec
+End Sub
+
+Private Sub cboSteel_Enter()
+    ComboSearchEnter mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboSteel_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboSteel
 End Sub
 
 

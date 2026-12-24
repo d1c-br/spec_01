@@ -14,7 +14,8 @@ Public Sub SaveRevisionList(ByVal source As Workbook, ByVal documentCode As Stri
     If LCase$(fs.GetExtensionName(filePath)) <> "xlsx" Then _
         Err.Raise vbObjectError + 809, "SaveRevisionList", "Для перечня требуется расширение .xlsx."
     issue = LatestRegisteredIssue(source, documentCode)
-    If issue < 1 Then Exit Sub
+    If Not RevisionHasComparison(source, documentCode) Then _
+        Err.Raise vbObjectError + 809, , "Для данного выпуска отсутствует база сравнения."
     registry = ReadRevisionTable(source, REVISION_CHANGES)
     On Error GoTo failed
     Set result = Workbooks.Add(xlWBATWorksheet)
@@ -40,7 +41,7 @@ Public Function BuildRevisionListRows(ByRef registry As Variant, ByVal documentC
     Dim r As Long, i As Long, c As Long, width As Long, first As Long, result() As Variant
     Dim key As Variant, id As String, product As String, section As String, position As Variant
     Dim fields As Object, address As Variant, operation As String, detail As String, isVt As Boolean
-    If issue < 1 Or IsEmpty(registry) Then Exit Function
+    If issue < 0 Or IsEmpty(registry) Then Exit Function
     isVt = documentCode = "ВТ"
     Set groups = CreateObject("Scripting.Dictionary")
     Set passports = CreateObject("Scripting.Dictionary")
@@ -94,14 +95,14 @@ Public Function BuildRevisionListRows(ByRef registry As Variant, ByVal documentC
         If Len(id) = 0 And Len(CStr(position)) = 0 Then keys(i).Bucket = 1
         If Len(id) > 0 Then
             If passports.Exists(id) Then
-                keys(i).NumberKey(1) = val(address(2))
-                keys(i).NumberKey(2) = val(address(3))
+                FillProductOrder keys(i), CStr(address(2))
+                keys(i).NumberKey(4) = val(address(3))
             Else
-                keys(i).NumberKey(1) = val(product)
-                keys(i).NumberKey(2) = val(section)
+                FillProductOrder keys(i), product
+                keys(i).NumberKey(4) = val(section)
             End If
         End If
-        keys(i).NumberKey(3) = val(CStr(position))
+        keys(i).NumberKey(5) = val(CStr(position))
 nextGroup:
     Next key
     If entries.count = 0 Then Exit Function
@@ -133,7 +134,7 @@ Private Function RevisionListPassportAddress(ByRef registry As Variant, ByVal gr
             Select Case CStr(registry(r, 8))
                 Case "Участок": oldSection = oldValue
                 Case "Продукт"
-                    If Left$(oldValue, 5) Like "###. " Then oldProduct = Left$(oldValue, 3)
+                    If Len(ProjectProductCode(oldValue)) > 0 Then oldProduct = ProjectProductCode(oldValue)
             End Select
         Next r
     End If

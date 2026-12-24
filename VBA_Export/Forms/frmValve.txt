@@ -2,10 +2,12 @@
 COMPONENT: frmValve   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 Private mTarget As Range, mLoading As Boolean
 Private mCode As String
 Private mUpdating As Boolean
-Private mBlindSurface As Object, mBlindSurfaceLabel As Object
+Private WithEvents mBlindSurface As MSForms.ComboBox
+Private mBlindSurfaceLabel As Object
 
 
 Public Sub ShowFor(ByVal targetCell As Range, Optional ByVal code As String = "VALVE")
@@ -149,7 +151,7 @@ Private Sub UpdateBlindSurfaceControl(ByVal showSurface As Boolean)
             .Top = Me.cboZFSteel.Top
             .width = 52
             .height = Me.cboZFSteel.height
-            .style = 2
+            ConfigureSearchCombo mBlindSurface
             .AddItem "E"
             .AddItem "F"
         End With
@@ -278,10 +280,14 @@ Private Sub driveChanged()
 End Sub
 
 Private Sub cboDrive_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboDrive) Then Exit Sub
     driveChanged
 End Sub
 
 Private Sub cboDN_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboDN) Then Exit Sub
     If Not mLoading Then
         RefillPN
         UpdateDriveForSize
@@ -290,6 +296,8 @@ Private Sub cboDN_Change()
 End Sub
 
 Private Sub cboPN_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboPN) Then Exit Sub
     If Not mLoading Then
         UpdateDriveForSize
         modValveMass.MassSizeChanged Me, mCode
@@ -326,14 +334,20 @@ Private Sub chkPR_Click()
 End Sub
 
 Private Sub cboZPExec_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboZPExec) Then Exit Sub
     If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
 End Sub
 
 Private Sub cboOFTyp_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboOFTyp) Then Exit Sub
     If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
 End Sub
 
 Private Sub cboUpl_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboUpl) Then Exit Sub
     If Not mLoading And Not mUpdating Then
         UpdateVisibility
         modValveMass.MassKitChanged Me, mCode
@@ -349,14 +363,20 @@ Private Sub chkG_Click()
 End Sub
 
 Private Sub cboZPSteel_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboZPSteel) Then Exit Sub
     If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
 End Sub
 
 Private Sub cboZFSteel_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboZFSteel) Then Exit Sub
     If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
 End Sub
 
 Private Sub cboPRTyp_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboPRTyp) Then Exit Sub
     If Not mLoading And Not mUpdating Then modValveMass.MassKitChanged Me, mCode
 End Sub
 
@@ -389,6 +409,7 @@ End Sub
 Private Sub btnOK_Click()
     Dim mv As Variant, mode As Long, quiz As String, blindSurface As String
 
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
     If Me.cboDN.ListIndex < 0 Or Me.cboPN.ListIndex < 0 Then
         MsgBox "Выберите DN и PN.", vbExclamation
         Exit Sub
@@ -476,6 +497,142 @@ Private Sub ApplyCheckValveLayout()
     Me.btnOK.Top = Me.chkG.Top + 28
     Me.btnCancel.Top = Me.btnOK.Top
     Me.height = Me.btnOK.Top + 50
+End Sub
+
+Private Sub UserForm_Initialize()
+    Set mComboSearch = NewComboSearch(Me, "cboDN|cboKL|cboKlim|cboKorp|cboOFTyp|cboPN|cboPRTyp|cboUpl|cboZFSteel|cboZPExec|cboZPSteel|cboDrive")
+End Sub
+
+Private Sub cboDN_Enter()
+    ComboSearchEnter mComboSearch, Me.cboDN
+End Sub
+
+Private Sub cboDN_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboDN
+End Sub
+
+Private Sub cboKL_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboKL) Then Exit Sub
+End Sub
+
+Private Sub cboKL_Enter()
+    ComboSearchEnter mComboSearch, Me.cboKL
+End Sub
+
+Private Sub cboKL_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboKL
+End Sub
+
+Private Sub cboKlim_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboKlim) Then Exit Sub
+End Sub
+
+Private Sub cboKlim_Enter()
+    ComboSearchEnter mComboSearch, Me.cboKlim
+End Sub
+
+Private Sub cboKlim_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboKlim
+End Sub
+
+Private Sub cboKorp_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboKorp) Then Exit Sub
+End Sub
+
+Private Sub cboKorp_Enter()
+    ComboSearchEnter mComboSearch, Me.cboKorp
+End Sub
+
+Private Sub cboKorp_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboKorp
+End Sub
+
+Private Sub cboOFTyp_Enter()
+    ComboSearchEnter mComboSearch, Me.cboOFTyp
+End Sub
+
+Private Sub cboOFTyp_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboOFTyp
+End Sub
+
+Private Sub cboPN_Enter()
+    ComboSearchEnter mComboSearch, Me.cboPN
+End Sub
+
+Private Sub cboPN_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboPN
+End Sub
+
+Private Sub cboPRTyp_Enter()
+    ComboSearchEnter mComboSearch, Me.cboPRTyp
+End Sub
+
+Private Sub cboPRTyp_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboPRTyp
+End Sub
+
+Private Sub cboUpl_Enter()
+    ComboSearchEnter mComboSearch, Me.cboUpl
+End Sub
+
+Private Sub cboUpl_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboUpl
+End Sub
+
+Private Sub cboZFSteel_Enter()
+    ComboSearchEnter mComboSearch, Me.cboZFSteel
+End Sub
+
+Private Sub cboZFSteel_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboZFSteel
+End Sub
+
+Private Sub cboZPExec_Enter()
+    ComboSearchEnter mComboSearch, Me.cboZPExec
+End Sub
+
+Private Sub cboZPExec_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboZPExec
+End Sub
+
+Private Sub cboZPSteel_Enter()
+    ComboSearchEnter mComboSearch, Me.cboZPSteel
+End Sub
+
+Private Sub cboZPSteel_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboZPSteel
+End Sub
+
+Private Sub cboDrive_Enter()
+    ComboSearchEnter mComboSearch, Me.cboDrive
+End Sub
+
+Private Sub cboDrive_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboDrive
+End Sub
+
+Private Sub mBlindSurface_Change()
+    If mLoading Or mUpdating Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, mBlindSurface) Then Exit Sub
+End Sub
+
+Private Sub mBlindSurface_DropButtonClick()
+    ComboSearchEnter mComboSearch, mBlindSurface
+End Sub
+
+Private Sub mBlindSurface_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift As Integer)
+    ComboSearchEnter mComboSearch, mBlindSurface
+    If KeyCode = vbKeyReturn Then
+        ComboSearchExit mComboSearch, mBlindSurface
+        KeyCode = 0
+    End If
+End Sub
+
+Private Sub mBlindSurface_MouseDown(ByVal button As Integer, ByVal Shift As Integer, ByVal x As Single, ByVal y As Single)
+    ComboSearchEnter mComboSearch, mBlindSurface
 End Sub
 
 

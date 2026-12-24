@@ -2,11 +2,12 @@
 COMPONENT: frmPipe   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 Private mTarget As Range, mLoading As Boolean
-Private mCode As String
+Private mCode As String, mSavedMismatch As Boolean
 
 Public Sub ShowFor(ByVal targetCell As Range, Optional ByVal code As String = "PIPE_SMLS")
-Dim ws As Worksheet, r As Long
+Dim ws As Worksheet, r As Long, grp As String, steel As String
 On Error GoTo fail
 Set mTarget = targetCell
 Set ws = targetCell.Worksheet
@@ -16,15 +17,15 @@ mLoading = True
 Me.caption = TypeValue(mCode, "Наименование")
 Me.lblND1.caption = TypeValue(mCode, "НД_сорт") & " /"
 Me.lblND2.caption = TypeValue(mCode, "НД_ТТ")
-FillFromDirect Me.cboSteel, "tSteels", "Сталь"
-RefillGroups
 FillList Me.cboD, CatalogValues(mCode, "D")
 RestoreComboSelection Me.cboD, NumTxtOrEmpty(ws.cells(r, col("D")).value), False, True
 RefillS
 Me.cboS.Enabled = (Me.cboD.ListIndex >= 0)
 RestoreComboSelection Me.cboS, NumTxtOrEmpty(ws.cells(r, col("S")).value), False, True
-RestoreComboSelection Me.cboGroup, CStr(ws.cells(r, col("Группа")).value), False, True
-RestoreComboSelection Me.cboSteel, CStr(ws.cells(r, col("Сталь")).value), False, True
+grp = CStr(ws.cells(r, col("Группа")).value)
+steel = CStr(ws.cells(r, col("Сталь")).value)
+RefillSteelGroups grp, steel
+mSavedMismatch = (grp <> Me.cboGroup.value Or steel <> Me.cboSteel.value)
 mLoading = False
 Preview
 Me.show vbModal
@@ -33,20 +34,81 @@ fail:
 MsgBox "Не удалось открыть форму: " & Err.Description, vbExclamation
 End Sub
 
-Private Sub RefillGroups()
-Dim allowed As String, r As Long, g As String
-Select Case mCode
-Case "PIPE_SMLS_CD": allowed = "|Б|В|Г|Д|Е|"
-Case "PIPE_WELD": allowed = "|А|Б|В|Д|"
-Case Else: allowed = "|А|Б|В|Г|Д|"
-End Select
-Me.cboGroup.Clear
-For r = 1 To SprRows("tGroups")
-g = Trim$(CStr(DirectValue("tGroups", r, "Группа")))
-If Len(g) > 0 Then
-If InStr(allowed, "|" & g & "|") > 0 Then Me.cboGroup.AddItem g
-End If
-Next r
+Private Function SelectedPipeStandard() As String
+    If mCode = "PIPE_WELD" Then
+        If Not HasComboSelections(Me.cboD, Me.cboS) Then Exit Function
+        SelectedPipeStandard = PipeTechnicalStandard(mCode, CDbl(Me.cboD.value), CDbl(Me.cboS.value))
+    Else
+        SelectedPipeStandard = PipeTechnicalStandard(mCode, 0, 0)
+    End If
+End Function
+
+Private Sub RefillSteelGroups(ByVal grp As String, ByVal steel As String)
+    Dim groups As Collection, steels As Collection, nd As String, wasLoading As Boolean
+    Dim value As Variant, keepGroup As Boolean, keepSteel As Boolean
+    Dim errNumber As Long, errText As String
+    wasLoading = mLoading
+    mLoading = True
+    On Error GoTo failed
+    nd = SelectedPipeStandard()
+    Me.lblND2.caption = nd
+    If Not PipeSteelGroupChoices(nd, grp, steel, groups, steels) Then
+        For Each value In groups
+            If value = grp Then keepGroup = True
+        Next value
+        For Each value In steels
+            If value = steel Then keepSteel = True
+        Next value
+        If Len(grp) > 0 And Len(steel) > 0 Then
+            PipeSteelGroupChoices nd, "", "", groups, steels
+            For Each value In groups
+                If value = grp Then keepGroup = True
+            Next value
+            For Each value In steels
+                If value = steel Then keepSteel = True
+            Next value
+            ' Если обе характеристики доступны отдельно, недопустимую пару выбирают заново.
+            If keepGroup And keepSteel Then keepGroup = False: keepSteel = False
+        End If
+        If Not keepGroup Then grp = ""
+        If Not keepSteel Then steel = ""
+        PipeSteelGroupChoices nd, grp, steel, groups, steels
+    End If
+    ' Очистка текста снимает фильтр, пустые строки в списки не входят.
+    Me.cboGroup.Clear
+    Me.cboSteel.Clear
+    For Each value In groups
+        Me.cboGroup.AddItem value
+    Next value
+    For Each value In steels
+        Me.cboSteel.AddItem value
+    Next value
+    RestoreComboSelection Me.cboGroup, grp
+    RestoreComboSelection Me.cboSteel, steel
+    Me.cboGroup.Enabled = (groups.count > 0)
+    Me.cboSteel.Enabled = (steels.count > 0)
+    mLoading = wasLoading
+    Exit Sub
+failed:
+    errNumber = Err.number: errText = Err.Description
+    Me.cboGroup.Clear
+    Me.cboSteel.Clear
+    Me.cboGroup.Enabled = False
+    Me.cboSteel.Enabled = False
+    mLoading = wasLoading
+    Err.Raise errNumber, , errText
+End Sub
+
+Private Sub RefreshSelection()
+    If mLoading Then Exit Sub
+    On Error GoTo failed
+    RefillSteelGroups Me.cboGroup.value, Me.cboSteel.value
+    Preview
+    Exit Sub
+failed:
+    Me.btnOK.Enabled = False
+    Me.lblPreview.caption = Err.Description
+    MsgBox Err.Description, vbExclamation
 End Sub
 
 Private Sub RefillS()
@@ -64,48 +126,111 @@ mLoading = wasLoading
 End Sub
 
 Private Sub cboD_Change()
-If mLoading Then Exit Sub
-RefillS
-Me.cboS.Enabled = (Me.cboD.ListIndex >= 0)
-Preview
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboD) Then
+        Me.btnOK.Enabled = True
+        Exit Sub
+    End If
+    If mLoading Then Exit Sub
+    RefillS
+    Me.cboS.Enabled = (Me.cboD.ListIndex >= 0)
+    RefreshSelection
 End Sub
 
 Private Sub cboS_Change()
-If mLoading Then Exit Sub
-Preview
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboS) Then
+        Me.btnOK.Enabled = True
+        Exit Sub
+    End If
+    RefreshSelection
 End Sub
 
 Private Sub cboGroup_Change()
-If mLoading Then Exit Sub
-Preview
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboGroup) Then
+        Me.btnOK.Enabled = True
+        Exit Sub
+    End If
+    RefreshSelection
 End Sub
 
 Private Sub cboSteel_Change()
-If mLoading Then Exit Sub
-Preview
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboSteel) Then
+        Me.btnOK.Enabled = True
+        Exit Sub
+    End If
+    RefreshSelection
 End Sub
 
 Private Sub Preview()
-If Not HasComboSelections(Me.cboD, Me.cboS, Me.cboGroup, Me.cboSteel) Then
-Me.lblPreview.caption = "— выберите все параметры —"
-Else
-Me.lblPreview.caption = PipeDes(mCode, CDbl(Me.cboD.value), _
-CDbl(Me.cboS.value), Me.cboGroup.value, Me.cboSteel.value)
-End If
+    Me.btnOK.Enabled = HasComboSelections(Me.cboD, Me.cboS) And _
+                       Len(Me.cboGroup.value) > 0 And Len(Me.cboSteel.value) > 0
+    If Me.btnOK.Enabled Then
+        Me.lblPreview.caption = PipeDes(mCode, CDbl(Me.cboD.value), _
+                                        CDbl(Me.cboS.value), Me.cboGroup.value, Me.cboSteel.value)
+    ElseIf mSavedMismatch Then
+        Me.lblPreview.caption = "Сохранённое сочетание группы и стали отсутствует в справочнике. Уточните параметры."
+    Else
+        Me.lblPreview.caption = "— выберите D, s, группу и марку стали —"
+    End If
 End Sub
 
 Private Sub btnOK_Click()
-If Not HasComboSelections(Me.cboD, Me.cboS, Me.cboGroup, Me.cboSteel) Then
-MsgBox "Выберите D, s, группу и марку стали.", vbExclamation
-Exit Sub
-End If
-WritePipeEx mTarget, mCode, CDbl(Me.cboD.value), CDbl(Me.cboS.value), _
-Me.cboGroup.value, Me.cboSteel.value
-Unload Me
+    On Error GoTo failed
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
+    If Not Me.btnOK.Enabled Then Exit Sub
+    If WritePipeEx(mTarget, mCode, CDbl(Me.cboD.value), CDbl(Me.cboS.value), _
+                   Me.cboGroup.value, Me.cboSteel.value) Then
+        Unload Me
+    Else
+        RefreshSelection
+        MsgBox "Сочетание группы поставки и марки стали отсутствует в справочнике. Уточните параметры.", vbExclamation
+    End If
+    Exit Sub
+failed:
+    MsgBox Err.Description, vbExclamation
 End Sub
 
 Private Sub btnCancel_Click()
 Unload Me
+End Sub
+
+Private Sub UserForm_Initialize()
+    Set mComboSearch = NewComboSearch(Me, "cboD|cboGroup|cboS|cboSteel")
+End Sub
+
+Private Sub cboD_Enter()
+    ComboSearchEnter mComboSearch, Me.cboD
+End Sub
+
+Private Sub cboD_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboD
+End Sub
+
+Private Sub cboGroup_Enter()
+    ComboSearchEnter mComboSearch, Me.cboGroup
+End Sub
+
+Private Sub cboGroup_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboGroup
+End Sub
+
+Private Sub cboS_Enter()
+    ComboSearchEnter mComboSearch, Me.cboS
+End Sub
+
+Private Sub cboS_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboS
+End Sub
+
+Private Sub cboSteel_Enter()
+    ComboSearchEnter mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboSteel_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboSteel
 End Sub
 
 

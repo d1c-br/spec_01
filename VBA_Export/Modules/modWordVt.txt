@@ -66,15 +66,11 @@ Private Sub ExportVtDocument(ByVal action As RevisionAction, ByVal author As Str
         modSort.PrepareElementSort
         Set sectionIds = PlanVtSectionIds(ws, passportRows)
         PrepareVtExportData ws, passportRows, sectionIds, compactNames, action, notesText, revision
-        If revision.plan.RegisterIssue And revision.plan.issueNumber > 0 And IsEmpty(revision.changes) Then
-            If Not allowEmptyRegister Then
-                If action = RevisionNextIssue Then
-                    If Not ConfirmEmptyNextRevision("ВТ", revision.plan.issueNumber) Then Exit Sub
-                Else
-                    Err.Raise vbObjectError + 805, "ExportVtDocument", "Нет содержательных изменений для регистрации ВТ."
-                End If
+        If action = RevisionFirstIssue And revision.plan.issueNumber > 0 Then _
+                MsgBox "Сведения о предыдущих выпусках отсутствуют. Автоматическое определение изменений и формирование перечня изменений для данного выпуска и его повторных выпусков невозможно", vbInformation, "Регистрация изменений"
+            If action = RevisionNextIssue And IsEmpty(revision.changes) And Not allowEmptyRegister Then
+                If Not ConfirmEmptyNextRevision("ВТ", revision.plan.issueNumber) Then Exit Sub
             End If
-        End If
         PrepareRevisionStamp Лист7, "ВТ", revision, author, largeStamp, smallStamp, stampRequisites
         Set revisionSignatures = PrepareRevisionSignatures(largeStamp)
         If revision.plan.RegisterIssue Then ReadCurrentStampRequisites largeStamp, revision.plan.issueNumber, permit, dateText
@@ -123,7 +119,7 @@ Private Sub ExportVtDocument(ByVal action As RevisionAction, ByVal author As Str
         CommitPreparedReport ThisWorkbook, "ВТ", revision, outPath, author, permit, dateText, _
                              sectionIds, stampRequisites, Лист7, largeStamp
         issueSaved = True
-        If revision.plan.issueNumber > 0 Then SaveAutomaticRevisionList ThisWorkbook, "ВТ", outPath
+        If revision.plan.CompareWith >= 0 Then SaveAutomaticRevisionList ThisWorkbook, "ВТ", outPath
         Tick mStep
     End If
     mLog = mLog & "ИТОГО: " & Format$(Timer - started, "0.00") & " s"
@@ -278,7 +274,7 @@ Private Sub PrepareVtExportData(ByVal ws As Worksheet, ByVal passportRows As Col
     For Each passportRow In passportRows
         s = CLng(passportRow)
         sectionId = CStr(sectionIds(s))
-        productNumber = Left$(ReadColStr(ws, s, 2), 3)
+        productNumber = ProjectProductCode(ReadColStr(ws, s, 2))
         passport = VtRevisionPassport(ws, s, sectionId, productNumber)
         i = i + 1
         For j = 1 To UBound(passport, 2)

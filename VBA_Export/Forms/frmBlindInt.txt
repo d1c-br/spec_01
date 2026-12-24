@@ -2,6 +2,7 @@
 COMPONENT: frmBlindInt   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 Private mTarget As Range, mLoading As Boolean
 
 Public Sub ShowFor(ByVal targetCell As Range)
@@ -71,18 +72,26 @@ Private Sub optTail_Click()
 End Sub
 
 Private Sub cboTyp_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboTyp) Then Exit Sub
     If Not mLoading Then RefillDN: RefillPN: Preview
 End Sub
 
 Private Sub cboDN_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboDN) Then Exit Sub
     If Not mLoading Then RefillPN: Preview
 End Sub
 
 Private Sub cboPN_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboPN) Then Exit Sub
     If Not mLoading Then Preview
 End Sub
 
 Private Sub cboSteel_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboSteel) Then Exit Sub
     If Not mLoading Then Preview
 End Sub
 
@@ -96,6 +105,7 @@ Private Sub Preview()
 End Sub
 
 Private Sub btnOK_Click()
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
     If Not HasComboSelections(Me.cboTyp, Me.cboDN, Me.cboPN, Me.cboSteel) Then
         MsgBox "Выберите тип, DN, PN и сталь.", vbExclamation
         Exit Sub
@@ -107,6 +117,42 @@ End Sub
 
 Private Sub btnCancel_Click()
     Unload Me
+End Sub
+
+Private Sub UserForm_Initialize()
+    Set mComboSearch = NewComboSearch(Me, "cboDN|cboPN|cboSteel|cboTyp")
+End Sub
+
+Private Sub cboDN_Enter()
+    ComboSearchEnter mComboSearch, Me.cboDN
+End Sub
+
+Private Sub cboDN_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboDN
+End Sub
+
+Private Sub cboPN_Enter()
+    ComboSearchEnter mComboSearch, Me.cboPN
+End Sub
+
+Private Sub cboPN_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboPN
+End Sub
+
+Private Sub cboSteel_Enter()
+    ComboSearchEnter mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboSteel_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboTyp_Enter()
+    ComboSearchEnter mComboSearch, Me.cboTyp
+End Sub
+
+Private Sub cboTyp_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboTyp
 End Sub
 
 

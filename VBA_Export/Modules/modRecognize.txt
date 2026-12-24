@@ -50,8 +50,7 @@ parts = Split(core, "х"): If UBound(parts) <> 1 Then Exit Function
 dMain = ToNum(parts(0)): thk = ToNum(parts(1))
 parts = Split(segB, " "): If UBound(parts) < 1 Then Exit Function
 grp = parts(0): stl = parts(1)
-WritePipeEx tgt, pipeCode, dMain, thk, grp, stl
-RecognizeAndWrite = True
+RecognizeAndWrite = WritePipeEx(tgt, pipeCode, dMain, thk, grp, stl)
 ' === ОТВОД ===
 ' === ОТВОД ===
 ElseIf Left$(sFull, 6) = "Отвод " Then

@@ -11,26 +11,120 @@ Public Function PipeRowEx(ByVal code As String, ByVal d As Double, ByVal s As Do
     PipeRowEx = FindCatalogRow(code, code & "|" & NumKey(d) & "|" & NumKey(s))
 End Function
 
+Public Function PipeTechnicalStandard(ByVal code As String, ByVal d As Double, ByVal s As Double) As String
+    Dim rowNumber As Long
+    If code = "PIPE_WELD" Then
+        rowNumber = PipeRowEx(code, d, s)
+        If rowNumber > 0 Then PipeTechnicalStandard = Trim$(CStr(CatalogValue(code, rowNumber, "НД_ТТ")))
+    Else
+        PipeTechnicalStandard = Trim$(TypeValue(code, "НД_ТТ"))
+    End If
+End Function
+
+' Матрица читается из общего кэша Direct. Порядок списков задают общие справочники.
+Private Function PipeReferenceValues(ByVal tableName As String, ByVal fieldName As String) As Collection
+    Dim result As New Collection, i As Long, value As String, seen As Object
+    Set seen = CreateObject("Scripting.Dictionary")
+    For i = 1 To SprRows(tableName)
+        value = Trim$(CStr(DirectValue(tableName, i, fieldName)))
+        If Len(value) > 0 And Not seen.Exists(value) Then
+            seen.Add value, True
+            result.Add value
+        End If
+    Next i
+    Set PipeReferenceValues = result
+End Function
+
+Private Function PipeMatrix(ByVal groups As Collection, ByVal steels As Collection) As Object
+    Dim matrix As Object, pairs As Object, knownGroups As Object, knownSteels As Object
+    Dim i As Long, nd As String, grp As String, steel As String, pair As String, value As Variant
+    Set matrix = CreateObject("Scripting.Dictionary")
+    Set knownGroups = CreateObject("Scripting.Dictionary")
+    Set knownSteels = CreateObject("Scripting.Dictionary")
+    For Each value In groups
+        knownGroups.Add value, True
+    Next value
+    For Each value In steels
+        knownSteels.Add value, True
+    Next value
+    For i = 1 To SprRows("tPipeSteelGroups")
+        nd = Trim$(CStr(DirectValue("tPipeSteelGroups", i, "НД_ТТ")))
+        grp = Trim$(CStr(DirectValue("tPipeSteelGroups", i, "Группа")))
+        steel = Trim$(CStr(DirectValue("tPipeSteelGroups", i, "Сталь")))
+        If Len(nd) = 0 Or nd = "—" Or Len(grp) = 0 Or Len(steel) = 0 Then _
+            Err.Raise vbObjectError + 761, , "tPipeSteelGroups, строка " & i & ": заполните НД_ТТ, группу и сталь."
+        If Not knownGroups.Exists(grp) Or Not knownSteels.Exists(steel) Then _
+            Err.Raise vbObjectError + 761, , "tPipeSteelGroups, строка " & i & ": группа или сталь отсутствует в общем справочнике (" & grp & ", " & steel & ")."
+        If Not matrix.Exists(nd) Then
+            Set pairs = CreateObject("Scripting.Dictionary")
+            matrix.Add nd, pairs
+        End If
+        Set pairs = matrix(nd)
+        pair = grp & vbTab & steel
+        If pairs.Exists(pair) Then _
+            Err.Raise vbObjectError + 761, , "tPipeSteelGroups, строка " & i & ": повтор сочетания " & nd & ", " & grp & ", " & steel & "."
+        pairs.Add pair, True
+    Next i
+    Set PipeMatrix = matrix
+End Function
+
+Public Sub ValidatePipeSteelGroups()
+    Dim matrix As Object
+    Set matrix = PipeMatrix(PipeReferenceValues("tGroups", "Группа"), PipeReferenceValues("tSteels", "Сталь"))
+End Sub
+
+' Пустой выбор снимает соответствующий фильтр. Непустую пару подтверждает та же матрица.
+Public Function PipeSteelGroupChoices(ByVal nd As String, ByVal grp As String, ByVal steel As String, _
+                                      ByRef groups As Collection, ByRef steels As Collection) As Boolean
+    Dim matrix As Object, pairs As Object, groupOrder As Collection, steelOrder As Collection
+    Dim groupValue As Variant, steelValue As Variant, allowedGroups As Object, allowedSteels As Object
+    Set groups = New Collection
+    Set steels = New Collection
+    If Len(nd) = 0 Then Exit Function
+    Set groupOrder = PipeReferenceValues("tGroups", "Группа")
+    Set steelOrder = PipeReferenceValues("tSteels", "Сталь")
+    Set matrix = PipeMatrix(groupOrder, steelOrder)
+    If Not matrix.Exists(nd) Then _
+        Err.Raise vbObjectError + 762, , "tPipeSteelGroups: нет допустимых сочетаний для " & nd & "."
+    Set pairs = matrix(nd)
+    Set allowedGroups = CreateObject("Scripting.Dictionary")
+    Set allowedSteels = CreateObject("Scripting.Dictionary")
+    For Each groupValue In groupOrder
+        For Each steelValue In steelOrder
+            If pairs.Exists(groupValue & vbTab & steelValue) Then
+                If Len(steel) = 0 Or steelValue = steel Then allowedGroups(groupValue) = True
+                If Len(grp) = 0 Or groupValue = grp Then allowedSteels(steelValue) = True
+            End If
+        Next steelValue
+    Next groupValue
+    For Each groupValue In groupOrder
+        If allowedGroups.Exists(groupValue) Then groups.Add groupValue
+    Next groupValue
+    For Each steelValue In steelOrder
+        If allowedSteels.Exists(steelValue) Then steels.Add steelValue
+    Next steelValue
+    PipeSteelGroupChoices = pairs.Exists(grp & vbTab & steel)
+End Function
+
 Public Function PipeDes(ByVal code As String, ByVal d As Variant, ByVal s As Variant, _
 ByVal grp As String, ByVal st As String) As String
-    Dim tk As Object, k As Long
+    Dim tk As Object
     Set tk = CreateObject("Scripting.Dictionary")
     tk("D") = NumTxt(d)
     tk("S") = NumTxt(s)
     tk("s") = NumTxt(s)
     tk("GRP") = grp
     tk("ST") = st
-    If code = "PIPE_WELD" Then
-    k = PipeRowEx(code, CDbl(d), CDbl(s))
-    If k > 0 Then tk("TTG") = CStr(CatalogValue(code, k, "НД_ТТ")) Else tk("TTG") = ""
-    End If
+    If code = "PIPE_WELD" Then tk("TTG") = PipeTechnicalStandard(code, CDbl(d), CDbl(s))
     PipeDes = BuildFromDict(code, tk)
 End Function
 
-Public Sub WritePipeEx(ByVal tgt As Range, ByVal code As String, _
-ByVal d As Double, ByVal s As Double, ByVal grp As String, ByVal st As String)
+Public Function WritePipeEx(ByVal tgt As Range, ByVal code As String, _
+ByVal d As Double, ByVal s As Double, ByVal grp As String, ByVal st As String) As Boolean
     Dim ws As Worksheet, r As Long, k As Long, h As Long
     Dim ev As Boolean, found As Boolean
+    Dim groups As Collection, steels As Collection
+    If Not PipeSteelGroupChoices(PipeTechnicalStandard(code, d, s), grp, st, groups, steels) Then Exit Function
     ev = Application.EnableEvents
     On Error GoTo fin
     Set ws = ShSv()
@@ -65,6 +159,7 @@ ByVal d As Double, ByVal s As Double, ByVal grp As String, ByVal st As String)
     End If
     EnsurePositionInputNumber ws, r
     ПеренумероватьБлок h, r
+    WritePipeEx = True
 fin:
     Application.EnableEvents = ev
     If Err.number <> 0 Then
@@ -74,7 +169,7 @@ fin:
     On Error GoTo 0
     MsgBox "Ошибка записи: " & Err.Description, vbExclamation
     End If
-End Sub
+End Function
 
 Public Sub WritePipe(ByVal tgt As Range, ByVal d As Double, ByVal s As Double, _
 ByVal grp As String, ByVal st As String)

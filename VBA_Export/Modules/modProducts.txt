@@ -26,8 +26,51 @@ Private Function productNumber(ByVal value As Variant, ByVal sourceCell As Range
         If CDbl(value) < 0 Or CDbl(value) > 999 Or Fix(CDbl(value)) <> CDbl(value) Then Exit Function
         text = Application.text(value, sourceCell.NumberFormat)
     End If
-    If text Like "###" Then productNumber = text
+    If ProductCodeParts(text) > 0 Then productNumber = text
 End Function
+
+Private Function ProductCodeParts(ByVal code As String) As Long
+    Const LETTERS As String = "ABCDEFGHIJKLMNOPQRSTUVWXYZАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
+    Dim i As Long
+    If code Like "###" Then ProductCodeParts = 1: Exit Function
+    i = 1
+    Do While i <= Len(code)
+        If InStr(1, LETTERS, UCase$(Mid$(code, i, 1)), vbBinaryCompare) = 0 Then Exit Do
+        i = i + 1
+    Loop
+    If i = 1 Or i > Len(code) Then Exit Function
+    If Mid$(code, i) Like "*[!0-9]*" Then Exit Function
+    ProductCodeParts = i
+End Function
+
+Public Function ProjectProductCode(ByVal value As String) As String
+    Dim separator As Long, code As String
+    separator = InStr(value, ". ")
+    If separator <= 1 Then Exit Function
+    If Len(Trim$(Mid$(value, separator + 2))) = 0 Then Exit Function
+    code = Left$(value, separator - 1)
+    If ProductCodeParts(code) > 0 Then ProjectProductCode = code
+End Function
+
+Public Sub FillProductOrder(ByRef key As ElementSortKey, ByVal code As String)
+    Dim digitStart As Long, digits As String
+    digitStart = ProductCodeParts(code)
+    If digitStart = 0 Then
+        key.NumberKey(1) = 2
+        key.TextKey(1) = code
+        Exit Sub
+    End If
+    If digitStart > 1 Then key.NumberKey(1) = 1
+    key.TextKey(1) = Left$(code, digitStart - 1)
+    digits = Mid$(code, digitStart)
+    Do While Len(digits) > 1 And Left$(digits, 1) = "0"
+        digits = Mid$(digits, 2)
+    Loop
+    ' Длина и текст числовой части дают числовой порядок без ограничения разрядности.
+    key.NumberKey(2) = Len(digits)
+    key.TextKey(2) = digits
+    key.TextKey(3) = code
+End Sub
 
 Private Sub ReadProductSheet(ByVal ws As Worksheet, ByVal products As Object)
     Dim area As Range, cells As Variant, r As Long, c As Long, code As String, label As String
@@ -38,12 +81,12 @@ Private Sub ReadProductSheet(ByVal ws As Worksheet, ByVal products As Object)
         For c = 1 To UBound(cells, 2) - 1
             If VarType(cells(r, c + 1)) = vbString Then
                 label = CStr(cells(r, c + 1))
-                If Len(Trim$(label)) > 0 Then
+                If Len(Trim$(label)) > 0 And StrComp(Trim$(label), "Номер не занимать", vbTextCompare) <> 0 Then
                     code = productNumber(cells(r, c), area.cells(r, c))
                     If Len(code) > 0 Then
                         If products.Exists(code) Then
                             If StrComp(products(code), label, vbBinaryCompare) <> 0 Then _
-                                Err.Raise vbObjectError + 740, , "Конфликт номера " & code & " на листе «" & ws.name & _
+                                Err.Raise vbObjectError + 740, , "Конфликт обозначения " & code & " на листе «" & ws.name & _
                                     "» (" & area.cells(r, c).address(False, False) & "): «" & products(code) & "» и «" & label & "»."
                         Else
                             products.Add code, label
@@ -60,10 +103,12 @@ Public Function RefreshProjectProducts() As String
     Dim openedHere As Boolean, events As Boolean, security As Long
     Dim products As Object, i As Long, n As Long, code As String, data As Variant
     Dim cache As Range, oldList As name, oldRange As Range
+    Dim codes As Variant, keys() As ElementSortKey, order() As Long
     events = Application.EnableEvents
     security = Application.AutomationSecurity
     On Error GoTo failed
     Set products = CreateObject("Scripting.Dictionary")
+    products.CompareMode = vbTextCompare
     If Len(Trim$(ProjectProductPath())) > 0 Then
         path = CreateObject("Scripting.FileSystemObject").GetAbsolutePathName(ResolveProjectFolder(ProjectProductPath(), ""))
         If Len(Dir$(path)) = 0 Then Err.Raise vbObjectError + 741, , "Не найден файл: " & path
@@ -78,7 +123,7 @@ Public Function RefreshProjectProducts() As String
         For Each ws In wb.Worksheets
             ReadProductSheet ws, products
         Next ws
-        If products.count = 0 Then Err.Raise vbObjectError + 743, , "Нет записей с трёхзначным номером и наименованием."
+        If products.count = 0 Then Err.Raise vbObjectError + 743, , "Нет записей с допустимым обозначением и наименованием."
     End If
     Application.EnableEvents = False
     On Error Resume Next
@@ -89,13 +134,17 @@ Public Function RefreshProjectProducts() As String
     If Not oldList Is Nothing Then oldList.Delete
     If products.count > 0 Then
         ReDim data(1 To products.count, 1 To 1)
-        For i = 0 To 999
-            code = Format$(i, "000")
-            If products.Exists(code) Then
-                n = n + 1
-                data(n, 1) = code & ". " & products(code)
-            End If
+        codes = products.keys
+        ReDim keys(1 To products.count)
+        For i = 1 To products.count
+            FillProductOrder keys(i), CStr(codes(i - 1))
         Next i
+        SortElementOrder keys, products.count, order
+        For n = 1 To products.count
+            code = CStr(codes(order(n) - 1))
+            data(n, 1) = code & ". " & products(code)
+        Next n
+        n = products.count
         Set cache = Лист3.Range(PRODUCT_CACHE_COLUMN & "1").Resize(products.count, 1)
         cache.NumberFormat = "@"
         cache.Value2 = data

@@ -13,7 +13,7 @@ Public Sub PrepareRevisionStamp(ByVal stampSheet As Worksheet, ByVal documentCod
                                 ByRef revision As PreparedRevision, ByVal author As String, _
                                 ByRef bigStamp As Variant, ByRef smallStamp As Variant, ByRef records As Variant)
     Dim releases As Variant, releaseIndex As Object, visible As Object, i As Long, newest As Long
-    Dim issue As Long, previous As Long, surname As String, dateText As String, permit As String
+    Dim issue As Long, previous As Long, firstIssue As Long, surname As String, dateText As String, permit As String
     releases = ReadRevisionTable(stampSheet.Parent, REVISION_RELEASES)
     Set releaseIndex = CreateObject("Scripting.Dictionary")
     If Not IsEmpty(releases) Then
@@ -46,7 +46,8 @@ Public Sub PrepareRevisionStamp(ByVal stampSheet As Worksheet, ByVal documentCod
     End If
 
     Set visible = CreateObject("Scripting.Dictionary")
-    For issue = newest To Application.Max(1, newest - LARGE_STAMP_ROWS + 1) Step -1
+    firstIssue = InitialRevisionIssue(stampSheet.Parent, documentCode)
+    For issue = newest To Application.Max(1, firstIssue, newest - LARGE_STAMP_ROWS + 1) Step -1
         permit = vbNullString
         dateText = vbNullString
         surname = vbNullString
@@ -81,7 +82,7 @@ End Function
 Private Function StampChangesForCapacity(ByVal visible As Object, ByVal newest As Long, ByVal capacity As Long) As Variant
     Dim result As Variant, fields As Variant, firstRow As Long, issue As Long, r As Long, c As Long
     result = EmptyStampChanges(capacity)
-    firstRow = CLng(Application.Max(1, capacity - newest + 1))
+    firstRow = CLng(Application.Max(1, capacity - visible.count + 1))
     issue = newest
     For r = firstRow To capacity
         fields = visible(issue)
@@ -168,7 +169,7 @@ Private Sub FillRevisionFooter(ByVal footer As Object, ByRef values As Variant, 
                     imagePath = CStr(signatures(surname))
                     If Len(imagePath) > 0 Then _
                         InsertStampSignatureInCell footer.Shapes, slots(r, c), imagePath, _
-                                                   "Изм_" & capacity & "_" & values(r, 1)
+                                                   "Изм_" & capacity & "_" & values(r, 1), True
                 End If
             End If
         Next c

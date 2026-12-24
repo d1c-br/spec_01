@@ -2,6 +2,7 @@
 COMPONENT: frmBoss   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 
 Private mBossTarget As Range
 Private mLoadingBoss As Boolean
@@ -58,6 +59,8 @@ End Sub
 
 Private Sub cboExec_Change()
     If mLoadingBoss Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboExec) Then Exit Sub
+    If mLoadingBoss Then Exit Sub
     mLoadingBoss = True
     LoadBossThreads CStr(Me.cboThread.value)
     LoadBossLengths CStr(Me.cboLength.value)
@@ -67,6 +70,8 @@ End Sub
 
 Private Sub cboThread_Change()
     If mLoadingBoss Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboThread) Then Exit Sub
+    If mLoadingBoss Then Exit Sub
     mLoadingBoss = True
     LoadBossLengths CStr(Me.cboLength.value)
     mLoadingBoss = False
@@ -74,10 +79,14 @@ Private Sub cboThread_Change()
 End Sub
 
 Private Sub cboLength_Change()
+    If mLoadingBoss Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboLength) Then Exit Sub
     If Not mLoadingBoss Then UpdateBossPreview
 End Sub
 
 Private Sub cboSteel_Change()
+    If mLoadingBoss Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboSteel) Then Exit Sub
     If Not mLoadingBoss Then UpdateBossPreview
 End Sub
 
@@ -93,6 +102,7 @@ Private Sub UpdateBossPreview()
 End Sub
 
 Private Sub btnSave_Click()
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
     If WriteBoss(mBossTarget, CStr(Me.cboExec.value), CStr(Me.cboThread.value), _
                  CStr(Me.cboLength.value), CStr(Me.cboSteel.value)) Then
         Unload Me
@@ -103,6 +113,42 @@ End Sub
 
 Private Sub btnCancel_Click()
     Unload Me
+End Sub
+
+Private Sub UserForm_Initialize()
+    Set mComboSearch = NewComboSearch(Me, "cboExec|cboLength|cboSteel|cboThread")
+End Sub
+
+Private Sub cboExec_Enter()
+    ComboSearchEnter mComboSearch, Me.cboExec
+End Sub
+
+Private Sub cboExec_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboExec
+End Sub
+
+Private Sub cboLength_Enter()
+    ComboSearchEnter mComboSearch, Me.cboLength
+End Sub
+
+Private Sub cboLength_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboLength
+End Sub
+
+Private Sub cboSteel_Enter()
+    ComboSearchEnter mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboSteel_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboSteel
+End Sub
+
+Private Sub cboThread_Enter()
+    ComboSearchEnter mComboSearch, Me.cboThread
+End Sub
+
+Private Sub cboThread_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboThread
 End Sub
 
 

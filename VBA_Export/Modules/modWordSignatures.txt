@@ -155,9 +155,11 @@ failed:
 End Sub
 
 Public Sub InsertStampSignatureInCell(ByVal footerShapes As Object, ByVal signatureCell As Object, _
-                                      ByVal imagePath As String, ByVal fieldKey As String)
+                                      ByVal imagePath As String, ByVal fieldKey As String, _
+                                      Optional ByVal revisionCell As Boolean = False)
     Dim insertionPoint As Object, picture As Object
     Dim widthLimit As Double, heightLimit As Double, lineHeight As Double, pictureName As String
+    Dim centerX As Double, centerY As Double
     On Error GoTo failed
     pictureName = "StampSignature_" & fieldKey
     For Each picture In footerShapes
@@ -171,6 +173,24 @@ Public Sub InsertStampSignatureInCell(ByVal footerShapes As Object, ByVal signat
     Set insertionPoint = signatureCell.Range.Duplicate
     insertionPoint.Collapse 1
     lineHeight = insertionPoint.ParagraphFormat.LineSpacing
+    centerY = lineHeight / 2
+    If revisionCell Then
+        ' Задаём начало координат в пустом абзаце графы «Подп.».
+        ' Размер строки, поля ячейки и разметка остальных граф сохраняются.
+        If signatureCell.HeightRule <> 2 Then GoTo failed ' wdRowHeightExactly
+        heightLimit = signatureCell.height - signatureCell.TopPadding - signatureCell.BottomPadding
+        If heightLimit <= 0 Then GoTo failed
+        signatureCell.VerticalAlignment = 0 ' wdCellAlignVerticalTop
+        With insertionPoint.ParagraphFormat
+            .Alignment = 0 ' wdAlignParagraphLeft
+            .LeftIndent = 0
+            .FirstLineIndent = 0
+            .SpaceBefore = 0
+            .SpaceBeforeAuto = False
+        End With
+        centerX = signatureCell.width / 2 - signatureCell.LeftPadding
+        centerY = signatureCell.height / 2 - signatureCell.TopPadding
+    End If
     Set picture = footerShapes.AddPicture(fileName:=imagePath, LinkToFile:=False, _
                                           SaveWithDocument:=True, Anchor:=insertionPoint)
     If picture.width <= 0 Or picture.height <= 0 Then GoTo failed
@@ -180,15 +200,14 @@ Public Sub InsertStampSignatureInCell(ByVal footerShapes As Object, ByVal signat
     If picture.height > heightLimit Then picture.height = heightLimit
     ' После масштабирования подпись может намеренно выходить за границы ячейки.
     picture.width = picture.width * STAMP_SIGNATURE_SCALE
-    ' Пустая строка ячейки уже центрирована по обеим осям в шаблоне.
     With picture
         .WrapFormat.Type = 3 ' wdWrapFront
         .WrapFormat.AllowOverlap = True
         .LayoutInCell = False
         .RelativeHorizontalPosition = 3 ' wdRelativeHorizontalPositionCharacter
         .RelativeVerticalPosition = 3 ' wdRelativeVerticalPositionLine
-        .Left = -.width / 2
-        .Top = (lineHeight - .height) / 2
+        .Left = centerX - .width / 2
+        .Top = centerY - .height / 2
     End With
     Exit Sub
 failed:

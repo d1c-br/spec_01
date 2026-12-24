@@ -2,6 +2,7 @@
 COMPONENT: frmSection   TYPE: Form
 ==============================================================================
 Option Explicit
+Private mComboSearch As Object
 Private mFilteringProduct As Boolean
 Private mSec As Long
 Private mLoading As Boolean
@@ -20,6 +21,7 @@ Set mFieldColors = New Collection
 For Each nm In DemolitionFields()
 mFieldColors.Add Me.Controls(CStr(nm)).BackColor, CStr(nm)
 Next nm
+    Set mComboSearch = NewComboSearch(Me, "cboClassG|cboGroupTR|cboHeight|cboIns|cboState|cboTestMed|cboTightMed")
 End Sub
 
 Private Function DemolitionFields() As Variant
@@ -54,6 +56,8 @@ Private Sub UpdateHeightCaption()
 End Sub
 
 Private Sub cboHeight_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboHeight) Then Exit Sub
     If Not mLoading Then UpdateHeightCaption
 End Sub
 
@@ -239,10 +243,14 @@ End Sub
 
 ' ==================== СОБЫТИЯ ====================
 Private Sub cboTestMed_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboTestMed) Then Exit Sub
 If Not mLoading Then UpdatePLabels
 End Sub
 
 Private Sub cboTightMed_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboTightMed) Then Exit Sub
 If Not mLoading Then UpdatePLabels
 End Sub
 
@@ -259,14 +267,20 @@ If Not mLoading Then UpdateCatLabels
 End Sub
 
 Private Sub cboState_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboState) Then Exit Sub
 If Not mLoading Then ApplyVacuumLabels: UpdateCatLabels
 End Sub
 
 Private Sub cboClassG_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboClassG) Then Exit Sub
 If Not mLoading Then UpdateCatLabels
 End Sub
 
 Private Sub cboGroupTR_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboGroupTR) Then Exit Sub
 If Not mLoading Then UpdateCatLabels
 End Sub
 
@@ -287,6 +301,7 @@ Private Sub btnOK_Click()
 Dim ws As Worksheet, s As Long
 Dim cl As String, gr As String
 Dim ev As Boolean, scr As Boolean, previousVacuum As Boolean
+    If Not ComboSearchCanSave(Me, mComboSearch) Then Exit Sub
 Set ws = ShSv(): s = mSec
 previousVacuum = SectionIsVacuum(s)
 ev = Application.EnableEvents
@@ -372,6 +387,67 @@ Private Sub cboProjectProduct_DropButtonClick()
     Me.cboProjectProduct.value = oldValue
 finished:
     mFilteringProduct = False
+End Sub
+
+Private Sub cboClassG_Enter()
+    ComboSearchEnter mComboSearch, Me.cboClassG
+End Sub
+
+Private Sub cboClassG_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboClassG
+End Sub
+
+Private Sub cboGroupTR_Enter()
+    ComboSearchEnter mComboSearch, Me.cboGroupTR
+End Sub
+
+Private Sub cboGroupTR_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboGroupTR
+End Sub
+
+Private Sub cboHeight_Enter()
+    ComboSearchEnter mComboSearch, Me.cboHeight
+End Sub
+
+Private Sub cboHeight_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboHeight
+End Sub
+
+Private Sub cboIns_Change()
+    If mLoading Then Exit Sub
+    If Not ComboSearchChanged(mComboSearch, Me.cboIns) Then Exit Sub
+End Sub
+
+Private Sub cboIns_Enter()
+    ComboSearchEnter mComboSearch, Me.cboIns
+End Sub
+
+Private Sub cboIns_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboIns
+End Sub
+
+Private Sub cboState_Enter()
+    ComboSearchEnter mComboSearch, Me.cboState
+End Sub
+
+Private Sub cboState_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboState
+End Sub
+
+Private Sub cboTestMed_Enter()
+    ComboSearchEnter mComboSearch, Me.cboTestMed
+End Sub
+
+Private Sub cboTestMed_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboTestMed
+End Sub
+
+Private Sub cboTightMed_Enter()
+    ComboSearchEnter mComboSearch, Me.cboTightMed
+End Sub
+
+Private Sub cboTightMed_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ComboSearchExit mComboSearch, Me.cboTightMed
 End Sub
 
 

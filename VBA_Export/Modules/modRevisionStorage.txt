@@ -128,12 +128,13 @@ End Function
 
 Public Function LatestRegisteredIssue(ByVal book As Workbook, ByVal documentCode As String) As Long
     Dim records As Variant, rowNumber As Long, issueNumber As Long, i As Long
-    Dim revisions As Object, code As String
+    Dim revisions As Object, code As String, initial As Long
     LatestRegisteredIssue = NO_REGISTERED_REVISION
     If documentCode <> "СО" And documentCode <> "ВТ" Then _
         Err.Raise vbObjectError + 793, , "Неизвестный документ «" & documentCode & "»."
     records = ReadRevisionTable(book, REVISION_RELEASES)
     If IsEmpty(records) Then Exit Function
+    initial = InitialRevisionIssue(book, documentCode)
     Set revisions = CreateObject("Scripting.Dictionary")
     For rowNumber = 1 To UBound(records, 1)
         code = CStr(records(rowNumber, 1))
@@ -141,18 +142,16 @@ Public Function LatestRegisteredIssue(ByVal book As Workbook, ByVal documentCode
             Err.Raise vbObjectError + 793, , "Изм_Выпуски: неизвестный документ в строке " & rowNumber + 1 & "."
         If code = documentCode Then
             issueNumber = StoredRevisionNumber(records(rowNumber, 2), rowNumber + 1)
+            If issueNumber < initial Then Err.Raise vbObjectError + 795, , documentCode & ": выпуск ниже начального номера."
             If revisions.Exists(issueNumber) Then _
                 Err.Raise vbObjectError + 794, , documentCode & ": повтор Изм. " & issueNumber & " в истории."
             revisions.Add issueNumber, True
             If issueNumber > LatestRegisteredIssue Then LatestRegisteredIssue = issueNumber
         End If
     Next rowNumber
-    If LatestRegisteredIssue <> revisions.count - 1 Then
-        For i = 0 To revisions.count
-            If Not revisions.Exists(i) Then _
-                Err.Raise vbObjectError + 795, , documentCode & ": в истории отсутствует Изм. " & i & "."
-        Next i
-    End If
+    If revisions.count = 0 Then Exit Function
+    If CDbl(LatestRegisteredIssue) - initial + 1 <> revisions.count Or Not revisions.Exists(initial) Then _
+        Err.Raise vbObjectError + 795, , documentCode & ": непоследовательные номера зарегистрированных выпусков."
 End Function
 
 Private Function StoredRevisionNumber(ByVal value As Variant, ByVal rowNumber As Long) As Long
@@ -179,8 +178,12 @@ Public Function PrepareRevisionTable(ByVal book As Workbook, ByVal tableName As 
     If documentCode <> "СО" And documentCode <> "ВТ" Then _
         Err.Raise vbObjectError + 793, , "Неизвестный документ «" & documentCode & "»."
     latestIssue = LatestRegisteredIssue(book, documentCode)
-    If issueNumber < latestIssue Or CDbl(issueNumber) > CDbl(latestIssue) + 1 Then _
+    If latestIssue = NO_REGISTERED_REVISION Then
+        If issueNumber <> InitialRevisionIssue(book, documentCode) Then _
+            Err.Raise vbObjectError + 797, , "Номер не совпадает с начальным номером выпуска."
+    ElseIf issueNumber < latestIssue Or CDbl(issueNumber) > CDbl(latestIssue) + 1 Then
         Err.Raise vbObjectError + 797, , "Номер выпуска не соответствует текущей истории документа."
+    End If
     headers = RevisionHeaders(tableName)
     width = UBound(headers) + 1
     Select Case tableName
@@ -417,12 +420,12 @@ Private Sub ValidateRetainedSnapshots(ByVal book As Workbook, ByVal code As Stri
     Dim items As Variant, passports As Variant, maxima As Variant
     If latest < 0 Then Exit Sub
     ReadRevisionSnapshot book, code, latest, items, passports, maxima
-    If latest > 0 Then ReadRevisionSnapshot book, code, latest - 1, items, passports, maxima
+    If latest > InitialRevisionIssue(book, code) Then ReadRevisionSnapshot book, code, latest - 1, items, passports, maxima
 End Sub
 
 Private Sub WriteRevisionSheetsState(ByVal book As Workbook, ByRef state() As Variant, _
                                      ByVal latestSpec As Long, ByVal latestVt As Long, ByVal selected As String)
-    WriteRevisionJournal book, REVISION_RELEASES, state(1)
+    WriteRevisionJournal book, REVISION_RELEASES, state(1), selected
     WriteRevisionJournal book, REVISION_NUMBERS, state(5)
     WriteRevisionJournal book, REVISION_CHANGES, state(6)
     If selected <> "ВТ" Then WriteRevisionSnapshotSheets book, "СО", latestSpec, state(2), Empty, state(6)
@@ -433,7 +436,7 @@ Private Function RestoreRevisionSheetsState(ByVal book As Workbook, ByRef state(
                                              ByVal latestSpec As Long, ByVal latestVt As Long, ByVal selected As String) As Boolean
     RestoreRevisionSheetsState = True
     On Error Resume Next
-    WriteRevisionJournal book, REVISION_RELEASES, state(1)
+    WriteRevisionJournal book, REVISION_RELEASES, state(1), selected
     If Err.number <> 0 Then RestoreRevisionSheetsState = False: Err.Clear
     WriteRevisionJournal book, REVISION_NUMBERS, state(5)
     If Err.number <> 0 Then RestoreRevisionSheetsState = False: Err.Clear
@@ -727,6 +730,172 @@ Private Function RestoreExcelRevisionStamp(ByVal stampSheet As Worksheet, ByVal 
         If Err.number <> 0 Then RestoreExcelRevisionStamp = False
         Err.Clear
     Next entry
+End Function
+
+
+
+' Настройка хранится отдельно от истории в скрытом имени книги.
+Private Function InitialRevisionName(ByVal documentCode As String) As String
+    Select Case documentCode
+        Case "СО": InitialRevisionName = "_RevisionInitialSpec"
+        Case "ВТ": InitialRevisionName = "_RevisionInitialVt"
+        Case Else: Err.Raise vbObjectError + 793, , "Неизвестный документ."
+    End Select
+End Function
+
+Private Function InitialRevisionSetting(ByVal book As Workbook, ByVal documentCode As String) As name
+    Dim settingName As String
+    settingName = InitialRevisionName(documentCode)
+    On Error Resume Next
+    Set InitialRevisionSetting = book.names(settingName)
+    On Error GoTo 0
+End Function
+
+Public Function InitialRevisionIssue(ByVal book As Workbook, ByVal documentCode As String) As Long
+    Dim setting As name, value As String, number As Double
+    Set setting = InitialRevisionSetting(book, documentCode)
+    If setting Is Nothing Then Exit Function
+    value = Mid$(setting.RefersTo, 2)
+    If Len(value) = 0 Or Len(value) > 10 Or value Like "*[!0-9]*" Then _
+        Err.Raise vbObjectError + 810, , "Некорректный начальный номер " & documentCode & "."
+    number = val(value)
+    If number > 2147483647# Then Err.Raise vbObjectError + 810, , "Начальный номер превышает предел VBA."
+    InitialRevisionIssue = CLng(number)
+End Function
+
+Private Sub WriteInitialRevisionIssue(ByVal book As Workbook, ByVal documentCode As String, ByVal issue As Long)
+    Dim setting As name
+    Set setting = InitialRevisionSetting(book, documentCode)
+    If issue = 0 Then
+        If Not setting Is Nothing Then setting.Delete
+    Else
+        book.names.Add name:=InitialRevisionName(documentCode), RefersTo:="=" & CStr(issue), visible:=False
+    End If
+End Sub
+
+Public Sub SetInitialRevisionIssue(ByVal book As Workbook, ByVal documentCode As String, ByVal issue As Long)
+    If book.ReadOnly Or issue < 0 Then Err.Raise vbObjectError + 810, , "Недопустимый начальный номер или книга только для чтения."
+    If LatestRegisteredIssue(book, documentCode) >= 0 Then _
+        Err.Raise vbObjectError + 810, , "Сначала сбросьте зарегистрированную историю " & documentCode & "."
+    WriteInitialRevisionIssue book, documentCode, issue
+End Sub
+
+Public Function RevisionHasComparison(ByVal book As Workbook, ByVal documentCode As String) As Boolean
+    RevisionHasComparison = LatestRegisteredIssue(book, documentCode) > InitialRevisionIssue(book, documentCode)
+End Function
+
+Private Function RowsWithoutDocument(ByRef source As Variant, ByVal documentCode As String) As Variant
+    Dim result() As Variant, r As Long, c As Long, n As Long
+    If IsEmpty(source) Then Exit Function
+    For r = 1 To UBound(source, 1)
+        If CStr(source(r, 1)) <> documentCode Then n = n + 1
+    Next r
+    If n = 0 Then Exit Function
+    ReDim result(1 To n, 1 To UBound(source, 2))
+    n = 0
+    For r = 1 To UBound(source, 1)
+        If CStr(source(r, 1)) <> documentCode Then
+            n = n + 1
+            For c = 1 To UBound(source, 2)
+                result(n, c) = source(r, c)
+            Next c
+        End If
+    Next r
+    RowsWithoutDocument = result
+End Function
+
+Public Function ResetRevisionHistory(ByVal book As Workbook, ByVal documentCode As String, ByVal confirmation As String) As String
+    Dim before(1 To 6) As Variant, after(1 To 6) As Variant, schema As Variant
+    Dim latestSpec As Long, latestVt As Long, oldInitial As Long, modern As Boolean, legacy As Worksheet
+    Dim stampSheet As Worksheet, emptyStamp(1 To 4, 1 To 6) As Variant, originalStamp As New Collection
+    Dim r As Long, i As Long, slot As Range, backup As String, stem As String, fs As Object
+    Dim eventsWereEnabled As Boolean, errorNumber As Long, errorText As String, recovered As Boolean
+    If StrComp(confirmation, "СБРОС", vbBinaryCompare) <> 0 Then Exit Function
+    If book.ReadOnly Or Len(book.path) = 0 Then Err.Raise vbObjectError + 810, , "Нужна сохранённая книга с доступом на запись."
+    If LatestRegisteredIssue(book, documentCode) < 0 Then Exit Function
+    oldInitial = InitialRevisionIssue(book, documentCode)
+    latestSpec = LatestRegisteredIssue(book, "СО")
+    latestVt = LatestRegisteredIssue(book, "ВТ")
+    schema = RevisionTableNames()
+    modern = RevisionSheetsReady(book)
+    Set legacy = HistorySheet(book)
+    For i = 0 To UBound(schema)
+        before(i + 1) = ReadRevisionTable(book, CStr(schema(i)))
+        after(i + 1) = before(i + 1)
+    Next i
+    after(1) = RowsWithoutDocument(before(1), documentCode)
+    after(5) = RowsWithoutDocument(before(5), documentCode)
+    after(6) = RowsWithoutDocument(before(6), documentCode)
+    If documentCode = "СО" Then
+        after(2) = Empty
+        Set stampSheet = book.Worksheets("Штамп СО для Word")
+    Else
+        after(3) = Empty: after(4) = Empty
+        Set stampSheet = book.Worksheets("Штамп ВТ для Word")
+    End If
+
+    ' SaveCopyAs включает несохранённые изменения и не переключает открытую книгу.
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    stem = fs.BuildPath(book.path, fs.GetBaseName(book.name) & "_до сброса " & documentCode & "_" & Format$(Now, "yyyymmdd_hhnnss"))
+    backup = stem & ".xlsm"
+    Do While fs.FileExists(backup) Or fs.FolderExists(backup)
+        i = i + 1
+        backup = stem & "_" & i & ".xlsm"
+    Loop
+    book.SaveCopyAs backup
+    If Not fs.FileExists(backup) Then Err.Raise vbObjectError + 810, , "Не создана резервная копия."
+    If fs.GetFile(backup).Size = 0 Then Err.Raise vbObjectError + 810, , "Резервная копия пуста."
+
+    eventsWereEnabled = Application.EnableEvents
+    On Error GoTo failed
+    Application.EnableEvents = False
+    If modern Then
+        If documentCode = "СО" Then
+            WriteRevisionSheetsState book, after, NO_REGISTERED_REVISION, latestVt, documentCode
+        Else
+            WriteRevisionSheetsState book, after, latestSpec, NO_REGISTERED_REVISION, documentCode
+        End If
+    Else
+        For i = 0 To UBound(schema)
+            WriteRevisionRows CheckedRevisionTable(legacy, CStr(schema(i))), after(i + 1)
+        Next i
+    End If
+    WriteExcelRevisionStamp stampSheet, emptyStamp, originalStamp
+    For r = 1 To 4
+        Set slot = stampSheet.cells(r, 5)
+        If slot.HasFormula Then
+            originalStamp.Add Array(r, 5, True, slot.formula)
+        Else
+            originalStamp.Add Array(r, 5, False, slot.Value2)
+        End If
+        slot.ClearContents
+    Next r
+    WriteInitialRevisionIssue book, documentCode, 0
+    book.Save
+    Application.EnableEvents = eventsWereEnabled
+    ResetRevisionHistory = backup
+    Exit Function
+failed:
+    errorNumber = Err.number: errorText = Err.Description
+    recovered = True
+    On Error Resume Next
+    WriteInitialRevisionIssue book, documentCode, oldInitial
+    If Err.number <> 0 Then recovered = False: Err.Clear
+    If modern Then
+        If Not RestoreRevisionSheetsState(book, before, latestSpec, latestVt, documentCode) Then recovered = False
+    Else
+        For i = 0 To UBound(schema)
+            WriteRevisionRows CheckedRevisionTable(legacy, CStr(schema(i))), before(i + 1)
+            If Err.number <> 0 Then recovered = False: Err.Clear
+        Next i
+    End If
+    If Not RestoreExcelRevisionStamp(stampSheet, originalStamp) Then recovered = False
+    Application.EnableEvents = eventsWereEnabled
+    If Not recovered Then errorText = errorText & " Не удалось восстановить всё состояние в открытой книге."
+    ' Оставляем восстановленную книгу изменённой, чтобы повторное сохранение было возможным.
+    book.saved = False
+    On Error GoTo 0
+    Err.Raise errorNumber, "ResetRevisionHistory", "Сброс не выполнен. " & errorText & vbCrLf & "Резервная копия: " & backup
 End Function
 
 
